@@ -16,6 +16,7 @@ import (
 
 	"github.com/creachadair/jrpc2"
 	"github.com/ownscalenet/ownscale/e2e/connectivity/tscl"
+	"golang.org/x/sync/errgroup"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/tsaddr"
 	"tailscale.com/tailcfg"
@@ -453,12 +454,14 @@ func (d *dispatcher) dns(ctx context.Context, handle string) (dnsResult, error) 
 }
 
 func (d *dispatcher) close() error {
-	var err error
+	// Each node takes seconds to leave a remote tailnet, too long to close
+	// them one after another within the client's shutdown deadline.
+	var g errgroup.Group
 	for _, n := range d.nodes {
 		n.closed = true
-		err = errors.Join(err, n.client.Close())
+		g.Go(n.client.Close)
 	}
-	if err != nil {
+	if g.Wait() != nil {
 		return failure("bridge_failure")
 	}
 	return nil
