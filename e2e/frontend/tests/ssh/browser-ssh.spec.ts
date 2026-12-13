@@ -92,6 +92,9 @@ test('SSH from the browser into a real device', async ({ page, account }) => {
         const title = getComputedStyle(document.querySelector('h1')!)
         return [html.fontFamily, html.lineHeight, title.fontSize, title.fontWeight].join('|')
       })
+    // Opening SSH loads a new document, which has no heading until the
+    // session is fetched.
+    await expect(page.getByRole('heading', { level: 1, name: 'SSH', exact: true })).toBeVisible()
     const styleBeforeSSH = await pageStyle()
     await connect(page)
 
