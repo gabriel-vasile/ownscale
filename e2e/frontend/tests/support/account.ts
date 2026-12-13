@@ -1,5 +1,6 @@
 import { test as base, expect, type BrowserContextOptions, type Page } from '@playwright/test'
 import { accounts, emailOf, namesOf, storageStateOf } from './accounts'
+import { cacheAssets } from './assetCache'
 import { dexPassword } from '../connectivity/environment'
 
 export { accounts, dexPassword, emailOf, namesOf, storageStateOf }
@@ -99,6 +100,10 @@ export const test = base.extend<
     { scope: 'worker' },
   ],
   storageState: async ({ account }, use) => use(account.storageState),
+  context: async ({ context }, use) => {
+    await cacheAssets(context)
+    await use(context)
+  },
 })
 
 export { expect }

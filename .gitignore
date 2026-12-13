@@ -8,6 +8,7 @@ bin/
 
 e2e/frontend/node_modules/
 e2e/frontend/tests/.auth/
+e2e/frontend/tests/.cache/
 e2e/frontend/test-results/
 e2e/frontend/playwright-report/
 e2e/frontend/blob-report/
