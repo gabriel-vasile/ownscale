@@ -13,8 +13,11 @@ test('adding a passkey in User settings and signing in with it', async ({ page }
   const passkeyName = `E2E test passkey ${randomBytes(3).toString('hex')}`
   await addVirtualAuthenticator(page)
 
+  // The list must have loaded before adding: a load still in flight would
+  // replace the new row with its older result.
+  const listed = page.waitForResponse('**/api/passkeys')
   await page.goto('/user-settings')
-  await expect(page.getByRole('heading', { name: 'Passkeys' })).toBeVisible()
+  await listed
 
   await page.getByRole('button', { name: 'Add a passkey' }).click()
   const nameDialog = page.getByRole('dialog')
