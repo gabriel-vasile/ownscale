@@ -12,7 +12,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // Start pushes metrics over OTLP/HTTP when OTEL_EXPORTER_OTLP_ENDPOINT or

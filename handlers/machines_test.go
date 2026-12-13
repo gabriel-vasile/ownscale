@@ -18,11 +18,11 @@ import (
 	"github.com/rs/xid"
 	"github.com/tailscale/hujson"
 
-	dbpkg "github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/funnelproxy"
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	dbpkg "github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/funnelproxy"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
 
 // fakeHeadscaleClients stands in for orgs.Service's running headscale

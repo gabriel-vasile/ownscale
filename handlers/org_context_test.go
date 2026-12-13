@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // TestRequireHeadscaleClient verifies that next only runs with the

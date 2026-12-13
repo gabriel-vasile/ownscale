@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // TestSleepingOrganizationWakes checks that headscale-backed endpoints wake

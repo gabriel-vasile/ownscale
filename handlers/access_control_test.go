@@ -9,8 +9,8 @@ import (
 
 	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
 
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
 
 // failingPolicy makes the fake headscale reject a policy, as it does for a

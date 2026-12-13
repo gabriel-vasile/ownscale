@@ -12,9 +12,9 @@ import (
 	"tailscale.com/types/dnstype"
 	"tailscale.com/types/key"
 
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/juanfont/headscale/hscontrol/types"
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
 )
 
 func TestBuildTailcfgDNS(t *testing.T) {

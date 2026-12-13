@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/funnelproxy"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/funnelproxy"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 // emailLocalPart returns the portion of email before "@", lowercased, or

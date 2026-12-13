@@ -5,7 +5,7 @@ weight: 40
 
 Ownscale is configured with environment variables in the `.env` file next to
 `compose.yaml`. Every setting is documented in
-[`example.env`](https://github.com/ownscalenet/ownscale/blob/master/example.env),
+[`example.env`](https://github.com/gabriel-vasile/ownscale/blob/master/example.env),
 grouped as:
 
 - **Required**: the domain, the session secret and the reverse proxy.

@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/ownscalenet/ownscale/handlers"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/handlers"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // maxConsoleBodyBytes limits request bodies to the console API and OIDC endpoints.

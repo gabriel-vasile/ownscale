@@ -10,8 +10,8 @@ import (
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
 
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
 // setupSessions calls Setup once for the test binary so gothic.Store is

@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 func New(cfg config.LogConfig) (_ *slog.Logger, err error) {

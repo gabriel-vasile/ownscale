@@ -16,7 +16,7 @@ import (
 	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
 	"github.com/oapi-codegen/nullable"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // User is a headscale user (the owner of one or more Nodes), matching

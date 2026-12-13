@@ -9,7 +9,7 @@ a reverse proxy.
 If you already have a reverse proxy, please see the [bring your own reverse
 proxy examples](/docs/self-hosting/byorp).
 Ownscale behavior can be controlled through environment variables and
-the [`example.env`](https://github.com/ownscalenet/ownscale/blob/master/example.env)
+the [`example.env`](https://github.com/gabriel-vasile/ownscale/blob/master/example.env)
 file is the reference documentation for all possible settings.
 
 {{< cards >}}

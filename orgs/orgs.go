@@ -31,13 +31,13 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
-	"github.com/ownscalenet/ownscale/backup"
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/derrors"
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/utils"
+	"github.com/gabriel-vasile/ownscale/backup"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/utils"
 )
 
 const (

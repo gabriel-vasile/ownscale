@@ -11,9 +11,9 @@ import (
 
 	"github.com/peterbourgon/ff/v4"
 
-	"github.com/ownscalenet/ownscale/derrors"
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 const devboxKeyTTL = 10 * time.Minute

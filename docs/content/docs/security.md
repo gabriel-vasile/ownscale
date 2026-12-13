@@ -4,7 +4,7 @@ weight: 65
 ---
 
 Your devices encrypt their traffic to each other. The server that introduces
-them is [open source](https://github.com/ownscalenet/ownscale), and you can
+them is [open source](https://github.com/gabriel-vasile/ownscale), and you can
 [run it yourself](/docs/self-hosting/). To tell us about a problem, see
 [Report a vulnerability](#report-a-vulnerability).
 
@@ -140,7 +140,7 @@ such as SOC 2. The code is open for anyone to review.
 ## Report a vulnerability
 
 Found a security problem? [Report it privately on
-GitHub](https://github.com/ownscalenet/ownscale/security/advisories/new).
+GitHub](https://github.com/gabriel-vasile/ownscale/security/advisories/new).
 Please don't open a public issue.
 
 - Report it as soon as you can, with the steps to reproduce it.

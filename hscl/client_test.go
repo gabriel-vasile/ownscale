@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
 
 // policy owns the tags the tests use, which headscale requires before a tag

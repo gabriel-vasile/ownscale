@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // run checks every console-to-docs link found under frontendSrcDir against

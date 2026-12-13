@@ -12,8 +12,8 @@ import (
 	vwa "github.com/descope/virtualwebauthn"
 	"github.com/rs/xid"
 
-	dbpkg "github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	dbpkg "github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
 // testRelyingParty mirrors the WebAuthn RP config handlers.New derives from

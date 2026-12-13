@@ -44,7 +44,7 @@ such a server in check:
 
 The login providers you enable decide who can sign in. Each provider adds a
 button to the sign-in page, and passkeys always work. See
-[`example.env`](https://github.com/ownscalenet/ownscale/blob/master/example.env)
+[`example.env`](https://github.com/gabriel-vasile/ownscale/blob/master/example.env)
 for details on every setting.
 
 To list or delete organizations from the server, use

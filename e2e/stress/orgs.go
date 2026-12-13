@@ -19,7 +19,7 @@ import (
 	"time"
 
 	vwa "github.com/descope/virtualwebauthn"
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 	"golang.org/x/sync/errgroup"
 )
 

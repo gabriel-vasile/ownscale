@@ -9,10 +9,10 @@ import (
 
 	"github.com/rs/xid"
 
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
 
 // insertUser inserts a user row directly via queries, attached to org with

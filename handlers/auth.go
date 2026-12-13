@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ownscalenet/ownscale/auth"
-	"github.com/ownscalenet/ownscale/auth/oidcprovider"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/derrors"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/auth"
+	"github.com/gabriel-vasile/ownscale/auth/oidcprovider"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/orgs"
 
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"

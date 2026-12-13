@@ -1,4 +1,4 @@
-module github.com/ownscalenet/ownscale
+module github.com/gabriel-vasile/ownscale
 
 go 1.27.4
 
@@ -40,7 +40,7 @@ require (
 	tailscale.com v1.105.0-pre.0.20261112091541-a2da5fbcaa53
 )
 
-replace github.com/juanfont/headscale => github.com/ownscalenet/headscale v0.29.8-2
+replace github.com/juanfont/headscale => github.com/gabriel-vasile/headscale v0.29.8-2
 
 require (
 	cloud.google.com/go/auth v0.20.0 // indirect

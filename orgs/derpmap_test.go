@@ -14,9 +14,9 @@ import (
 
 	"tailscale.com/tailcfg"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
 
 // derpMapServer serves body with status at the returned URL.

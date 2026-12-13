@@ -22,10 +22,10 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"tailscale.com/tailcfg"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
 
 // testFixedSubdomains is the fixedSubdomains list used across orgs package

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/ownscalenet/ownscale/auth"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/auth"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 // Roles a user can hold within their organization. Owners and admins

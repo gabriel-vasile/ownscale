@@ -35,7 +35,7 @@ jobs:
       - run: make e2e-remote-serve
         env:
           EXTRA_TESTS: beastbb.bond:serve
-          # terraform -chdir=stg output -raw dex_password in ownscalenet/deploy.
+          # terraform -chdir=stg output -raw dex_password in gabriel-vasile/deploy.
           E2E_DEX_PASSWORD: ${{ secrets.STG_DEX_PASSWORD }}
       - uses: actions/upload-artifact@v7.0.2
         if: failure()

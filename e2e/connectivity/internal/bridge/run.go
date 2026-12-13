@@ -8,7 +8,7 @@ import (
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/channel"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // Run serves JSON-RPC requests over newline-delimited JSON frames on

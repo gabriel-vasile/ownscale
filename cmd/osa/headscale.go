@@ -11,7 +11,7 @@ import (
 	"github.com/juanfont/headscale/cmd/headscale/cli/command"
 	"github.com/peterbourgon/ff/v4"
 
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 const headscaleUsage = "osa headscale SUBDOMAIN [HEADSCALE ARGS...]"

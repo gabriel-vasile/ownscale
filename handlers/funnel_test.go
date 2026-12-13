@@ -10,7 +10,7 @@ import (
 
 	"github.com/rs/xid"
 
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
 func TestCreateFunnelRouteRequiresManager(t *testing.T) {

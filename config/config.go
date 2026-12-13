@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 
 	"github.com/caarlos0/env/v11"
 	hsdns "github.com/juanfont/headscale/hscontrol/dns"

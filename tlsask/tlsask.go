@@ -11,9 +11,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/funnelproxy"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/funnelproxy"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // Queries is the subset of sqlcgen.Queries needed to check hostnames.

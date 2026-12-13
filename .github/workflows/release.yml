@@ -54,8 +54,8 @@ jobs:
             docker compose -f compose.yaml --profile caddy config --format json > "$RUNNER_TEMP/compose.json"
           jq -e --arg tag "$TAG" '
             (.services | keys) == ["caddy", "ownscale"] and
-            .services.ownscale.image == ("ghcr.io/ownscalenet/ownscale:" + $tag) and
-            .services.caddy.image == ("ghcr.io/ownscalenet/ownscale-caddy:" + $tag) and
+            .services.ownscale.image == ("ghcr.io/gabriel-vasile/ownscale:" + $tag) and
+            .services.caddy.image == ("ghcr.io/gabriel-vasile/ownscale-caddy:" + $tag) and
             ([.services[] | has("build")] | any | not)
           ' "$RUNNER_TEMP/compose.json"
 
@@ -113,7 +113,7 @@ jobs:
           file: source/Dockerfile
           platforms: linux/amd64
           load: true
-          tags: ghcr.io/ownscalenet/ownscale:${{ env.TAG }}
+          tags: ghcr.io/gabriel-vasile/ownscale:${{ env.TAG }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.revision.outputs.sha }}
@@ -128,7 +128,7 @@ jobs:
           file: source/etc/caddy/Dockerfile
           platforms: linux/amd64
           load: true
-          tags: ghcr.io/ownscalenet/ownscale-caddy:${{ env.TAG }}
+          tags: ghcr.io/gabriel-vasile/ownscale-caddy:${{ env.TAG }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.revision.outputs.sha }}
@@ -138,9 +138,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=caddy
       - name: Smoke-test packaged images
         run: |
-          docker run --rm --entrypoint osa "ghcr.io/ownscalenet/ownscale:$TAG" --help
-          docker run --rm -e TAG --entrypoint sh "ghcr.io/ownscalenet/ownscale:$TAG" -c 'strings /bin/ownscale | grep -q "$TAG-[0-9a-f]\{7,\}"'
-          docker run --rm -e TAG --entrypoint sh "ghcr.io/ownscalenet/ownscale-caddy:$TAG" -ec '
+          docker run --rm --entrypoint osa "ghcr.io/gabriel-vasile/ownscale:$TAG" --help
+          docker run --rm -e TAG --entrypoint sh "ghcr.io/gabriel-vasile/ownscale:$TAG" -c 'strings /bin/ownscale | grep -q "$TAG-[0-9a-f]\{7,\}"'
+          docker run --rm -e TAG --entrypoint sh "ghcr.io/gabriel-vasile/ownscale-caddy:$TAG" -ec '
             test -s /etc/caddy/Caddyfile
             caddy list-modules | grep -q dns.providers.cloudflare
             caddy list-modules | grep -q http.handlers.rate_limit
@@ -158,7 +158,7 @@ jobs:
             -e OWNSCALE_BASE_DOMAIN=example.com \
             -e OWNSCALE_DATA_DIR=/tmp/ownscale-data \
             -e OWNSCALE_AUTH_SESSION_SECRET=release-smoke-only \
-            "ghcr.io/ownscalenet/ownscale:$TAG"
+            "ghcr.io/gabriel-vasile/ownscale:$TAG"
           trap cleanup EXIT
           address=$(docker port ownscale-release-smoke 8080/tcp)
           curl --fail --silent --show-error --retry 20 --retry-delay 1 \
@@ -192,26 +192,26 @@ jobs:
       - name: Publish release tags
         run: |
           for image in ownscale ownscale-caddy; do
-            docker push "ghcr.io/ownscalenet/$image:$TAG"
+            docker push "ghcr.io/gabriel-vasile/$image:$TAG"
           done
           # Prereleases and backfills of older tags don't move latest.
           if [ "$(gh release view --json tagName --jq .tagName)" = "$TAG" ]; then
             for image in ownscale ownscale-caddy; do
-              docker tag "ghcr.io/ownscalenet/$image:$TAG" "ghcr.io/ownscalenet/$image:latest"
-              docker push "ghcr.io/ownscalenet/$image:latest"
+              docker tag "ghcr.io/gabriel-vasile/$image:$TAG" "ghcr.io/gabriel-vasile/$image:latest"
+              docker push "ghcr.io/gabriel-vasile/$image:latest"
             done
           fi
 
-  # ownscalenet/deploy deploys the release to staging, tests it there, then
+  # gabriel-vasile/deploy deploys the release to staging, tests it there, then
   # deploys it to prod unless it's a pre-release. Its logs show the Azure
   # layout, so that repository is private.
   deploy:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Start the deploy in ownscalenet/deploy
+      - name: Start the deploy in gabriel-vasile/deploy
         env:
-          # Fine-grained, for ownscalenet/deploy only, Actions: read and write.
+          # Fine-grained, for gabriel-vasile/deploy only, Actions: read and write.
           GH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
           TAG: ${{ needs.build.outputs.tag }}
-        run: gh workflow run release.yml -R ownscalenet/deploy --ref master -f tag="$TAG"
+        run: gh workflow run release.yml -R gabriel-vasile/deploy --ref master -f tag="$TAG"

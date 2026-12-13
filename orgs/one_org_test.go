@@ -12,7 +12,7 @@ import (
 	"github.com/juanfont/headscale/hscontrol"
 	"github.com/juanfont/headscale/hscontrol/types"
 
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
 // newTestOrgService creates and starts organization "acme" on a

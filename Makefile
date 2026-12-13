@@ -42,7 +42,7 @@ docs: ## Build the docs site into docsite/dist
 	HUGO_PARAMS_VERSION=$(BUILD_VERSION) hugo --source docs --destination ../docsite/dist --minify
 
 backend: ## Build ownscale and osa into bin/
-	go build -ldflags "-X github.com/ownscalenet/ownscale/utils.Version=$(BUILD_VERSION)" -o bin/ ./cmd/ownscale ./cmd/osa
+	go build -ldflags "-X github.com/gabriel-vasile/ownscale/utils.Version=$(BUILD_VERSION)" -o bin/ ./cmd/ownscale ./cmd/osa
 
 .PHONY: linkcheck
 linkcheck: docs ## Check the console and docs site don't link to a page/route that no longer exists

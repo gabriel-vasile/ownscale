@@ -13,7 +13,7 @@ import (
 
 	"tailscale.com/tsweb/compserve"
 
-	"github.com/ownscalenet/ownscale/utils"
+	"github.com/gabriel-vasile/ownscale/utils"
 )
 
 //go:embed all:dist

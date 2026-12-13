@@ -11,7 +11,7 @@ import (
 	"github.com/peterbourgon/ff/v4"
 	"github.com/pressly/goose/v3"
 
-	"github.com/ownscalenet/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db"
 )
 
 // newMigrateCommand builds the "migrate" subcommand group (up/down/status),

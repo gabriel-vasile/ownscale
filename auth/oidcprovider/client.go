@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )

@@ -66,8 +66,8 @@ func connectivity(ctx context.Context, controlURL, keyA, keyB string) (err error
 ```
 
 Imports: `context`, `errors`, `fmt`,
-`github.com/ownscalenet/ownscale/derrors`, and
-`github.com/ownscalenet/ownscale/e2e/connectivity/tscl`.
+`github.com/gabriel-vasile/ownscale/derrors`, and
+`github.com/gabriel-vasile/ownscale/e2e/connectivity/tscl`.
 Serve on A and probe from B as well when testing both directions.
 
 ## API behavior

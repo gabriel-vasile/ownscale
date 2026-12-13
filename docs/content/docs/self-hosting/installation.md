@@ -21,7 +21,7 @@ Check the [requirements]({{< relref "requirements.md" >}}) first.
 On the server, run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ownscalenet/ownscale/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/gabriel-vasile/ownscale/master/install.sh | sh
 ```
 
 It asks for a directory, your domain and your reverse proxy, then:
@@ -33,7 +33,7 @@ It asks for a directory, your domain and your reverse proxy, then:
   bundled Caddy and prints the config your proxy needs.
 
 > [!IMPORTANT]
-> The [example.env](https://github.com/ownscalenet/ownscale/blob/master/example.env)
+> The [example.env](https://github.com/gabriel-vasile/ownscale/blob/master/example.env)
 > file is the reference documentation for all possible settings when
 > self-hosting Ownscale.
 

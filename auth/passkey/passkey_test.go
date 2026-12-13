@@ -3,9 +3,9 @@ package passkey
 import (
 	"testing"
 
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
 )
 
 func TestNewBuildsWebAuthnFromRPConfig(t *testing.T) {

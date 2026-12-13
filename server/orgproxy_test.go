@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 func TestOrgProxy(t *testing.T) {

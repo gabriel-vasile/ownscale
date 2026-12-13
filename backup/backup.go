@@ -21,8 +21,8 @@ import (
 	"github.com/benbjohnson/litestream/file"
 	"github.com/benbjohnson/litestream/s3"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // compactionLevels widens litestream's default L1/L2/L3 intervals (30s/5m/1h)

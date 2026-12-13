@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gabriel-vasile/ownscale/derrors"
 	"github.com/gorilla/sessions"
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
@@ -18,7 +19,6 @@ import (
 	"github.com/markbates/goth/providers/google"
 	"github.com/markbates/goth/providers/microsoftonline"
 	"github.com/markbates/goth/providers/openidConnect"
-	"github.com/ownscalenet/ownscale/derrors"
 )
 
 // SessionUserKey is the session value holding the authenticated user's id.

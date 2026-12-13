@@ -11,8 +11,8 @@ import (
 
 	"github.com/benbjohnson/litestream"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // Restore restores the database at relPath under dataDir from its replica,

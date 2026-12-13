@@ -6,9 +6,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/ownscalenet/ownscale/auth"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/auth"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 // member is the JSON shape of an org member returned by ListMembers. The

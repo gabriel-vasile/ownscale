@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/creachadair/jrpc2"
-	"github.com/ownscalenet/ownscale/e2e/connectivity/tscl"
+	"github.com/gabriel-vasile/ownscale/e2e/connectivity/tscl"
 	"golang.org/x/sync/errgroup"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/tsaddr"

@@ -1,4 +1,4 @@
-module github.com/ownscalenet/ownscale/docs
+module github.com/gabriel-vasile/ownscale/docs
 
 go 1.27.3
 

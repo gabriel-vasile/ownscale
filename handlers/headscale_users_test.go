@@ -3,8 +3,8 @@ package handlers
 import (
 	"testing"
 
-	"github.com/ownscalenet/ownscale/funnelproxy"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/funnelproxy"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 func TestEmailLocalPart(t *testing.T) {

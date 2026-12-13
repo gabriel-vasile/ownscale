@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // orgProxy reverse-proxies requests to an organization's headscale, reached

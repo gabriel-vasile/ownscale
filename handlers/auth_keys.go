@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ownscalenet/ownscale/auth"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/auth"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 // ListAuthKeys handles GET /api/auth-keys. It returns the

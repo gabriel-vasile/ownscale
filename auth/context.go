@@ -3,7 +3,7 @@ package auth
 import (
 	"context"
 
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
 type contextKey int

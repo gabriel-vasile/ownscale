@@ -25,10 +25,10 @@ import (
 
 	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 	"golang.org/x/time/rate"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"

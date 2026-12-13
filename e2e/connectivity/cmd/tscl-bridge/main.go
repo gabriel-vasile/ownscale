@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/ownscalenet/ownscale/e2e/connectivity/internal/bridge"
+	"github.com/gabriel-vasile/ownscale/e2e/connectivity/internal/bridge"
 )
 
 func main() {

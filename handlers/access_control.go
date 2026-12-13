@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/ownscalenet/ownscale/auth"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/auth"
+	"github.com/gabriel-vasile/ownscale/hscl"
 	"github.com/tailscale/hujson"
 )
 

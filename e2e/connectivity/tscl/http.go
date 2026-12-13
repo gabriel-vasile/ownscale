@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 const (

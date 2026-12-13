@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
 func TestHandler(t *testing.T) {

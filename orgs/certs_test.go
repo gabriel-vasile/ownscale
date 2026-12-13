@@ -13,9 +13,9 @@ import (
 	"github.com/libdns/libdns"
 	"tailscale.com/tsnet"
 
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl"
 	"tailscale.com/tailcfg/nodecap"
 )
 

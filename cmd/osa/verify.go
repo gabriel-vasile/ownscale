@@ -9,10 +9,10 @@ import (
 
 	"github.com/peterbourgon/ff/v4"
 
-	"github.com/ownscalenet/ownscale/backup"
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/backup"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // verifyOrganizations verifies every organization's headscale database,

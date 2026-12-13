@@ -1,12 +1,12 @@
 #!/bin/sh
 # Installs Ownscale with Docker Compose:
-#   curl -fsSL https://raw.githubusercontent.com/ownscalenet/ownscale/master/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/gabriel-vasile/ownscale/master/install.sh | sh
 #
 # OWNSCALE_VERSION picks a release instead of the latest one, and
 # OWNSCALE_INSTALL_URL downloads the files from elsewhere (tests use a checkout).
 set -eu
 
-REPO=ownscalenet/ownscale
+REPO=gabriel-vasile/ownscale
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }

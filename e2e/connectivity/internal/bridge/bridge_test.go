@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ownscalenet/ownscale/derrors"
-	"github.com/ownscalenet/ownscale/e2e/connectivity/tscl"
+	"github.com/gabriel-vasile/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/e2e/connectivity/tscl"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/dnstype"

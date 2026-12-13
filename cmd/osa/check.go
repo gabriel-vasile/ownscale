@@ -14,9 +14,9 @@ import (
 	"github.com/peterbourgon/ff/v4"
 	"github.com/rs/zerolog"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // checkOrganizations starts every organization's headscale from copies of

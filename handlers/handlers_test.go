@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/auth"
-	"github.com/ownscalenet/ownscale/utils"
+	"github.com/gabriel-vasile/ownscale/auth"
+	"github.com/gabriel-vasile/ownscale/utils"
 )
 
 // TestSessionOmitsHeadscaleUserID checks that the session response leaves

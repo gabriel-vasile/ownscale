@@ -10,7 +10,7 @@ import (
 	// DECISIONS#7
 	_ "modernc.org/sqlite"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // MigrationsFS embeds the SQL migration files (db/migrations),

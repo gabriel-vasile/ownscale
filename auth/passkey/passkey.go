@@ -6,10 +6,10 @@ package passkey
 import (
 	"strings"
 
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/derrors"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/derrors"
 )
 
 // New builds a *webauthn.WebAuthn configured for rpID (typically the

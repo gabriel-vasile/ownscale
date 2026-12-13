@@ -15,9 +15,9 @@ import (
 	"github.com/tailscale/hujson"
 	"tailscale.com/util/dnsname"
 
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // applyHeadscaleConfigTimeout bounds the context timeout used when

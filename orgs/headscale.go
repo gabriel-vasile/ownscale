@@ -22,10 +22,10 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
-	"github.com/ownscalenet/ownscale/auth/oidcprovider"
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/auth/oidcprovider"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 func noisePath(dataDir, subdomain string) string {

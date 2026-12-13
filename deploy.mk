@@ -6,7 +6,7 @@
 # This file's name, listed first in help.
 DEPLOY_MK := $(lastword $(MAKEFILE_LIST))
 
-RELEASE_URL := https://raw.githubusercontent.com/ownscalenet/ownscale
+RELEASE_URL := https://raw.githubusercontent.com/gabriel-vasile/ownscale
 
 # Creates the data directory (OWNSCALE_DATA_DIR in .env, or data) as the
 # user running make. Docker would create a missing one as root, which a

@@ -114,7 +114,7 @@ Other useful commands (from `e2e/frontend/`):
 - CI typechecks the suite and runs the connectivity contract tests, which
   need no stack. Every release is deployed to beastbb.bond (staging) and
   `make e2e-remote` runs against it before the release goes to prod (by
-  ownscalenet/deploy, which `.github/workflows/release.yml` starts). The
+  gabriel-vasile/deploy, which `.github/workflows/release.yml` starts). The
   serve suite runs against beastbb.bond every other day
   (`.github/workflows/e2e-serve.yml`). Both use a `STG_DEX_PASSWORD`
   secret; locally, run

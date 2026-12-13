@@ -15,7 +15,7 @@ import (
 	"github.com/juanfont/headscale/hscontrol/types/change"
 	"tailscale.com/tailcfg"
 
-	"github.com/ownscalenet/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 const (

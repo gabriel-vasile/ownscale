@@ -10,7 +10,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	"github.com/ownscalenet/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db"
 )
 
 // testProvider returns a goose provider, and the pool it wraps, over a

@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ownscalenet/ownscale/backup"
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/db/dbtest"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/backup"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
 
 func newReplicator(t *testing.T, dataDir string) (*backup.Replicator, config.BackupConfig, string) {

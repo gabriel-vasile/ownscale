@@ -4,8 +4,8 @@ import (
 	"net"
 	"strings"
 
-	"github.com/ownscalenet/ownscale/funnelproxy"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/funnelproxy"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // hostKind is what a request's Host header routes to.

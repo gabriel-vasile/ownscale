@@ -14,13 +14,13 @@ import (
 
 	"github.com/peterbourgon/ff/v4"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/control"
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/derrors"
-	"github.com/ownscalenet/ownscale/hscl"
-	"github.com/ownscalenet/ownscale/logging"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/control"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/logging"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // loadConfigAndLogger reads the config from OWNSCALE_* environment

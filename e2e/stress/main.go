@@ -23,7 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ownscalenet/ownscale/e2e/connectivity/tscl"
+	"github.com/gabriel-vasile/ownscale/e2e/connectivity/tscl"
 	"tailscale.com/envknob"
 )
 

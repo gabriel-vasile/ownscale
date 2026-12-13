@@ -9,7 +9,7 @@ import (
 	"runtime/pprof"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/debugserver"
+	"github.com/gabriel-vasile/ownscale/debugserver"
 )
 
 // TestMemoryAfterSleep is a diagnostic: it starts and sleeps orgs and logs

@@ -16,10 +16,10 @@ import (
 	"github.com/rs/zerolog"
 	"tailscale.com/tailcfg"
 
-	"github.com/ownscalenet/ownscale/config"
-	"github.com/ownscalenet/ownscale/db"
-	"github.com/ownscalenet/ownscale/hscl/hstest"
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/config"
+	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 // newLiveData returns the config of a data directory holding a migrated

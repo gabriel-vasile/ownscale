@@ -3,7 +3,7 @@ name: ownscale
 
 services:
   ownscale:
-    image: ghcr.io/ownscalenet/ownscale:${OWNSCALE_VERSION:-latest}
+    image: ghcr.io/gabriel-vasile/ownscale:${OWNSCALE_VERSION:-latest}
     user: "${HOST_UID:-0}:${HOST_GID:-0}"
     environment:
       # See example.env for details about these variables.
@@ -92,7 +92,7 @@ services:
       start_period: 5s
 
   caddy:
-    image: ghcr.io/ownscalenet/ownscale-caddy:${OWNSCALE_VERSION:-latest}
+    image: ghcr.io/gabriel-vasile/ownscale-caddy:${OWNSCALE_VERSION:-latest}
     # Started only when COMPOSE_PROFILES includes caddy, so it can be swapped
     # for your own reverse proxy.
     profiles: [caddy]

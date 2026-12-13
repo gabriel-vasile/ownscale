@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 func TestListAuthKeysReturnsKeysAndUsers(t *testing.T) {

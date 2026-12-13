@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 func (h *Handlers) GetDNSSettings(w http.ResponseWriter, r *http.Request) {

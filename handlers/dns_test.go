@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ownscalenet/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/orgs"
 	"tailscale.com/tailcfg"
 )
 

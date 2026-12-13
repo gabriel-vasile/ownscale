@@ -11,8 +11,8 @@ import (
 
 	vwa "github.com/descope/virtualwebauthn"
 
-	"github.com/ownscalenet/ownscale/db/sqlcgen"
-	"github.com/ownscalenet/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 // nodesOf returns the names of the machines owned by headscale user
