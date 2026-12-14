@@ -13,11 +13,11 @@ import (
 // an organization whose headscale was put to sleep.
 func TestSleepingOrganizationWakes(t *testing.T) {
 	tests := []struct {
-		name    string
-		handler func(*Handlers) http.HandlerFunc
+		name string
+		path string
 	}{
-		{"list machines", func(h *Handlers) http.HandlerFunc { return h.RequireHeadscaleClient(h.ListMachines) }},
-		{"list auth keys", func(h *Handlers) http.HandlerFunc { return h.RequireHeadscaleClient(h.ListAuthKeys) }},
+		{"list machines", "/api/machines"},
+		{"list auth keys", "/api/auth-keys"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -31,9 +31,9 @@ func TestSleepingOrganizationWakes(t *testing.T) {
 				t.Fatalf("Sleep: %v", err)
 			}
 
-			req := withTestUser(httptest.NewRequest(http.MethodGet, "/", nil), owner)
+			req := withTestUser(httptest.NewRequest(http.MethodGet, tt.path, nil), owner)
 			rec := httptest.NewRecorder()
-			tt.handler(h)(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body)

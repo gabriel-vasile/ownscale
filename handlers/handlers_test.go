@@ -2,12 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/gabriel-vasile/ownscale/auth"
 	"github.com/gabriel-vasile/ownscale/utils"
 )
 
@@ -20,7 +20,7 @@ func TestSessionOmitsHeadscaleUserID(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
 	req = authenticatedRequest(t, req, user.ID)
 	rec := httptest.NewRecorder()
-	auth.RequireAuthAPI(queries.Queries, h.Session)(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusOK, rec.Body.String())
@@ -44,7 +44,7 @@ func TestSessionAuthenticated(t *testing.T) {
 	req = authenticatedRequest(t, req, user.ID)
 
 	rec := httptest.NewRecorder()
-	auth.RequireAuthAPI(queries.Queries, h.Session)(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusOK, rec.Body.String())
@@ -57,11 +57,11 @@ func TestSessionAuthenticated(t *testing.T) {
 }
 
 func TestSessionUnauthenticated(t *testing.T) {
-	h, queries := newTestHandlers(t)
+	h, _ := newTestHandlers(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
 	rec := httptest.NewRecorder()
-	auth.RequireAuthAPI(queries.Queries, h.Session)(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
@@ -99,16 +99,29 @@ func TestWriteJSONNilBody(t *testing.T) {
 	}
 }
 
+// TestWriteError checks that an *apiError is answered as itself, and any
+// other error as a 500 that doesn't leak it.
 func TestWriteError(t *testing.T) {
-	h, _ := newTestHandlers(t)
-
-	rec := httptest.NewRecorder()
-	h.writeError(rec, http.StatusBadRequest, "bad input")
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantBody   string
+	}{
+		{"api error", errorf(http.StatusBadRequest, "bad input"), http.StatusBadRequest, `{"error":"bad input"}`},
+		{"other error", errors.New("db is on fire"), http.StatusInternalServerError, `{"error":"internal server error"}`},
 	}
-	if !strings.Contains(rec.Body.String(), "bad input") {
-		t.Errorf("body = %q, want it to contain the error message", rec.Body.String())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _ := newTestHandlers(t)
+			rec := httptest.NewRecorder()
+			h.writeError(rec, httptest.NewRequest(http.MethodGet, "/", nil), tt.err)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := strings.TrimSpace(rec.Body.String()); got != tt.wantBody {
+				t.Errorf("body = %s, want %s", got, tt.wantBody)
+			}
+		})
 	}
 }

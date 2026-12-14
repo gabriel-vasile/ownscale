@@ -8,19 +8,11 @@ import type {
   RegistrationResponseJSON,
   AuthenticationResponseJSON,
 } from '@simplewebauthn/browser'
+import createClient from 'openapi-fetch'
+import type { components, paths } from './api.gen'
 
-export interface User {
-  ID: string
-  OrganizationID: string
-  Provider: string
-  ProviderUserID: string
-  Email: string
-  Name: string
-  AvatarUrl: string
-  CreatedAt: string
-  UpdatedAt: string
-  Role: string
-}
+type Schemas = components['schemas']
+export type User = Schemas['SessionUser']
 
 // isPasskeyEmail reports whether email is the synthetic address a passkey
 // account carries instead of a real one (see handlers.passkeyEmail), which
@@ -42,56 +34,13 @@ export function loginServerURL(org: Pick<Organization, 'Domain'>): string {
   return `${window.location.protocol}//${org.Domain}`
 }
 
-export interface Organization {
-  ID: string
-  Domain: string
-  CreatedAt: string
-  // The state of the org's headscale: 'update_pending' while a settings save
-  // restarts it, 'sleeping' when it was stopped while unused (it starts on
-  // next use), 'unavailable' when it failed to start, stopped, or lost its
-  // database.
-  Status: 'active' | 'update_pending' | 'sleeping' | 'unavailable'
-}
+export type Organization = Schemas['OrganizationResponse']
 
-// AssignableUser is an organization member the caller may register machines
-// and create keys for. id is the member's Ownscale user ID.
-export interface AssignableUser {
-  id: string
-  name: string
-  email: string
-}
+export type AssignableUser = Schemas['AssignableUser']
 
-export interface HeadscaleUser {
-  id: string
-  name: string
-  displayName: string
-  email: string
-  createdAt: string
-}
+export type HeadscaleUser = Schemas['User']
 
-export interface Machine {
-  id: string
-  machineKey: string
-  nodeKey: string
-  ipAddresses: string[]
-  name: string
-  givenName: string
-  user: HeadscaleUser | null
-  lastSeen: string | null
-  expiry: string | null
-  // expired is whether expiry has passed by the server's clock.
-  expired: boolean
-  createdAt: string
-  registerMethod: string
-  online: boolean
-  tags: string[] | null
-  approvedRoutes: string[] | null
-  availableRoutes: string[] | null
-  subnetRoutes: string[] | null
-  internal: boolean
-  // canEdit is whether the caller may manage this machine.
-  canEdit: boolean
-}
+export type Machine = Schemas['MachineResponse']
 
 export class ApiError extends Error {
   status: number
@@ -111,55 +60,76 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  // Spread init first: its own headers would otherwise replace the merged ones.
-  const headers = new Headers(init?.body ? { 'Content-Type': 'application/json' } : undefined)
-  new Headers(init?.headers).forEach((value, key) => headers.set(key, value))
-  const res = await fetch(path, { ...init, credentials: 'same-origin', headers })
+// client calls the console API with paths, parameters and bodies typed by
+// api/openapi.yaml.
+const client = createClient<paths>({ credentials: 'same-origin' })
+
+// failure returns the error for res, a failed answer with body, and tells
+// AuthProvider when the session is gone.
+function failure(res: Response, body: unknown): ApiError {
+  if (res.status === 401 && new URL(res.url, window.location.href).pathname !== '/api/session') {
+    window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT))
+  }
+  const msg = (body as { error?: string } | undefined)?.error
+  return new ApiError(res.status, msg ?? res.statusText)
+}
+
+// call returns the data of a client call, or throws its ApiError.
+async function call<T>(p: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  const { data, error, response } = await p
+  if (!response.ok) throw failure(response, error)
+  return data as T
+}
+
+// request calls an endpoint the API document doesn't describe: the passkey
+// ceremonies.
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+  })
   if (res.status === 204) {
     return undefined as T
   }
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    if (res.status === 401 && path !== '/api/session') {
-      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT))
-    }
-    throw new ApiError(res.status, body?.error ?? res.statusText)
-  }
+  if (!res.ok) throw failure(res, body)
   return body as T
 }
 
 export function getSession() {
-  return request<{ user: User; organization: Organization | null; version: string }>('/api/session')
+  return call(client.GET('/api/session'))
 }
 
-export interface AuthProviders {
-  oidc: boolean
-  google: boolean
-  microsoft: boolean
-  github: boolean
-  passkey: boolean
-}
+export type AuthProviders = Schemas['AuthProvidersStatus']
 
 // getAuthProviders reports which upstream login providers are configured,
 // so the login page can grey out buttons for ones that aren't (see
 // handlers.AuthProviders). Public: called before the user is signed in.
 export function getAuthProviders() {
-  return request<AuthProviders>('/api/auth/providers')
+  return call(client.GET('/api/auth/providers'))
 }
 
 export function logout() {
-  return request<void>('/api/logout', { method: 'POST' })
+  return call(client.POST('/api/logout'))
 }
 
-export interface MachinesResponse {
-  machines: Machine[]
-  users: HeadscaleUser[]
-  // The members the caller may register machines for.
-  assignableUsers: AssignableUser[]
-  total: number
-  // False for members, who may only manage their own machines.
-  canManage: boolean
+export type MachinesResponse = Schemas['Machines']
+
+type MachineStatus = NonNullable<
+  NonNullable<paths['/api/machines']['get']['parameters']['query']>['status']
+>
+
+const machineStatuses: readonly string[] = [
+  'online',
+  'offline',
+  'expired',
+] satisfies MachineStatus[]
+
+// isMachineStatus reports whether s, e.g. from the page's URL, is a status
+// the server filters on.
+function isMachineStatus(s: string | undefined): s is MachineStatus {
+  return s !== undefined && machineStatuses.includes(s)
 }
 
 // sshLogoutSettlesAt is when the browser SSH page's last logout should have
@@ -181,53 +151,35 @@ export async function listMachines(
 ) {
   const wait = sshLogoutSettlesAt - Date.now()
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-  const qs = new URLSearchParams()
-  if (params.q) qs.set('q', params.q)
-  if (params.user) qs.set('user', params.user)
-  if (params.status) qs.set('status', params.status)
-  const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return request<MachinesResponse>(`/api/machines${suffix}`, { signal })
+  // Empty filters are left out, and so is a status the server would reject.
+  const query = {
+    q: params.q || undefined,
+    user: params.user || undefined,
+    status: isMachineStatus(params.status) ? params.status : undefined,
+  }
+  return call(client.GET('/api/machines', { params: { query }, signal }))
 }
 
-export interface DeviceInfo {
-  os: string
-  clientVersion: string
-  hostname: string
-  updateAvailable: boolean
-}
+export type DeviceInfo = Schemas['DeviceInfo']
 
-export interface MachineDetailResponse {
-  machine: Machine
-  deviceInfo: DeviceInfo
-  // fullDomain is empty when MagicDNS is off.
-  fullDomain: string
-  // canManage is whether the caller may change the machine's tags and routes.
-  canManage: boolean
-}
+export type MachineDetailResponse = Schemas['MachineDetail']
 
 export function getMachineByIP(ip: string, signal?: AbortSignal) {
-  return request<MachineDetailResponse>(`/api/machines/by-ip/${encodeURIComponent(ip)}`, { signal })
+  return call(client.GET('/api/machines/by-ip/{ip}', { params: { path: { ip } }, signal }))
 }
 
 export function registerMachine(memberId: string, key: string) {
-  return request<{ machine: Machine }>('/api/machines/register', {
-    method: 'POST',
-    body: JSON.stringify({ memberId, key }),
-  })
+  return call(client.POST('/api/machines/register', { body: { memberId, key } }))
 }
 
 export function renameMachine(id: string, name: string) {
-  return request<{ ok: boolean }>(`/api/machines/${id}/rename`, {
-    method: 'POST',
-    body: JSON.stringify({ name }),
-  })
+  return call(
+    client.POST('/api/machines/{id}/rename', { params: { path: { id } }, body: { name } }),
+  )
 }
 
 export function setMachineTags(id: string, tags: string[]) {
-  return request<{ ok: boolean }>(`/api/machines/${id}/tags`, {
-    method: 'POST',
-    body: JSON.stringify({ tags }),
-  })
+  return call(client.POST('/api/machines/{id}/tags', { params: { path: { id } }, body: { tags } }))
 }
 
 // isExitRoute reports whether route is one of the two default routes a
@@ -246,14 +198,13 @@ export function exitNodeStatus(m: Machine): ExitNodeStatus {
 }
 
 export function setMachineRoutes(id: string, routes: string[]) {
-  return request<{ ok: boolean }>(`/api/machines/${id}/routes`, {
-    method: 'POST',
-    body: JSON.stringify({ routes }),
-  })
+  return call(
+    client.POST('/api/machines/{id}/routes', { params: { path: { id } }, body: { routes } }),
+  )
 }
 
 export function expireMachine(id: string) {
-  return request<{ ok: boolean }>(`/api/machines/${id}/expire`, { method: 'POST' })
+  return call(client.POST('/api/machines/{id}/expire', { params: { path: { id } } }))
 }
 
 // setMachineExpiry disables a machine's key expiry, or re-enables it with
@@ -262,33 +213,17 @@ export function setMachineExpiry(
   id: string,
   change: { mode: 'disable' } | { mode: 'enable'; expiry: string },
 ) {
-  return request<{ ok: boolean }>(`/api/machines/${id}/expire`, {
-    method: 'POST',
-    body: JSON.stringify(change),
-  })
+  return call(client.POST('/api/machines/{id}/expire', { params: { path: { id } }, body: change }))
 }
 
 export function deleteMachine(id: string) {
-  return request<{ ok: boolean }>(`/api/machines/${id}`, { method: 'DELETE' })
+  return call(client.DELETE('/api/machines/{id}', { params: { path: { id } } }))
 }
 
-// SSHSession is everything the in-browser Tailscale client needs to join
-// the tailnet and open a session to a machine (see handlers.CreateSSHSession).
-export interface SSHSession {
-  controlURL: string
-  // Single use, short lived, and only ever held in memory.
-  authKey: string
-  // Lets the console delete the key once it's consumed, instead of
-  // waiting out its short server-side TTL.
-  authKeyId: string
-  hostname: string
-  target: string
-  machineName: string
-  loginName: string
-}
+export type SSHSession = Schemas['SshSessionResponse']
 
 export function createSSHSession(id: string) {
-  return request<SSHSession>(`/api/machines/${id}/ssh-session`, { method: 'POST' })
+  return call(client.POST('/api/machines/{id}/ssh-session', { params: { path: { id } } }))
 }
 
 // Roles mirror common tailnet-admin-tool conventions for UI parity; only
@@ -296,294 +231,143 @@ export function createSSHSession(id: string) {
 export const ROLES = ['owner', 'admin', 'network_admin', 'it_admin', 'auditor', 'member'] as const
 export type Role = (typeof ROLES)[number]
 
-export interface Member {
-  id: string
-  name: string
-  email: string
-  role: Role
-}
+export type Member = Schemas['Member']
 
-export interface MembersResponse {
-  members: Member[]
-  canManage: boolean
-  callerId: string
-  callerRole: Role
-}
+export type MembersResponse = Schemas['Members']
 
 export function listMembers(signal?: AbortSignal) {
-  return request<MembersResponse>('/api/members', { signal })
+  return call(client.GET('/api/members', { signal }))
 }
 
 export function updateMemberRole(id: string, role: Role) {
-  return request<{ ok: boolean }>(`/api/members/${id}/role`, {
-    method: 'POST',
-    body: JSON.stringify({ role }),
-  })
+  return call(client.POST('/api/members/{id}/role', { params: { path: { id } }, body: { role } }))
 }
 
 export function removeMember(id: string) {
-  return request<{ ok: boolean }>(`/api/members/${id}`, { method: 'DELETE' })
+  return call(client.DELETE('/api/members/{id}', { params: { path: { id } } }))
 }
 
 // deleteAccount deletes the caller's own account and ends their session.
 export function deleteAccount() {
-  return request<void>('/api/account', { method: 'DELETE' })
+  return call(client.DELETE('/api/account'))
 }
 
 export function transferOwnership(memberId: string) {
-  return request<{ ok: boolean }>('/api/members/transfer-ownership', {
-    method: 'POST',
-    body: JSON.stringify({ memberId }),
-  })
+  return call(client.POST('/api/members/transfer-ownership', { body: { memberId } }))
 }
 
-export interface Invite {
-  id: string
-  name: string | null
-  role: Role
-  token: string
-  createdAt: string
-  expiresAt: string
-}
+export type Invite = Schemas['Invite']
 
 export function listInvites(signal?: AbortSignal) {
-  return request<{ invites: Invite[] }>('/api/invites', { signal })
+  return call(client.GET('/api/invites', { signal }))
 }
 
 export function createInvite(name: string, role: Role) {
-  return request<{ invite: Invite }>('/api/invites', {
-    method: 'POST',
-    body: JSON.stringify({ name, role }),
-  })
+  return call(client.POST('/api/invites', { body: { name, role } }))
 }
 
 export function deleteInvite(id: string) {
-  return request<{ ok: boolean }>(`/api/invites/${id}`, { method: 'DELETE' })
+  return call(client.DELETE('/api/invites/{id}', { params: { path: { id } } }))
 }
 
-export interface InvitePreview {
-  valid: boolean
-  organizationName: string
-  organizationDomain: string
-  invitedBy: string
-  role: Role
-}
+export type InvitePreview = Schemas['InvitePreview']
 
 export function getInvitePreview(token: string, signal?: AbortSignal) {
-  return request<InvitePreview>(`/api/invites/${token}`, { signal })
+  return call(client.GET('/api/invites/{token}', { params: { path: { token } }, signal }))
 }
 
-export interface AccessControlResponse {
-  content: string
-  canManage: boolean
-}
+export type AccessControlResponse = Schemas['HujsonDocument']
 
 export function getAccessControlPolicy(signal?: AbortSignal) {
-  return request<AccessControlResponse>('/api/access-control', { signal })
+  return call(client.GET('/api/access-control', { signal }))
 }
 
 // checkAccessControlPolicy validates content and runs its tests without
 // saving; it rejects with the failing tests' details.
 export function checkAccessControlPolicy(content: string) {
-  return request<{ ok: boolean }>('/api/access-control/check', {
-    method: 'POST',
-    body: JSON.stringify({ content }),
-  })
+  return call(client.POST('/api/access-control/check', { body: { content } }))
 }
 
 export function updateAccessControlPolicy(content: string) {
-  return request<{ ok: boolean }>('/api/access-control', {
-    method: 'PUT',
-    body: JSON.stringify({ content }),
-  })
+  return call(client.PUT('/api/access-control', { body: { content } }))
 }
 
 export function formatHuJSON(content: string) {
-  return request<{ content: string }>('/api/hujson/format', {
-    method: 'POST',
-    body: JSON.stringify({ content }),
-  })
+  return call(client.POST('/api/hujson/format', { body: { content } }))
 }
 
-export interface AuthRestrictionsResponse {
-  content: string
-  canManage: boolean
-}
+export type AuthRestrictionsResponse = Schemas['HujsonDocument']
 
 export function getAuthRestrictions(signal?: AbortSignal) {
-  return request<AuthRestrictionsResponse>('/api/auth-restrictions', { signal })
+  return call(client.GET('/api/auth-restrictions', { signal }))
 }
 
 export function updateAuthRestrictions(content: string) {
-  return request<{ ok: boolean }>('/api/auth-restrictions', {
-    method: 'PUT',
-    body: JSON.stringify({ content }),
-  })
+  return call(client.PUT('/api/auth-restrictions', { body: { content } }))
 }
 
-export interface DNSRecord {
-  name: string
-  type: string
-  value: string
-}
-
-export interface Nameservers {
-  global: string[]
-  // Maps a domain to the nameservers used for it and its subdomains.
-  split: Record<string, string[]>
-}
-
-export interface DNSConfig {
-  baseDomain: string
-  magicDns: boolean
-  nameservers: Nameservers
-  searchDomains: string[]
-  extraRecords: DNSRecord[]
-}
-
-export interface DERPServer {
-  hostName: string
-  // Optional; devices resolve hostName when empty.
-  ipv4: string
-  ipv6: string
-}
-
-export interface DERPSettings {
-  // Tailscale's public relays.
-  tailscale: boolean
-  // The relays run by ownscale.net.
-  ownscale: boolean
-  servers: DERPServer[]
-}
-
-export interface DNSSettingsResponse {
-  dns: DNSConfig
-  derp: DERPSettings
-  canManage: boolean
-  // Whether the server can issue node certificates; also needs Magic DNS.
-  httpsCertificates: boolean
-  certsThisWeek: number
-  certsPerWeek: number
-}
-
+export type DNSRecord = Schemas['DNSRecord']
+export type Nameservers = Schemas['Nameservers']
+export type DNSConfig = Schemas['DNSConfig']
+export type DERPServer = Schemas['DERPServer']
+export type DERPSettings = Schemas['DERPSettings']
+export type DNSSettingsResponse = Schemas['DnsSettings']
 export function getDNSSettings(signal?: AbortSignal) {
-  return request<DNSSettingsResponse>('/api/dns', { signal })
+  return call(client.GET('/api/dns', { signal }))
 }
 
 export function updateDNSSettings(dns: DNSConfig) {
-  return request<{ ok: boolean }>('/api/dns', {
-    method: 'PUT',
-    body: JSON.stringify(dns),
-  })
+  return call(client.PUT('/api/dns', { body: dns }))
 }
 
 export function updateDERPSettings(derp: DERPSettings) {
-  return request<{ ok: boolean }>('/api/dns/derp', {
-    method: 'PUT',
-    body: JSON.stringify(derp),
-  })
+  return call(client.PUT('/api/dns/derp', { body: derp }))
 }
 
-export interface PreAuthKey {
-  id: string
-  key: string
-  user: HeadscaleUser | null
-  reusable: boolean
-  ephemeral: boolean
-  used: boolean
-  aclTags: string[] | null
-  createdAt: string
-  expiration: string
-  // expired is whether expiration has passed by the server's clock.
-  expired: boolean
-  // revoked keys stop working; headscale lists them for a while after.
-  revoked: boolean
-}
+export type PreAuthKey = Schemas['PreAuthKey']
 
-export interface AuthKeysResponse {
-  // Members only get their own keys.
-  authKeys: PreAuthKey[]
-  users: HeadscaleUser[]
-  // The members the caller may create keys for.
-  assignableUsers: AssignableUser[]
-  canManage: boolean
-}
+export type AuthKeysResponse = Schemas['AuthKeys']
 
 export function listAuthKeys(signal?: AbortSignal) {
-  return request<AuthKeysResponse>('/api/auth-keys', { signal })
+  return call(client.GET('/api/auth-keys', { signal }))
 }
 
-export interface CreateAuthKeyParams {
-  memberId?: string
-  aclTags?: string[]
-  expiryDays: number
-  reusable: boolean
-  ephemeral: boolean
-}
+export type CreateAuthKeyParams = Schemas['CreateAuthKeyInputBody']
 
 export function createAuthKey(params: CreateAuthKeyParams) {
-  return request<{ authKey: PreAuthKey }>('/api/auth-keys', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  })
+  return call(client.POST('/api/auth-keys', { body: params }))
 }
 
 export function revokeAuthKey(id: string) {
-  return request<{ ok: boolean }>(`/api/auth-keys/${id}`, { method: 'DELETE' })
+  return call(client.DELETE('/api/auth-keys/{id}', { params: { path: { id } } }))
 }
 
-export interface FunnelRoute {
-  id: string
-  label: string
-  hostname: string
-  targetNodeId: string
-  targetNodeName: string
-  targetNodeMissing: boolean
-  targetPort: number
-  createdAt: string
-  createdBy?: string
-}
+export type FunnelRoute = Schemas['FunnelRouteResponse']
 
-export interface FunnelRoutesResponse {
-  funnelRoutes: FunnelRoute[]
-  hostnameSuffix: string
-  canManage: boolean
-}
+export type FunnelRoutesResponse = Schemas['FunnelRoutes']
 
 export function listFunnelRoutes(signal?: AbortSignal) {
-  return request<FunnelRoutesResponse>('/api/funnel', { signal })
+  return call(client.GET('/api/funnel', { signal }))
 }
 
-export interface CreateFunnelRouteParams {
-  label: string
-  targetNodeId: string
-  targetPort: number
-}
+export type CreateFunnelRouteParams = Schemas['CreateFunnelRouteInputBody']
 
 export function createFunnelRoute(params: CreateFunnelRouteParams) {
-  return request<{ funnelRoute: FunnelRoute }>('/api/funnel', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  })
+  return call(client.POST('/api/funnel', { body: params }))
 }
 
 export function deleteFunnelRoute(id: string) {
-  return request<{ ok: boolean }>(`/api/funnel/${id}`, { method: 'DELETE' })
+  return call(client.DELETE('/api/funnel/{id}', { params: { path: { id } } }))
 }
 
-export interface Passkey {
-  id: string
-  name: string
-  createdAt: string
-  lastUsedAt: string | null
-}
+export type Passkey = Schemas['PasskeyCredentialSummary']
 
 export function listPasskeys(signal?: AbortSignal) {
-  return request<{ passkeys: Passkey[] }>('/api/passkeys', { signal })
+  return call(client.GET('/api/passkeys', { signal }))
 }
 
 export function deletePasskey(id: string) {
-  return request<{ ok: boolean }>(`/api/passkeys/${id}`, { method: 'DELETE' })
+  return call(client.DELETE('/api/passkeys/{id}', { params: { path: { id } } }))
 }
 
 // The passkey begin/finish endpoints use go-webauthn's JSON shapes (options

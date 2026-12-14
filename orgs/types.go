@@ -50,7 +50,7 @@ type DERPSettings struct {
 	// Ownscale includes BuiltinDERPMap.
 	Ownscale bool `json:"ownscale" yaml:"ownscale"`
 	// Servers are the organization's own DERP servers.
-	Servers []DERPServer `json:"servers" yaml:"servers,omitempty"`
+	Servers []DERPServer `json:"servers" yaml:"servers,omitempty" nullable:"false"`
 }
 
 // DERPServer is a DERP server run by an organization.
@@ -84,15 +84,15 @@ type DNSConfig struct {
 	// never stored or edited.
 	BaseDomain    string      `json:"baseDomain" yaml:"-"`
 	Nameservers   Nameservers `json:"nameservers" yaml:"nameservers"`
-	SearchDomains []string    `json:"searchDomains" yaml:"search_domains,omitempty"`
-	ExtraRecords  []DNSRecord `json:"extraRecords" yaml:"extra_records,omitempty"`
+	SearchDomains []string    `json:"searchDomains" yaml:"search_domains,omitempty" nullable:"false"`
+	ExtraRecords  []DNSRecord `json:"extraRecords" yaml:"extra_records,omitempty" nullable:"false"`
 }
 
 // Nameservers lists the DNS resolvers pushed to an organization's nodes.
 // Split maps a domain to the resolvers used for it and its subdomains
 // instead of Global.
 type Nameservers struct {
-	Global []string            `json:"global" yaml:"global"`
+	Global []string            `json:"global" yaml:"global" nullable:"false"`
 	Split  map[string][]string `json:"split" yaml:"split"`
 }
 

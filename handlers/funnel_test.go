@@ -21,7 +21,7 @@ func TestCreateFunnelRouteRequiresManager(t *testing.T) {
 	body := `{"label":"web","targetNodeId":"1","targetPort":8080}`
 	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/funnel", strings.NewReader(body)), member), client, org)
 	rec := httptest.NewRecorder()
-	h.CreateFunnelRoute(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("status = %d, want %d, body=%s", rec.Code, http.StatusForbidden, rec.Body.String())
@@ -58,16 +58,16 @@ func TestCreateFunnelRouteValidation(t *testing.T) {
 		want int
 	}{
 		{"invalid label", `{"label":"Not_Valid!","targetNodeId":"1","targetPort":8080}`, http.StatusBadRequest},
-		{"port too low", `{"label":"web","targetNodeId":"1","targetPort":0}`, http.StatusBadRequest},
-		{"port too high", `{"label":"web","targetNodeId":"1","targetPort":70000}`, http.StatusBadRequest},
-		{"missing target node", `{"label":"web","targetNodeId":"","targetPort":8080}`, http.StatusBadRequest},
+		{"port too low", `{"label":"web","targetNodeId":"1","targetPort":0}`, http.StatusUnprocessableEntity},
+		{"port too high", `{"label":"web","targetNodeId":"1","targetPort":70000}`, http.StatusUnprocessableEntity},
+		{"missing target node", `{"label":"web","targetNodeId":"","targetPort":8080}`, http.StatusUnprocessableEntity},
 		{"unknown target node", `{"label":"web","targetNodeId":"ghost","targetPort":8080}`, http.StatusBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/funnel", strings.NewReader(tt.body)), owner), client, org)
 			rec := httptest.NewRecorder()
-			h.CreateFunnelRoute(rec, req)
+			serveAPI(h, rec, req)
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d, body=%s", rec.Code, tt.want, rec.Body.String())
 			}
@@ -94,7 +94,7 @@ func TestCreateFunnelRouteRejectsDuplicateLabel(t *testing.T) {
 	body := `{"label":"web","targetNodeId":"1","targetPort":8080}`
 	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/funnel", strings.NewReader(body)), owner), client, org)
 	rec := httptest.NewRecorder()
-	h.CreateFunnelRoute(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusConflict {
 		t.Errorf("duplicate label status = %d, want %d, body=%s", rec.Code, http.StatusConflict, rec.Body.String())
 	}
@@ -119,7 +119,7 @@ func TestListFunnelRoutesFlagsMissingTargetNode(t *testing.T) {
 
 	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodGet, "/api/funnel", nil), owner), client, org)
 	rec := httptest.NewRecorder()
-	h.ListFunnelRoutes(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -174,7 +174,7 @@ func TestDeleteFunnelRouteRequiresManagerAndScopesToOrg(t *testing.T) {
 	memberReq := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/funnel/"+route.ID, nil), member)
 	memberReq.SetPathValue("id", route.ID)
 	memberRec := httptest.NewRecorder()
-	h.DeleteFunnelRoute(memberRec, memberReq)
+	serveAPI(h, memberRec, memberReq)
 	if memberRec.Code != http.StatusForbidden {
 		t.Errorf("member delete status = %d, want %d", memberRec.Code, http.StatusForbidden)
 	}
@@ -184,7 +184,7 @@ func TestDeleteFunnelRouteRequiresManagerAndScopesToOrg(t *testing.T) {
 	wrongOrgReq := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/funnel/"+route.ID, nil), otherOwner)
 	wrongOrgReq.SetPathValue("id", route.ID)
 	wrongOrgRec := httptest.NewRecorder()
-	h.DeleteFunnelRoute(wrongOrgRec, wrongOrgReq)
+	serveAPI(h, wrongOrgRec, wrongOrgReq)
 	if wrongOrgRec.Code != http.StatusNotFound {
 		t.Errorf("wrong-org delete status = %d, want %d", wrongOrgRec.Code, http.StatusNotFound)
 	}
@@ -193,7 +193,7 @@ func TestDeleteFunnelRouteRequiresManagerAndScopesToOrg(t *testing.T) {
 	ownerReq := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/funnel/"+route.ID, nil), owner)
 	ownerReq.SetPathValue("id", route.ID)
 	ownerRec := httptest.NewRecorder()
-	h.DeleteFunnelRoute(ownerRec, ownerReq)
+	serveAPI(h, ownerRec, ownerReq)
 	if ownerRec.Code != http.StatusOK {
 		t.Errorf("owner delete status = %d, want %d, body=%s", ownerRec.Code, http.StatusOK, ownerRec.Body.String())
 	}

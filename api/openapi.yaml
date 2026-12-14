@@ -1,0 +1,2904 @@
+components:
+  schemas:
+    AssignableUser:
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - email
+      type: object
+    AuthKeys:
+      additionalProperties: false
+      properties:
+        assignableUsers:
+          items:
+            $ref: "#/components/schemas/AssignableUser"
+          type: array
+        authKeys:
+          items:
+            $ref: "#/components/schemas/PreAuthKey"
+          type: array
+        canManage:
+          type: boolean
+        users:
+          items:
+            $ref: "#/components/schemas/User"
+          type: array
+      required:
+        - authKeys
+        - users
+        - assignableUsers
+        - canManage
+      type: object
+    AuthProvidersStatus:
+      additionalProperties: false
+      properties:
+        github:
+          type: boolean
+        google:
+          type: boolean
+        microsoft:
+          type: boolean
+        oidc:
+          type: boolean
+        passkey:
+          type: boolean
+      required:
+        - oidc
+        - google
+        - microsoft
+        - github
+        - passkey
+      type: object
+    CreateAuthKeyInputBody:
+      additionalProperties: false
+      properties:
+        aclTags:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        ephemeral:
+          type: boolean
+        expiryDays:
+          format: int64
+          maximum: 36500
+          minimum: 1
+          type: integer
+        memberId:
+          type: string
+        reusable:
+          type: boolean
+      required:
+        - expiryDays
+        - reusable
+        - ephemeral
+      type: object
+    CreateFunnelRouteInputBody:
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+        targetNodeId:
+          minLength: 1
+          type: string
+        targetPort:
+          format: int64
+          maximum: 65535
+          minimum: 1
+          type: integer
+      required:
+        - label
+        - targetNodeId
+        - targetPort
+      type: object
+    CreateInviteInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        role:
+          enum:
+            - owner
+            - admin
+            - network_admin
+            - it_admin
+            - auditor
+            - member
+          type: string
+      type: object
+    CreatedAuthKey:
+      additionalProperties: false
+      properties:
+        authKey:
+          $ref: "#/components/schemas/PreAuthKey"
+      required:
+        - authKey
+      type: object
+    CreatedFunnelRoute:
+      additionalProperties: false
+      properties:
+        funnelRoute:
+          $ref: "#/components/schemas/FunnelRouteResponse"
+      required:
+        - funnelRoute
+      type: object
+    CreatedInvite:
+      additionalProperties: false
+      properties:
+        invite:
+          $ref: "#/components/schemas/Invite"
+      required:
+        - invite
+      type: object
+    DERPServer:
+      additionalProperties: false
+      properties:
+        hostName:
+          type: string
+        ipv4:
+          type: string
+        ipv6:
+          type: string
+      required:
+        - hostName
+        - ipv4
+        - ipv6
+      type: object
+    DERPSettings:
+      additionalProperties: false
+      properties:
+        ownscale:
+          type: boolean
+        servers:
+          items:
+            $ref: "#/components/schemas/DERPServer"
+          type: array
+        tailscale:
+          type: boolean
+      required:
+        - tailscale
+        - ownscale
+        - servers
+      type: object
+    DNSConfig:
+      additionalProperties: false
+      properties:
+        baseDomain:
+          type: string
+        extraRecords:
+          items:
+            $ref: "#/components/schemas/DNSRecord"
+          type: array
+        magicDns:
+          type: boolean
+        nameservers:
+          $ref: "#/components/schemas/Nameservers"
+        searchDomains:
+          items:
+            type: string
+          type: array
+      required:
+        - magicDns
+        - baseDomain
+        - nameservers
+        - searchDomains
+        - extraRecords
+      type: object
+    DNSRecord:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        value:
+          type: string
+      required:
+        - name
+        - type
+        - value
+      type: object
+    DeviceInfo:
+      additionalProperties: false
+      properties:
+        clientVersion:
+          type: string
+        hostname:
+          type: string
+        os:
+          type: string
+        updateAvailable:
+          type: boolean
+      required:
+        - os
+        - clientVersion
+        - hostname
+        - updateAvailable
+      type: object
+    DnsSettings:
+      additionalProperties: false
+      properties:
+        canManage:
+          type: boolean
+        certsPerWeek:
+          format: int64
+          type: integer
+        certsThisWeek:
+          format: int64
+          type: integer
+        derp:
+          $ref: "#/components/schemas/DERPSettings"
+        dns:
+          $ref: "#/components/schemas/DNSConfig"
+        httpsCertificates:
+          type: boolean
+      required:
+        - dns
+        - derp
+        - canManage
+        - httpsCertificates
+        - certsThisWeek
+        - certsPerWeek
+      type: object
+    ErrorModel:
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+      required:
+        - error
+      type: object
+    ExpireMachineInputBody:
+      additionalProperties: false
+      properties:
+        expiry:
+          format: date-time
+          type: string
+        mode:
+          description: now expires the key, disable makes it never expire, enable sets expiry as its expiry.
+          enum:
+            - now
+            - disable
+            - enable
+          type: string
+      type: object
+    FunnelRouteResponse:
+      additionalProperties: false
+      properties:
+        createdAt:
+          type: string
+        createdBy:
+          type: string
+        hostname:
+          type: string
+        id:
+          type: string
+        label:
+          type: string
+        targetNodeId:
+          type: string
+        targetNodeMissing:
+          type: boolean
+        targetNodeName:
+          type: string
+        targetPort:
+          format: int64
+          type: integer
+      required:
+        - id
+        - label
+        - hostname
+        - targetNodeId
+        - targetNodeMissing
+        - targetPort
+        - createdAt
+      type: object
+    FunnelRoutes:
+      additionalProperties: false
+      properties:
+        canManage:
+          type: boolean
+        funnelRoutes:
+          items:
+            $ref: "#/components/schemas/FunnelRouteResponse"
+          type: array
+        hostnameSuffix:
+          type: string
+      required:
+        - funnelRoutes
+        - hostnameSuffix
+        - canManage
+      type: object
+    HujsonDocument:
+      additionalProperties: false
+      properties:
+        canManage:
+          type: boolean
+        content:
+          type: string
+      required:
+        - content
+        - canManage
+      type: object
+    HujsonFormatted:
+      additionalProperties: false
+      properties:
+        content:
+          type: string
+      required:
+        - content
+      type: object
+    HujsonInputBody:
+      additionalProperties: false
+      properties:
+        content:
+          type: string
+      required:
+        - content
+      type: object
+    Invite:
+      additionalProperties: false
+      properties:
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+        id:
+          type: string
+        name:
+          type:
+            - string
+            - "null"
+        role:
+          enum:
+            - owner
+            - admin
+            - network_admin
+            - it_admin
+            - auditor
+            - member
+          type: string
+        token:
+          type: string
+      required:
+        - id
+        - name
+        - role
+        - token
+        - createdAt
+        - expiresAt
+      type: object
+    InvitePreview:
+      additionalProperties: false
+      properties:
+        invitedBy:
+          type: string
+        organizationDomain:
+          type: string
+        organizationName:
+          type: string
+        role:
+          enum:
+            - owner
+            - admin
+            - network_admin
+            - it_admin
+            - auditor
+            - member
+          type: string
+        valid:
+          type: boolean
+      required:
+        - valid
+        - organizationName
+        - organizationDomain
+        - invitedBy
+        - role
+      type: object
+    Invites:
+      additionalProperties: false
+      properties:
+        invites:
+          items:
+            $ref: "#/components/schemas/Invite"
+          type: array
+      required:
+        - invites
+      type: object
+    MachineDetail:
+      additionalProperties: false
+      properties:
+        canManage:
+          type: boolean
+        deviceInfo:
+          $ref: "#/components/schemas/DeviceInfo"
+        fullDomain:
+          type: string
+        machine:
+          $ref: "#/components/schemas/MachineResponse"
+      required:
+        - machine
+        - deviceInfo
+        - fullDomain
+        - canManage
+      type: object
+    MachineResponse:
+      additionalProperties: false
+      properties:
+        approvedRoutes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        availableRoutes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        canEdit:
+          type: boolean
+        createdAt:
+          type: string
+        expired:
+          type: boolean
+        expiry:
+          type:
+            - string
+            - "null"
+        givenName:
+          type: string
+        id:
+          type: string
+        internal:
+          type: boolean
+        ipAddresses:
+          items:
+            type: string
+          type: array
+        lastSeen:
+          type:
+            - string
+            - "null"
+        machineKey:
+          type: string
+        name:
+          type: string
+        nodeKey:
+          type: string
+        online:
+          type: boolean
+        registerMethod:
+          type: string
+        subnetRoutes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        tags:
+          items:
+            type: string
+          type: array
+        user:
+          $ref: "#/components/schemas/User"
+      required:
+        - internal
+        - canEdit
+        - id
+        - machineKey
+        - nodeKey
+        - ipAddresses
+        - name
+        - givenName
+        - user
+        - lastSeen
+        - expiry
+        - expired
+        - createdAt
+        - registerMethod
+        - online
+        - tags
+        - approvedRoutes
+        - availableRoutes
+        - subnetRoutes
+      type: object
+    Machines:
+      additionalProperties: false
+      properties:
+        assignableUsers:
+          items:
+            $ref: "#/components/schemas/AssignableUser"
+          type: array
+        canManage:
+          type: boolean
+        machines:
+          items:
+            $ref: "#/components/schemas/MachineResponse"
+          type: array
+        total:
+          format: int64
+          type: integer
+        users:
+          items:
+            $ref: "#/components/schemas/User"
+          type: array
+      required:
+        - machines
+        - users
+        - assignableUsers
+        - total
+        - canManage
+      type: object
+    Member:
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          enum:
+            - owner
+            - admin
+            - network_admin
+            - it_admin
+            - auditor
+            - member
+          type: string
+      required:
+        - id
+        - name
+        - email
+        - role
+      type: object
+    Members:
+      additionalProperties: false
+      properties:
+        callerId:
+          type: string
+        callerRole:
+          enum:
+            - owner
+            - admin
+            - network_admin
+            - it_admin
+            - auditor
+            - member
+          type: string
+        canManage:
+          type: boolean
+        members:
+          items:
+            $ref: "#/components/schemas/Member"
+          type: array
+      required:
+        - members
+        - canManage
+        - callerId
+        - callerRole
+      type: object
+    Nameservers:
+      additionalProperties: false
+      properties:
+        global:
+          items:
+            type: string
+          type: array
+        split:
+          additionalProperties:
+            items:
+              type: string
+            type: array
+          type: object
+      required:
+        - global
+        - split
+      type: object
+    Node:
+      additionalProperties: false
+      properties:
+        approvedRoutes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        availableRoutes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        createdAt:
+          type: string
+        expired:
+          type: boolean
+        expiry:
+          type:
+            - string
+            - "null"
+        givenName:
+          type: string
+        id:
+          type: string
+        ipAddresses:
+          items:
+            type: string
+          type: array
+        lastSeen:
+          type:
+            - string
+            - "null"
+        machineKey:
+          type: string
+        name:
+          type: string
+        nodeKey:
+          type: string
+        online:
+          type: boolean
+        registerMethod:
+          type: string
+        subnetRoutes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        tags:
+          items:
+            type: string
+          type: array
+        user:
+          anyOf:
+            - $ref: "#/components/schemas/User"
+            - type: "null"
+      required:
+        - id
+        - machineKey
+        - nodeKey
+        - ipAddresses
+        - name
+        - givenName
+        - user
+        - lastSeen
+        - expiry
+        - expired
+        - createdAt
+        - registerMethod
+        - online
+        - tags
+        - approvedRoutes
+        - availableRoutes
+        - subnetRoutes
+      type: object
+    OkBody:
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+      type: object
+    OrganizationResponse:
+      additionalProperties: false
+      properties:
+        CreatedAt:
+          format: date-time
+          type: string
+        Domain:
+          type: string
+        Status:
+          enum:
+            - active
+            - update_pending
+            - sleeping
+            - unavailable
+          type: string
+      required:
+        - Domain
+        - CreatedAt
+        - Status
+      type: object
+    PasskeyCredentialSummary:
+      additionalProperties: false
+      properties:
+        createdAt:
+          type: string
+        id:
+          type: string
+        lastUsedAt:
+          type:
+            - string
+            - "null"
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - createdAt
+        - lastUsedAt
+      type: object
+    Passkeys:
+      additionalProperties: false
+      properties:
+        passkeys:
+          items:
+            $ref: "#/components/schemas/PasskeyCredentialSummary"
+          type: array
+      required:
+        - passkeys
+      type: object
+    PreAuthKey:
+      additionalProperties: false
+      properties:
+        aclTags:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        createdAt:
+          type: string
+        ephemeral:
+          type: boolean
+        expiration:
+          type: string
+        expired:
+          type: boolean
+        id:
+          type: string
+        key:
+          type: string
+        reusable:
+          type: boolean
+        revoked:
+          type: boolean
+        used:
+          type: boolean
+        user:
+          anyOf:
+            - $ref: "#/components/schemas/User"
+            - type: "null"
+      required:
+        - id
+        - key
+        - user
+        - reusable
+        - ephemeral
+        - used
+        - aclTags
+        - createdAt
+        - expiration
+        - expired
+        - revoked
+      type: object
+    RegisterMachineInputBody:
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+        memberId:
+          minLength: 1
+          type: string
+      required:
+        - memberId
+        - key
+      type: object
+    RegisteredMachine:
+      additionalProperties: false
+      properties:
+        machine:
+          $ref: "#/components/schemas/Node"
+      required:
+        - machine
+      type: object
+    RenameMachineInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+      required:
+        - name
+      type: object
+    Session:
+      additionalProperties: false
+      properties:
+        organization:
+          $ref: "#/components/schemas/OrganizationResponse"
+        user:
+          $ref: "#/components/schemas/SessionUser"
+        version:
+          type: string
+      required:
+        - user
+        - organization
+        - version
+      type: object
+    SessionUser:
+      additionalProperties: false
+      properties:
+        AvatarUrl:
+          type: string
+        CreatedAt:
+          format: date-time
+          type: string
+        Email:
+          type: string
+        ID:
+          type: string
+        Name:
+          type: string
+        OrganizationID:
+          type: string
+        Provider:
+          type: string
+        ProviderUserID:
+          type: string
+        Role:
+          enum:
+            - owner
+            - admin
+            - network_admin
+            - it_admin
+            - auditor
+            - member
+          type: string
+        UpdatedAt:
+          format: date-time
+          type: string
+      required:
+        - ID
+        - OrganizationID
+        - Provider
+        - ProviderUserID
+        - Email
+        - Name
+        - AvatarUrl
+        - CreatedAt
+        - UpdatedAt
+        - Role
+      type: object
+    SetMachineRoutesInputBody:
+      additionalProperties: false
+      properties:
+        routes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - routes
+      type: object
+    SetMachineTagsInputBody:
+      additionalProperties: false
+      properties:
+        tags:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - tags
+      type: object
+    SshSessionResponse:
+      additionalProperties: false
+      properties:
+        authKey:
+          type: string
+        authKeyId:
+          type: string
+        controlURL:
+          type: string
+        hostname:
+          type: string
+        loginName:
+          type: string
+        machineName:
+          type: string
+        target:
+          type: string
+      required:
+        - controlURL
+        - authKey
+        - authKeyId
+        - hostname
+        - target
+        - machineName
+        - loginName
+      type: object
+    TransferOwnershipInputBody:
+      additionalProperties: false
+      properties:
+        memberId:
+          type: string
+      required:
+        - memberId
+      type: object
+    UpdateMemberRoleInputBody:
+      additionalProperties: false
+      properties:
+        role:
+          enum:
+            - owner
+            - admin
+            - network_admin
+            - it_admin
+            - auditor
+            - member
+          type: string
+      required:
+        - role
+      type: object
+    User:
+      additionalProperties: false
+      properties:
+        createdAt:
+          type: string
+        displayName:
+          type: string
+        email:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - displayName
+        - email
+        - createdAt
+      type: object
+  securitySchemes:
+    session:
+      in: cookie
+      name: _gothic_session
+      type: apiKey
+info:
+  title: Ownscale console API
+  version: dev
+openapi: 3.1.0
+paths:
+  /api/access-control:
+    get:
+      operationId: getAccessControlPolicy
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HujsonDocument"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Get the organization's ACL policy
+      tags:
+        - Policy
+    put:
+      operationId: updateAccessControlPolicy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HujsonInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Replace the organization's ACL policy
+      tags:
+        - Policy
+  /api/access-control/check:
+    post:
+      operationId: checkAccessControlPolicy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HujsonInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Validate an ACL policy and run its tests without saving it
+      tags:
+        - Policy
+  /api/account:
+    delete:
+      operationId: deleteAccount
+      responses:
+        "204":
+          description: No Content
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Delete the caller's own account
+      tags:
+        - Members
+  /api/auth-keys:
+    get:
+      operationId: listAuthKeys
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthKeys"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: List the pre-authentication keys the caller may see
+      tags:
+        - Auth keys
+    post:
+      operationId: createAuthKey
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAuthKeyInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAuthKey"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Create a pre-authentication key
+      tags:
+        - Auth keys
+  /api/auth-keys/{id}:
+    delete:
+      operationId: revokeAuthKey
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Revoke a pre-authentication key
+      tags:
+        - Auth keys
+  /api/auth-restrictions:
+    get:
+      operationId: getAuthRestrictions
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HujsonDocument"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Get the organization's OIDC login allowlist
+      tags:
+        - Policy
+    put:
+      operationId: updateAuthRestrictions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HujsonInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Replace the organization's OIDC login allowlist
+      tags:
+        - Policy
+  /api/auth/providers:
+    get:
+      operationId: getAuthProviders
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthProvidersStatus"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the configured login providers
+      tags:
+        - Session
+  /api/dns:
+    get:
+      operationId: getDNSSettings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DnsSettings"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Get the organization's DNS and DERP settings
+      tags:
+        - DNS
+    put:
+      operationId: updateDNSSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DNSConfig"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Replace the organization's DNS settings
+      tags:
+        - DNS
+  /api/dns/derp:
+    put:
+      operationId: updateDERPSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DERPSettings"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Replace the organization's DERP settings
+      tags:
+        - DNS
+  /api/funnel:
+    get:
+      operationId: listFunnelRoutes
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FunnelRoutes"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: List the organization's funnel routes
+      tags:
+        - Funnel
+    post:
+      operationId: createFunnelRoute
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFunnelRouteInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedFunnelRoute"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Expose a port of a machine publicly
+      tags:
+        - Funnel
+  /api/funnel/{id}:
+    delete:
+      operationId: deleteFunnelRoute
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Delete a funnel route
+      tags:
+        - Funnel
+  /api/hujson/format:
+    post:
+      operationId: formatHuJSON
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HujsonInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HujsonFormatted"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Format a HuJSON document
+      tags:
+        - Policy
+  /api/invites:
+    get:
+      operationId: listInvites
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invites"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: List the organization's pending invites
+      tags:
+        - Members
+    post:
+      operationId: createInvite
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInviteInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedInvite"
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Invite someone to the organization
+      tags:
+        - Members
+  /api/invites/{id}:
+    delete:
+      operationId: deleteInvite
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Revoke an invite
+      tags:
+        - Members
+  /api/invites/{token}:
+    get:
+      operationId: getInvitePreview
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitePreview"
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Preview an invite before signing in
+      tags:
+        - Members
+  /api/logout:
+    post:
+      operationId: logout
+      responses:
+        "204":
+          description: No Content
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Sign out
+      tags:
+        - Session
+  /api/machines:
+    get:
+      operationId: listMachines
+      parameters:
+        - description: Matches a machine's names and addresses, ignoring case.
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: Matches a machine's names and addresses, ignoring case.
+            type: string
+        - description: The name of the machines' headscale user.
+          explode: false
+          in: query
+          name: user
+          schema:
+            description: The name of the machines' headscale user.
+            type: string
+        - description: Only machines in this state.
+          explode: false
+          in: query
+          name: status
+          schema:
+            description: Only machines in this state.
+            enum:
+              - online
+              - offline
+              - expired
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Machines"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: List the organization's machines
+      tags:
+        - Machines
+  /api/machines/by-ip/{ip}:
+    get:
+      operationId: getMachineByIP
+      parameters:
+        - in: path
+          name: ip
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MachineDetail"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Get the machine with a Tailscale address
+      tags:
+        - Machines
+  /api/machines/register:
+    post:
+      operationId: registerMachine
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterMachineInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisteredMachine"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Register a machine waiting at its registration key
+      tags:
+        - Machines
+  /api/machines/{id}:
+    delete:
+      operationId: deleteMachine
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Delete a machine
+      tags:
+        - Machines
+  /api/machines/{id}/expire:
+    post:
+      operationId: expireMachine
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpireMachineInputBody"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Expire a machine's key, or change its expiry
+      tags:
+        - Machines
+  /api/machines/{id}/rename:
+    post:
+      operationId: renameMachine
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameMachineInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Rename a machine
+      tags:
+        - Machines
+  /api/machines/{id}/routes:
+    post:
+      operationId: setMachineRoutes
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetMachineRoutesInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Replace a machine's approved routes
+      tags:
+        - Machines
+  /api/machines/{id}/ssh-session:
+    post:
+      operationId: createSSHSession
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SshSessionResponse"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Start a browser SSH session to a machine
+      tags:
+        - Machines
+  /api/machines/{id}/tags:
+    post:
+      operationId: setMachineTags
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetMachineTagsInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Replace a machine's tags
+      tags:
+        - Machines
+  /api/members:
+    get:
+      operationId: listMembers
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Members"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: List the organization's members
+      tags:
+        - Members
+  /api/members/transfer-ownership:
+    post:
+      operationId: transferOwnership
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferOwnershipInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Make another member the owner
+      tags:
+        - Members
+  /api/members/{id}:
+    delete:
+      operationId: removeMember
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      security:
+        - session: []
+      summary: Remove a member, with their machines
+      tags:
+        - Members
+  /api/members/{id}/role:
+    post:
+      operationId: updateMemberRole
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMemberRoleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Change a member's role
+      tags:
+        - Members
+  /api/passkeys:
+    get:
+      operationId: listPasskeys
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Passkeys"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: List the caller's passkeys
+      tags:
+        - Session
+  /api/passkeys/{id}:
+    delete:
+      operationId: deletePasskey
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkBody"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Delete one of the caller's passkeys
+      tags:
+        - Session
+  /api/session:
+    get:
+      operationId: getSession
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      security:
+        - session: []
+      summary: Get the signed-in user and their organization
+      tags:
+        - Session

@@ -1,107 +1,84 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 func TestListAuthKeysReturnsKeysAndUsers(t *testing.T) {
 	h, queries := newTestHandlers(t)
 	user, client, _ := activeOrgUser(t, h, queries)
 
-	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodGet, "/api/auth-keys", nil), user), client)
-	rec := httptest.NewRecorder()
-	h.ListAuthKeys(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	out, err := h.listAuthKeys(userHeadscaleContext(t, user, client), &struct{}{})
+	if err != nil {
+		t.Fatalf("listAuthKeys: %v", err)
 	}
-	var body struct {
-		AuthKeys []hscl.PreAuthKey `json:"authKeys"`
-		Users    []hscl.User       `json:"users"`
+	if len(out.Body.AuthKeys) != 1 || out.Body.AuthKeys[0].ID != "1" {
+		t.Errorf("unexpected auth keys: %+v", out.Body.AuthKeys)
 	}
-	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(body.AuthKeys) != 1 || body.AuthKeys[0].ID != "1" {
-		t.Errorf("unexpected auth keys: %+v", body.AuthKeys)
-	}
-	if len(body.Users) != 2 {
-		t.Errorf("got %d users, want 2", len(body.Users))
+	if len(out.Body.Users) != 2 {
+		t.Errorf("got %d users, want 2", len(out.Body.Users))
 	}
 }
 
-// TestCreateAuthKeyValidation covers the two request-body validation
-// errors CreateAuthKey rejects with 400 before ever calling the fake
-// headscale server.
-func TestCreateAuthKeyValidation(t *testing.T) {
-	cases := []struct {
-		name string
-		body string
+// createKeyIn is the input of createAuthKey.
+func createKeyIn(memberID string, tags []string, expiryDays int) *createAuthKeyInput {
+	in := &createAuthKeyInput{}
+	in.Body.MemberID = memberID
+	in.Body.ACLTags = tags
+	in.Body.ExpiryDays = expiryDays
+	return in
+}
+
+func TestCreateAuthKey(t *testing.T) {
+	tests := []struct {
+		name       string
+		in         func(ownerID string) *createAuthKeyInput
+		wantStatus int
 	}{
-		{name: "requires user or tags", body: `{"expiryDays":90}`},
-		{name: "requires expiry days", body: `{"memberId":"1","expiryDays":0}`},
-		{name: "rejects overflowing expiry", body: `{"memberId":"1","expiryDays":106752}`},
+		{"requires user or tags", func(string) *createAuthKeyInput { return createKeyIn("", nil, 90) }, http.StatusBadRequest},
+		{"tag only", func(string) *createAuthKeyInput { return createKeyIn("", []string{"tag:server"}, 90) }, http.StatusOK},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			h, queries := newTestHandlers(t)
-			user, client, _ := activeOrgUser(t, h, queries)
+			user, client, requests := activeOrgUser(t, h, queries)
 
-			req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", strings.NewReader(tc.body)), user), client)
-			rec := httptest.NewRecorder()
-			h.CreateAuthKey(rec, req)
-
-			if rec.Code != http.StatusBadRequest {
-				t.Errorf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+			out, err := h.createAuthKey(userHeadscaleContext(t, user, client), tt.in(user.ID))
+			if got := statusOf(t, err); got != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (%v)", got, tt.wantStatus, err)
+			}
+			if err != nil {
+				return
+			}
+			if out.Body.AuthKey.Key != "hskey-auth-newkey-secret" {
+				t.Errorf("unexpected auth key: %+v", out.Body.AuthKey)
+			}
+			last := (*requests)[len(*requests)-1]
+			if last.Method != http.MethodPost || last.URL.Path != v0+"/auth-keys" {
+				t.Errorf("unexpected upstream request: %s %s", last.Method, last.URL.Path)
 			}
 		})
 	}
 }
 
-func TestCreateAuthKeySuccess(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, requests := activeOrgUser(t, h, queries)
-
-	body := strings.NewReader(`{"userId":"1","reusable":true,"expiryDays":90,"aclTags":["tag:server"]}`)
-	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), user), client)
-	rec := httptest.NewRecorder()
-	h.CreateAuthKey(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	var resp struct {
-		AuthKey hscl.PreAuthKey `json:"authKey"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.AuthKey.Key != "hskey-auth-newkey-secret" {
-		t.Errorf("unexpected auth key: %+v", resp.AuthKey)
-	}
-	last := (*requests)[len(*requests)-1]
-	if last.Method != http.MethodPost || last.URL.Path != v0+"/auth-keys" {
-		t.Errorf("unexpected upstream request: %s %s", last.Method, last.URL.Path)
-	}
-}
-
-func TestCreateAuthKeyTagOnly(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, _ := activeOrgUser(t, h, queries)
-
-	body := strings.NewReader(`{"aclTags":["tag:server"],"expiryDays":90}`)
-	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), user), client)
-	rec := httptest.NewRecorder()
-	h.CreateAuthKey(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+// TestCreateAuthKeyExpiryBounds checks that the API refuses an expiry of no
+// days, or one so long it would overflow into the past.
+func TestCreateAuthKeyExpiryBounds(t *testing.T) {
+	for _, days := range []string{"0", "106752"} {
+		t.Run(days, func(t *testing.T) {
+			h, queries := newTestHandlers(t)
+			user, client, _ := activeOrgUser(t, h, queries)
+			body := `{"memberId":"` + user.ID + `","expiryDays":` + days + `,"reusable":false,"ephemeral":false}`
+			req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", strings.NewReader(body)), user), client)
+			rec := httptest.NewRecorder()
+			serveAPI(h, rec, req)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Errorf("status = %d, want 422: %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }
 
@@ -109,12 +86,8 @@ func TestRevokeAuthKey(t *testing.T) {
 	h, queries := newTestHandlers(t)
 	user, client, requests := activeOrgUser(t, h, queries)
 
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/auth-keys/1", nil), user), client), "id", "1")
-	rec := httptest.NewRecorder()
-	h.RevokeAuthKey(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	if _, err := h.revokeAuthKey(userHeadscaleContext(t, user, client), &idInput{ID: "1"}); err != nil {
+		t.Fatalf("revokeAuthKey: %v", err)
 	}
 	last := (*requests)[len(*requests)-1]
 	if last.Method != http.MethodDelete || !strings.HasSuffix(last.URL.Path, "/auth-keys/1") {
@@ -128,13 +101,9 @@ func TestCreateTaggedAuthKeyWithNewTag(t *testing.T) {
 	h, o := newRealOrgTestHandlers(t)
 	owner := o.createMember(t, h, RoleOwner, "google", "owner@corp.com", true)
 
-	body := strings.NewReader(`{"aclTags":["tag:brand-new"],"expiryDays":1}`)
-	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), owner), o.client, o.org)
-	rec := httptest.NewRecorder()
-	h.CreateAuthKey(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	ctx := withOrgHeadscale(userContext(t, owner), o.client, o.org)
+	if _, err := h.createAuthKey(ctx, createKeyIn("", []string{"tag:brand-new"}, 1)); err != nil {
+		t.Fatalf("createAuthKey: %v", err)
 	}
 	policy, err := o.client.GetPolicy(t.Context())
 	if err != nil {

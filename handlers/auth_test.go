@@ -596,7 +596,7 @@ func TestAPILogout(t *testing.T) {
 	req = authenticatedRequest(t, req, user.ID)
 
 	rec := httptest.NewRecorder()
-	h.APILogout(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusNoContent {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNoContent)
@@ -623,7 +623,7 @@ func TestAuthProviders(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/providers", nil)
 	rec := httptest.NewRecorder()
-	h.AuthProviders(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
@@ -653,7 +653,7 @@ func TestAuthProvidersPasskeyDisabled(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/providers", nil)
 	rec := httptest.NewRecorder()
-	h.AuthProviders(rec, req)
+	serveAPI(h, rec, req)
 	var got map[string]bool
 	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
 		t.Fatalf("decode response: %v", err)

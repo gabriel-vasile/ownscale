@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -85,174 +84,144 @@ func toMachineResponse(n hscl.Node, caller *sqlcgen.User) machineResponse {
 	}
 }
 
-// ListMachines handles GET /api/machines. It returns every machine
-// (headscale node) for the caller's organization, applying the optional
-// q/user/status query-string filters, plus the headscale users and the
-// members the caller may register machines for.
-func (h *Handlers) ListMachines(w http.ResponseWriter, r *http.Request) {
-	client, _ := headscaleClientFromContext(r)
-	caller, _ := auth.UserFromContext(r.Context())
+// machines is the organization's machines as the caller sees them.
+type machines struct {
+	Machines []machineResponse `json:"machines" nullable:"false"`
+	// Users are the headscale users, for filtering.
+	Users []hscl.User `json:"users" nullable:"false"`
+	// AssignableUsers are the members the caller may register machines for.
+	AssignableUsers []assignableUser `json:"assignableUsers" nullable:"false"`
+	// Total counts the machines before filtering.
+	Total     int  `json:"total"`
+	CanManage bool `json:"canManage"`
+}
 
-	assignable, err := h.assignableUsers(r.Context(), caller)
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	nodes, err := client.ListNodes(r.Context())
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	users, err := client.ListUsers(r.Context())
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	users = withoutFunnelUser(users)
+type machinesOutput struct{ Body machines }
 
-	q := r.URL.Query().Get("q")
-	userFilter := r.URL.Query().Get("user")
-	status := r.URL.Query().Get("status")
+type listMachinesInput struct {
+	Q      string `query:"q" doc:"Matches a machine's names and addresses, ignoring case."`
+	User   string `query:"user" doc:"The name of the machines' headscale user."`
+	Status string `query:"status" enum:"online,offline,expired" doc:"Only machines in this state."`
+}
+
+// listMachines returns every machine (headscale node) of the caller's
+// organization that matches the filters.
+func (h *Handlers) listMachines(ctx context.Context, in *listMachinesInput) (*machinesOutput, error) {
+	client, _ := headscaleFromContext(ctx)
+	caller, _ := auth.UserFromContext(ctx)
+
+	assignable, err := h.assignableUsers(ctx, caller)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	nodes, err := client.ListNodes(ctx)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	users, err := client.ListUsers(ctx)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
 
 	filtered := make([]machineResponse, 0, len(nodes))
 	for _, n := range nodes {
-		if matchesFilters(n, q, userFilter, status) {
+		if matchesFilters(n, in.Q, in.User, in.Status) {
 			filtered = append(filtered, toMachineResponse(n, caller))
 		}
 	}
-
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"machines":        filtered,
-		"users":           users,
-		"assignableUsers": assignable,
-		"total":           len(nodes),
-		"canManage":       caller != nil && isManager(caller.Role),
-	})
+	return &machinesOutput{Body: machines{
+		Machines:        filtered,
+		Users:           withoutFunnelUser(users),
+		AssignableUsers: assignable,
+		Total:           len(nodes),
+		CanManage:       caller != nil && isManager(caller.Role),
+	}}, nil
 }
 
-// RegisterMachine handles POST /api/machines/register. It registers a
-// machine that's waiting at its interactive registration key/URL (i.e.
-// ran `tailscale up --login-server=...`) to the member memberId. Members
-// may only register machines for themselves. RequireHeadscaleClient guarantees
-// the client is reachable.
-func (h *Handlers) RegisterMachine(w http.ResponseWriter, r *http.Request) {
-	client, org := headscaleClientFromContext(r)
+type registerMachineInput struct {
+	Body struct {
+		MemberID string `json:"memberId" minLength:"1"`
+		// Key is the registration key or URL `tailscale up` printed.
+		Key string `json:"key"`
+	}
+}
 
-	var req struct {
-		MemberID string `json:"memberId"`
-		Key      string `json:"key"`
-	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
-	if strings.TrimSpace(req.MemberID) == "" {
-		h.writeError(w, http.StatusBadRequest, "memberId is required")
-		return
-	}
+// registeredMachine is a machine that was just registered.
+type registeredMachine struct {
+	Machine hscl.Node `json:"machine"`
+}
+
+type registeredMachineOutput struct{ Body registeredMachine }
+
+// registerMachine registers a machine waiting at its interactive
+// registration key to a member. Members may only register machines for
+// themselves.
+func (h *Handlers) registerMachine(ctx context.Context, in *registerMachineInput) (*registeredMachineOutput, error) {
+	client, org := headscaleFromContext(ctx)
+	req := in.Body
 	key, err := hscl.NormalizeRegistrationKey(req.Key)
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, errorf(http.StatusBadRequest, "%s", err.Error())
 	}
-	if caller, _ := auth.UserFromContext(r.Context()); !canAssignTo(caller, req.MemberID) {
-		h.writeError(w, http.StatusForbidden, "you can only register devices for yourself")
-		return
+	if caller, _ := auth.UserFromContext(ctx); !canAssignTo(caller, req.MemberID) {
+		return nil, errorf(http.StatusForbidden, "you can only register devices for yourself")
 	}
-	hsUser, ok := h.requireMemberHeadscaleUser(w, r, client, org, req.MemberID)
-	if !ok {
-		return
-	}
-
-	node, err := client.RegisterNode(r.Context(), hsUser.ID, key)
+	hsUser, err := h.memberHSUser(ctx, client, org, req.MemberID)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, err
 	}
-	h.writeJSON(w, http.StatusOK, map[string]any{"machine": node})
+	node, err := client.RegisterNode(ctx, hsUser.ID, key)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	return &registeredMachineOutput{Body: registeredMachine{Machine: node}}, nil
 }
 
-// requireMemberHeadscaleUser is memberHeadscaleUser, writing the error
-// response and returning false on failure.
-func (h *Handlers) requireMemberHeadscaleUser(w http.ResponseWriter, r *http.Request, client *hscl.Client, org sqlcgen.Organization, memberID string) (hscl.User, bool) {
-	hsUser, err := h.memberHeadscaleUser(r.Context(), client, org, memberID)
+// memberHSUser is memberHeadscaleUser, answering 404 for an unknown member.
+func (h *Handlers) memberHSUser(ctx context.Context, client *hscl.Client, org sqlcgen.Organization, memberID string) (hscl.User, error) {
+	hsUser, err := h.memberHeadscaleUser(ctx, client, org, memberID)
 	if errors.Is(err, errMemberNotFound) {
-		h.writeError(w, http.StatusNotFound, "member not found")
-		return hscl.User{}, false
+		return hscl.User{}, errorf(http.StatusNotFound, "member not found")
 	}
 	if err != nil {
-		h.serverError(w, r, err)
-		return hscl.User{}, false
+		return hscl.User{}, h.internalError(ctx, err)
 	}
-	return hsUser, true
+	return hsUser, nil
 }
 
-// machineIDAndClient extracts the {id} path value and the caller's
-// organization's headscale client (attached by requireHeadscaleClient).
-func (h *Handlers) machineIDAndClient(r *http.Request) (client *hscl.Client, id string) {
-	client, _ = headscaleClientFromContext(r)
-	return client, r.PathValue("id")
-}
-
-// decodeJSONBody decodes r's JSON body into v, writing a 400 (or 413 for an
-// oversized body) response and returning false on failure.
-func (h *Handlers) decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			h.writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
-			return false
-		}
-		h.writeError(w, http.StatusBadRequest, "invalid request body")
-		return false
-	}
-	return true
-}
-
-func (h *Handlers) decodeJSONBodyOptional(r *http.Request, v any) error {
-	if r.Body == nil {
-		return nil
-	}
-	err := json.NewDecoder(r.Body).Decode(v)
-	if errors.Is(err, io.EOF) {
-		return nil
-	}
-	return err
-}
-
-// deviceError writes the response for a failed operation on a device.
-func (h *Handlers) deviceError(w http.ResponseWriter, r *http.Request, err error) {
+// deviceError answers 404 for a missing device and 500 for any other
+// failure.
+func (h *Handlers) deviceError(ctx context.Context, err error) error {
 	if errors.Is(err, hscl.ErrNotFound) {
-		h.writeError(w, http.StatusNotFound, "device not found")
-		return
+		return errorf(http.StatusNotFound, "device not found")
 	}
-	h.serverError(w, r, err)
+	return h.internalError(ctx, err)
 }
 
-// RenameMachine handles POST /api/machines/{id}/rename.
-func (h *Handlers) RenameMachine(w http.ResponseWriter, r *http.Request) {
-	client, id := h.machineIDAndClient(r)
-	if !h.requireNodeAccess(w, r, client, id) {
-		return
-	}
-	var req struct {
+type renameMachineInput struct {
+	ID   string `path:"id"`
+	Body struct {
 		Name string `json:"name"`
 	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
+}
+
+func (h *Handlers) renameMachine(ctx context.Context, in *renameMachineInput) (*okOutput, error) {
+	client, _ := headscaleFromContext(ctx)
+	if err := h.nodeAccess(ctx, client, in.ID); err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(req.Name) == "" {
-		h.writeError(w, http.StatusBadRequest, "name is required")
-		return
+	name := in.Body.Name
+	if strings.TrimSpace(name) == "" {
+		return nil, errorf(http.StatusBadRequest, "name is required")
 	}
 	// Headscale lowercases the name and rejects anything but a DNS label.
-	if err := dnsname.ValidLabel(strings.ToLower(req.Name)); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid device name: "+err.Error())
-		return
+	if err := dnsname.ValidLabel(strings.ToLower(name)); err != nil {
+		return nil, errorf(http.StatusBadRequest, "invalid device name: %s", err.Error())
 	}
-	if err := client.RenameNode(r.Context(), id, req.Name); err != nil {
-		h.deviceError(w, r, err)
-		return
+	if err := client.RenameNode(ctx, in.ID, name); err != nil {
+		return nil, h.deviceError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
 // normalizeTags trims, lower-cases, prepends the required "tag:" prefix if
@@ -363,128 +332,120 @@ func jsonPointerEscape(s string) string {
 	return strings.ReplaceAll(s, "/", "~1")
 }
 
-// SetMachineTags handles POST /api/machines/{id}/tags.
-func (h *Handlers) SetMachineTags(w http.ResponseWriter, r *http.Request) {
-	// Tagging can add tagOwners to the ACL policy.
-	if !h.requireManager(w, r, "only owners and admins can tag machines") {
-		return
-	}
-	client, id := h.machineIDAndClient(r)
-	var req struct {
+type setMachineTagsInput struct {
+	ID   string `path:"id"`
+	Body struct {
 		Tags []string `json:"tags"`
 	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
-	tags := normalizeTags(req.Tags)
-	if len(tags) > 0 {
-		if err := ensureTagOwners(r.Context(), client, tags); err != nil {
-			h.writeError(w, http.StatusBadRequest, "failed to update ACL policy for new tags: "+err.Error())
-			return
-		}
-	}
-	if err := client.SetTags(r.Context(), id, tags); err != nil {
-		h.writeError(w, http.StatusBadRequest, "headscale rejected tags: "+err.Error())
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// SetMachineRoutes handles POST /api/machines/{id}/routes.
-func (h *Handlers) SetMachineRoutes(w http.ResponseWriter, r *http.Request) {
-	// Approving routes exposes networks to the whole tailnet.
-	if !h.requireManager(w, r, "only owners and admins can approve routes") {
-		return
+// setMachineTags replaces a machine's tags, adding owners to the ACL policy
+// for new ones, so only managers may.
+func (h *Handlers) setMachineTags(ctx context.Context, in *setMachineTagsInput) (*okOutput, error) {
+	if err := requireManager(ctx, "only owners and admins can tag machines"); err != nil {
+		return nil, err
 	}
-	client, id := h.machineIDAndClient(r)
-	var req struct {
+	client, _ := headscaleFromContext(ctx)
+	tags := normalizeTags(in.Body.Tags)
+	if len(tags) > 0 {
+		if err := ensureTagOwners(ctx, client, tags); err != nil {
+			return nil, errorf(http.StatusBadRequest, "failed to update ACL policy for new tags: %s", err.Error())
+		}
+	}
+	if err := client.SetTags(ctx, in.ID, tags); err != nil {
+		return nil, errorf(http.StatusBadRequest, "headscale rejected tags: %s", err.Error())
+	}
+	return okResult, nil
+}
+
+type setMachineRoutesInput struct {
+	ID   string `path:"id"`
+	Body struct {
 		Routes []string `json:"routes"`
 	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
-	if err := client.SetApprovedRoutes(r.Context(), id, req.Routes); err != nil {
-		h.deviceError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// ExpireMachine handles POST /api/machines/{id}/expire. The optional body
-// selects the mode: "now" (default) expires the key, "disable" makes it never
-// expire, and "enable" sets "expiry" (RFC 3339, in the future) as its expiry.
-func (h *Handlers) ExpireMachine(w http.ResponseWriter, r *http.Request) {
-	client, id := h.machineIDAndClient(r)
-	if !h.requireNodeAccess(w, r, client, id) {
-		return
+// setMachineRoutes approves a machine's routes, which exposes networks to
+// the whole tailnet, so only managers may.
+func (h *Handlers) setMachineRoutes(ctx context.Context, in *setMachineRoutesInput) (*okOutput, error) {
+	if err := requireManager(ctx, "only owners and admins can approve routes"); err != nil {
+		return nil, err
 	}
-	var req struct {
-		Mode   string    `json:"mode"`
-		Expiry time.Time `json:"expiry"`
+	client, _ := headscaleFromContext(ctx)
+	if err := client.SetApprovedRoutes(ctx, in.ID, in.Body.Routes); err != nil {
+		return nil, h.deviceError(ctx, err)
 	}
-	if err := h.decodeJSONBodyOptional(r, &req); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid request body")
-		return
+	return okResult, nil
+}
+
+type expireMachineInput struct {
+	ID string `path:"id"`
+	// Body is optional: without it, the machine's key expires now.
+	Body *struct {
+		Mode string `json:"mode,omitempty" enum:"now,disable,enable" doc:"now expires the key, disable makes it never expire, enable sets expiry as its expiry."`
+		// Expiry is the new expiry for mode enable, in the future.
+		Expiry time.Time `json:"expiry,omitzero"`
+	}
+}
+
+func (h *Handlers) expireMachine(ctx context.Context, in *expireMachineInput) (*okOutput, error) {
+	client, _ := headscaleFromContext(ctx)
+	if err := h.nodeAccess(ctx, client, in.ID); err != nil {
+		return nil, err
+	}
+	mode, expiry := "", time.Time{}
+	if in.Body != nil {
+		mode, expiry = in.Body.Mode, in.Body.Expiry
 	}
 	var err error
-	switch req.Mode {
+	switch mode {
 	case "", "now":
-		err = client.ExpireNode(r.Context(), id)
+		err = client.ExpireNode(ctx, in.ID)
 	case "disable":
-		err = client.DisableNodeExpiry(r.Context(), id)
+		err = client.DisableNodeExpiry(ctx, in.ID)
 	case "enable":
-		if !req.Expiry.After(time.Now()) {
-			h.writeError(w, http.StatusBadRequest, "expiry must be in the future")
-			return
+		if !expiry.After(time.Now()) {
+			return nil, errorf(http.StatusBadRequest, "expiry must be in the future")
 		}
-		err = client.SetNodeExpiry(r.Context(), id, req.Expiry)
+		err = client.SetNodeExpiry(ctx, in.ID, expiry)
 	default:
-		h.writeError(w, http.StatusBadRequest, "mode must be now, disable or enable")
-		return
+		return nil, errorf(http.StatusBadRequest, "mode must be now, disable or enable")
 	}
 	if err != nil {
-		h.deviceError(w, r, err)
-		return
+		return nil, h.deviceError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
-// DeleteMachine handles DELETE /api/machines/{id}. If the machine is a funnel,
-// this also deletes every funnel route for the org.
-func (h *Handlers) DeleteMachine(w http.ResponseWriter, r *http.Request) {
-	client, id := h.machineIDAndClient(r)
-	if !h.requireNodeAccess(w, r, client, id) {
-		return
+// deleteMachine deletes a machine. Deleting the funnel machine also deletes
+// every funnel route of the organization.
+func (h *Handlers) deleteMachine(ctx context.Context, in *idInput) (*okOutput, error) {
+	client, _ := headscaleFromContext(ctx)
+	if err := h.nodeAccess(ctx, client, in.ID); err != nil {
+		return nil, err
 	}
-
-	isFunnelMachine, err := h.isFunnelMachine(r.Context(), client, id)
+	isFunnelMachine, err := h.isFunnelMachine(ctx, client, in.ID)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
 	var org sqlcgen.Organization
 	if isFunnelMachine {
-		var ok bool
-		if _, org, r, ok = h.callerAndOrg(w, r); !ok {
-			return
+		if ctx, _, org, err = h.caller(ctx); err != nil {
+			return nil, err
 		}
-		if err := h.queries.DeleteFunnelRoutesByOrg(r.Context(), org.ID); err != nil {
-			h.serverError(w, r, err)
-			return
+		if err := h.queries.DeleteFunnelRoutesByOrg(ctx, org.ID); err != nil {
+			return nil, h.internalError(ctx, err)
 		}
 	}
-
-	if err := client.DeleteNode(r.Context(), id); err != nil {
-		h.deviceError(w, r, err)
-		return
+	if err := client.DeleteNode(ctx, in.ID); err != nil {
+		return nil, h.deviceError(ctx, err)
 	}
 	if isFunnelMachine {
 		if err := h.funnel.Forget(org.Subdomain); err != nil {
-			h.serverError(w, r, err)
-			return
+			return nil, h.internalError(ctx, err)
 		}
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
 func (h *Handlers) isFunnelMachine(ctx context.Context, client *hscl.Client, nodeID string) (bool, error) {
@@ -498,45 +459,56 @@ func (h *Handlers) isFunnelMachine(ctx context.Context, client *hscl.Client, nod
 	return funnelproxy.IsAgentUser(node.User), nil
 }
 
-// GetMachineByIP handles GET /api/machines/by-ip/{ip}. It looks the machine
-// up by one of its Tailscale addresses, as the machine page's URL does.
-func (h *Handlers) GetMachineByIP(w http.ResponseWriter, r *http.Request) {
-	client, org := headscaleClientFromContext(r)
-	caller, _ := auth.UserFromContext(r.Context())
+// machineDetail is a machine and what the caller may do with it.
+type machineDetail struct {
+	Machine    machineResponse `json:"machine"`
+	DeviceInfo hscl.DeviceInfo `json:"deviceInfo"`
+	// FullDomain is empty when MagicDNS is off.
+	FullDomain string `json:"fullDomain"`
+	// CanManage reports whether the caller may change the machine's tags
+	// and routes.
+	CanManage bool `json:"canManage"`
+}
 
-	nodes, err := client.ListNodes(r.Context())
+type machineDetailOutput struct{ Body machineDetail }
+
+type machineByIPInput struct {
+	IP string `path:"ip"`
+}
+
+// getMachineByIP looks a machine up by one of its Tailscale addresses, as
+// the machine page's URL does.
+func (h *Handlers) getMachineByIP(ctx context.Context, in *machineByIPInput) (*machineDetailOutput, error) {
+	client, org := headscaleFromContext(ctx)
+	caller, _ := auth.UserFromContext(ctx)
+
+	nodes, err := client.ListNodes(ctx)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	ip := r.PathValue("ip")
-	i := slices.IndexFunc(nodes, func(n hscl.Node) bool { return slices.Contains(n.IPAddresses, ip) })
+	i := slices.IndexFunc(nodes, func(n hscl.Node) bool { return slices.Contains(n.IPAddresses, in.IP) })
 	if i < 0 {
-		h.writeError(w, http.StatusNotFound, "device not found")
-		return
+		return nil, errorf(http.StatusNotFound, "device not found")
 	}
 	node := nodes[i]
 
-	info, err := client.GetDeviceInfo(r.Context(), node.ID)
+	info, err := client.GetDeviceInfo(ctx, node.ID)
 	if err != nil && !errors.Is(err, hscl.ErrNotFound) {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	dns, err := h.orgs.ForOrg(org).GetDNSSettings(r.Context())
+	dns, err := h.orgs.ForOrg(org).GetDNSSettings(ctx)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
 	// The full name only resolves when MagicDNS is on.
 	fullDomain := ""
 	if dns.MagicDNS && dns.BaseDomain != "" {
 		fullDomain = node.GivenName + "." + dns.BaseDomain
 	}
-
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"machine":    toMachineResponse(node, caller),
-		"deviceInfo": info,
-		"fullDomain": fullDomain,
-		"canManage":  caller != nil && isManager(caller.Role),
-	})
+	return &machineDetailOutput{Body: machineDetail{
+		Machine:    toMachineResponse(node, caller),
+		DeviceInfo: info,
+		FullDomain: fullDomain,
+		CanManage:  caller != nil && isManager(caller.Role),
+	}}, nil
 }

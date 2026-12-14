@@ -1,0 +1,9 @@
+# oapi-codegen settings for the console API's Go client, read by `make api`.
+# nullable-type lets it send and read an explicit null.
+package: client
+generate:
+  models: true
+  client: true
+output: api/client/client.gen.go
+output-options:
+  nullable-type: true

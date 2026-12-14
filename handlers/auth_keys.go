@@ -1,7 +1,7 @@
 package handlers
 
 import (
-	"fmt"
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,28 +11,35 @@ import (
 	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
-// ListAuthKeys handles GET /api/auth-keys. It returns the
-// pre-authentication keys for the caller's organization's tailnet (only
-// their own for members), the headscale users for filtering, and the
-// members the caller may create keys for.
-func (h *Handlers) ListAuthKeys(w http.ResponseWriter, r *http.Request) {
-	client, _ := headscaleClientFromContext(r)
-	caller, _ := auth.UserFromContext(r.Context())
+// authKeys is the organization's pre-authentication keys as the caller
+// sees them.
+type authKeys struct {
+	// AuthKeys holds only the caller's own keys for members.
+	AuthKeys []hscl.PreAuthKey `json:"authKeys" nullable:"false"`
+	// Users are the headscale users, for filtering.
+	Users []hscl.User `json:"users" nullable:"false"`
+	// AssignableUsers are the members the caller may create keys for.
+	AssignableUsers []assignableUser `json:"assignableUsers" nullable:"false"`
+	CanManage       bool             `json:"canManage"`
+}
 
-	assignable, err := h.assignableUsers(r.Context(), caller)
+type authKeysOutput struct{ Body authKeys }
+
+func (h *Handlers) listAuthKeys(ctx context.Context, _ *struct{}) (*authKeysOutput, error) {
+	client, _ := headscaleFromContext(ctx)
+	caller, _ := auth.UserFromContext(ctx)
+
+	assignable, err := h.assignableUsers(ctx, caller)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	keys, err := client.ListPreAuthKeys(r.Context())
+	keys, err := client.ListPreAuthKeys(ctx)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	users, err := client.ListUsers(r.Context())
+	users, err := client.ListUsers(ctx)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
 
 	canManage := caller != nil && isManager(caller.Role)
@@ -41,68 +48,65 @@ func (h *Handlers) ListAuthKeys(w http.ResponseWriter, r *http.Request) {
 			return caller == nil || k.User == nil || !ownsHeadscaleUser(caller, k.User.ID)
 		})
 	}
-
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"authKeys":        keys,
-		"users":           users,
-		"assignableUsers": assignable,
-		"canManage":       canManage,
-	})
+	return &authKeysOutput{Body: authKeys{
+		AuthKeys:        keys,
+		Users:           users,
+		AssignableUsers: assignable,
+		CanManage:       canManage,
+	}}, nil
 }
 
-// maxExpiryDays keeps a key's lifetime far from overflowing time.Duration,
-// which would put the expiration in the past.
-const maxExpiryDays = 36500
-
-// CreateAuthKey handles POST /api/auth-keys. The request body must set
-// either memberId (the member owning the key) or a non-empty aclTags (for
-// a "tag only" key with no owning user). Members may only create untagged
-// keys for themselves. RequireHeadscaleClient guarantees the client is
-// reachable.
-func (h *Handlers) CreateAuthKey(w http.ResponseWriter, r *http.Request) {
-	client, org := headscaleClientFromContext(r)
-
-	var req struct {
-		MemberID   string   `json:"memberId"`
-		ACLTags    []string `json:"aclTags"`
-		ExpiryDays int      `json:"expiryDays"`
-		Reusable   bool     `json:"reusable"`
-		Ephemeral  bool     `json:"ephemeral"`
+// createAuthKeyInput sets either MemberID, the member owning the key, or
+// ACLTags, for a "tag only" key with no owning user.
+type createAuthKeyInput struct {
+	Body struct {
+		MemberID string   `json:"memberId,omitempty"`
+		ACLTags  []string `json:"aclTags,omitempty"`
+		// The maximum keeps the lifetime far from overflowing time.Duration,
+		// which would put the expiration in the past.
+		ExpiryDays int  `json:"expiryDays" minimum:"1" maximum:"36500"`
+		Reusable   bool `json:"reusable"`
+		Ephemeral  bool `json:"ephemeral"`
 	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
+}
+
+// createdAuthKey is a new pre-authentication key, whose secret is only
+// shown now.
+type createdAuthKey struct {
+	AuthKey hscl.PreAuthKey `json:"authKey"`
+}
+
+type createdAuthKeyOutput struct{ Body createdAuthKey }
+
+// createAuthKey creates a pre-authentication key. Members may only create
+// untagged keys for themselves.
+func (h *Handlers) createAuthKey(ctx context.Context, in *createAuthKeyInput) (*createdAuthKeyOutput, error) {
+	client, org := headscaleFromContext(ctx)
+	req := in.Body
 	if strings.TrimSpace(req.MemberID) == "" && len(req.ACLTags) == 0 {
-		h.writeError(w, http.StatusBadRequest, "either memberId or aclTags is required")
-		return
+		return nil, errorf(http.StatusBadRequest, "either memberId or aclTags is required")
 	}
-	if req.ExpiryDays < 1 || req.ExpiryDays > maxExpiryDays {
-		h.writeError(w, http.StatusBadRequest, fmt.Sprintf("expiryDays must be between 1 and %d", maxExpiryDays))
-		return
-	}
-	if caller, _ := auth.UserFromContext(r.Context()); caller == nil || !isManager(caller.Role) {
+	if caller, _ := auth.UserFromContext(ctx); caller == nil || !isManager(caller.Role) {
 		if caller == nil || req.MemberID != caller.ID || len(req.ACLTags) > 0 {
-			h.writeError(w, http.StatusForbidden, "you can only create untagged keys for yourself")
-			return
+			return nil, errorf(http.StatusForbidden, "you can only create untagged keys for yourself")
 		}
 	}
 	// headscale refuses a key with a tag the policy has no owner for.
 	if len(req.ACLTags) > 0 {
-		if err := ensureTagOwners(r.Context(), client, req.ACLTags); err != nil {
-			h.writeError(w, http.StatusBadRequest, "failed to update ACL policy for new tags: "+err.Error())
-			return
+		if err := ensureTagOwners(ctx, client, req.ACLTags); err != nil {
+			return nil, errorf(http.StatusBadRequest, "failed to update ACL policy for new tags: %s", err.Error())
 		}
 	}
 	var hsUserID string
 	if req.MemberID != "" {
-		hsUser, ok := h.requireMemberHeadscaleUser(w, r, client, org, req.MemberID)
-		if !ok {
-			return
+		hsUser, err := h.memberHSUser(ctx, client, org, req.MemberID)
+		if err != nil {
+			return nil, err
 		}
 		hsUserID = hsUser.ID
 	}
 
-	key, err := client.CreatePreAuthKey(r.Context(), hscl.CreatePreAuthKeyParams{
+	key, err := client.CreatePreAuthKey(ctx, hscl.CreatePreAuthKeyParams{
 		UserID:     hsUserID,
 		Reusable:   req.Reusable,
 		Ephemeral:  req.Ephemeral,
@@ -110,51 +114,47 @@ func (h *Handlers) CreateAuthKey(w http.ResponseWriter, r *http.Request) {
 		ACLTags:    req.ACLTags,
 	})
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]any{"authKey": key})
+	return &createdAuthKeyOutput{Body: createdAuthKey{AuthKey: key}}, nil
 }
 
-// RevokeAuthKey handles DELETE /api/auth-keys/{id}: the key stops working,
-// and headscale keeps listing it as revoked for a while.
-// RequireHeadscaleClient guarantees the client is reachable.
-func (h *Handlers) RevokeAuthKey(w http.ResponseWriter, r *http.Request) {
-	client, _ := headscaleClientFromContext(r)
-	id := r.PathValue("id")
-	if !h.requireKeyAccess(w, r, client, id) {
-		return
-	}
-
-	if err := client.RevokePreAuthKey(r.Context(), id); err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+// idInput is the input of an operation on the object with ID.
+type idInput struct {
+	ID string `path:"id"`
 }
 
-// requireKeyAccess writes a 403 and returns false unless the caller is a
-// manager or owns pre-auth key id.
-func (h *Handlers) requireKeyAccess(w http.ResponseWriter, r *http.Request, client *hscl.Client, id string) bool {
-	caller, ok := auth.UserFromContext(r.Context())
+// revokeAuthKey stops a key from working; headscale keeps listing it as
+// revoked for a while.
+func (h *Handlers) revokeAuthKey(ctx context.Context, in *idInput) (*okOutput, error) {
+	client, _ := headscaleFromContext(ctx)
+	if err := h.keyAccess(ctx, client, in.ID); err != nil {
+		return nil, err
+	}
+	if err := client.RevokePreAuthKey(ctx, in.ID); err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	return okResult, nil
+}
+
+// keyAccess answers 403 unless the caller is a manager or owns pre-auth
+// key id.
+func (h *Handlers) keyAccess(ctx context.Context, client *hscl.Client, id string) error {
+	caller, ok := auth.UserFromContext(ctx)
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return false
+		return errorf(http.StatusUnauthorized, "unauthenticated")
 	}
 	if isManager(caller.Role) {
-		return true
+		return nil
 	}
-	keys, err := client.ListPreAuthKeys(r.Context())
+	keys, err := client.ListPreAuthKeys(ctx)
 	if err != nil {
-		h.serverError(w, r, err)
-		return false
+		return h.internalError(ctx, err)
 	}
-	// TODO: any way to filter these not manually?
 	for _, k := range keys {
 		if k.ID == id && k.User != nil && ownsHeadscaleUser(caller, k.User.ID) {
-			return true
+			return nil
 		}
 	}
-	h.writeError(w, http.StatusForbidden, "you can only manage your own pre-auth keys")
-	return false
+	return errorf(http.StatusForbidden, "you can only manage your own pre-auth keys")
 }

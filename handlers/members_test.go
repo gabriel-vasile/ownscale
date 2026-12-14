@@ -21,7 +21,7 @@ func TestListMembers(t *testing.T) {
 
 	req := withTestUser(httptest.NewRequest(http.MethodGet, "/api/members", nil), owner)
 	rec := httptest.NewRecorder()
-	h.ListMembers(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
@@ -42,7 +42,7 @@ func TestListMembers(t *testing.T) {
 
 	req2 := withTestUser(httptest.NewRequest(http.MethodGet, "/api/members", nil), plainMember)
 	rec2 := httptest.NewRecorder()
-	h.ListMembers(rec2, req2)
+	serveAPI(h, rec2, req2)
 	var body2 struct {
 		CanManage bool `json:"canManage"`
 	}
@@ -59,9 +59,9 @@ func TestUpdateMemberRoleRequiresManager(t *testing.T) {
 	caller, target := users[0], users[1]
 
 	body := strings.NewReader(`{"role":"admin"}`)
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/x/role", body), caller), "id", target.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/"+target.ID+"/role", body), caller)
 	rec := httptest.NewRecorder()
-	h.UpdateMemberRole(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body)
@@ -73,9 +73,9 @@ func TestUpdateMemberRoleByOwner(t *testing.T) {
 	owner, target := users[0], users[1]
 
 	body := strings.NewReader(`{"role":"admin"}`)
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/x/role", body), owner), "id", target.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/"+target.ID+"/role", body), owner)
 	rec := httptest.NewRecorder()
-	h.UpdateMemberRole(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
@@ -95,18 +95,18 @@ func TestUpdateMemberRoleRejectsOwnerTransitions(t *testing.T) {
 
 	// Can't grant owner via this endpoint.
 	body := strings.NewReader(`{"role":"owner"}`)
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/x/role", body), owner), "id", target.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/"+target.ID+"/role", body), owner)
 	rec := httptest.NewRecorder()
-	h.UpdateMemberRole(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("granting owner: status = %d, want 400: %s", rec.Code, rec.Body)
 	}
 
 	// Can't change the current owner's role via this endpoint either.
 	body2 := strings.NewReader(`{"role":"admin"}`)
-	req2 := withPathValue(withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/x/role", body2), owner), "id", owner.ID)
+	req2 := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/"+owner.ID+"/role", body2), owner)
 	rec2 := httptest.NewRecorder()
-	h.UpdateMemberRole(rec2, req2)
+	serveAPI(h, rec2, req2)
 	if rec2.Code != http.StatusBadRequest {
 		t.Fatalf("demoting owner: status = %d, want 400: %s", rec2.Code, rec2.Body)
 	}
@@ -119,7 +119,7 @@ func TestListMembersOmitsHeadscaleUserID(t *testing.T) {
 
 	req := withTestUser(httptest.NewRequest(http.MethodGet, "/api/members", nil), users[0])
 	rec := httptest.NewRecorder()
-	h.ListMembers(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
 	}
@@ -134,9 +134,9 @@ func TestRemoveMember(t *testing.T) {
 	client, _, _, _ := newFakeHeadscaleServer(t)
 	h.hs = fakeHeadscaleClients{client: client}
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/x", nil), owner), "id", target.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/"+target.ID, nil), owner)
 	rec := httptest.NewRecorder()
-	h.RequireHeadscaleClient(h.RemoveMember)(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
 	}
@@ -192,9 +192,9 @@ func TestRemoveMemberDeletesHeadscaleUser(t *testing.T) {
 				h.hs = fakeHeadscaleClients{err: errors.New("not running")}
 			}
 
-			req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/x", nil), owner), "id", target.ID)
+			req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/"+target.ID, nil), owner)
 			rec := httptest.NewRecorder()
-			h.RequireHeadscaleClient(h.RemoveMember)(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
@@ -236,9 +236,9 @@ func TestRemoveMemberRefusesOwner(t *testing.T) {
 	h.hs = fakeHeadscaleClients{}
 	owner, admin := users[0], users[1]
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/x", nil), admin), "id", owner.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/"+owner.ID, nil), admin)
 	rec := httptest.NewRecorder()
-	h.RequireHeadscaleClient(h.RemoveMember)(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body)
 	}
@@ -249,9 +249,9 @@ func TestRemoveMemberRequiresManager(t *testing.T) {
 	h.hs = fakeHeadscaleClients{}
 	plainMember, target := users[0], users[1]
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/x", nil), plainMember), "id", target.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/"+target.ID, nil), plainMember)
 	rec := httptest.NewRecorder()
-	h.RequireHeadscaleClient(h.RemoveMember)(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body)
 	}
@@ -265,9 +265,9 @@ func TestRemoveMemberNotFound(t *testing.T) {
 	h.hs = fakeHeadscaleClients{}
 	owner := users[0]
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/x", nil), owner), "id", "nonexistent-id")
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/nonexistent-id", nil), owner)
 	rec := httptest.NewRecorder()
-	h.RequireHeadscaleClient(h.RemoveMember)(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body)
 	}
@@ -279,9 +279,9 @@ func TestRemoveMemberNotFoundForDifferentOrg(t *testing.T) {
 	owner := users[0]
 	other := insertUser(t, h.queries)
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/x", nil), owner), "id", other.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/"+other.ID, nil), owner)
 	rec := httptest.NewRecorder()
-	h.RequireHeadscaleClient(h.RemoveMember)(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body)
 	}
@@ -292,7 +292,7 @@ func TestUpdateMemberRoleUnauthenticated(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/members/x/role", strings.NewReader(`{"role":"admin"}`))
 	rec := httptest.NewRecorder()
-	h.UpdateMemberRole(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401: %s", rec.Code, rec.Body)
 	}
@@ -305,7 +305,7 @@ func TestTransferOwnership(t *testing.T) {
 	body := strings.NewReader(`{"memberId":"` + admin.ID + `"}`)
 	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/transfer-ownership", body), owner)
 	rec := httptest.NewRecorder()
-	h.TransferOwnership(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
 	}
@@ -328,13 +328,14 @@ func TestTransferOwnership(t *testing.T) {
 
 func TestDatabaseErrorIsNotNotFound(t *testing.T) {
 	tests := []struct {
-		name    string
-		table   string
-		handler func(*Handlers) http.HandlerFunc
+		name   string
+		table  string
+		method string
+		path   string
 	}{
-		{"member lookup", "users", func(h *Handlers) http.HandlerFunc { return h.UpdateMemberRole }},
-		{"invite delete", "invites", func(h *Handlers) http.HandlerFunc { return h.DeleteInvite }},
-		{"invite preview", "invites", func(h *Handlers) http.HandlerFunc { return h.GetInvitePreview }},
+		{"member lookup", "users", http.MethodPost, "/api/members/some-id/role"},
+		{"invite delete", "invites", http.MethodDelete, "/api/invites/some-id"},
+		{"invite preview", "invites", http.MethodGet, "/api/invites/some-token"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -348,11 +349,10 @@ func TestDatabaseErrorIsNotNotFound(t *testing.T) {
 				t.Fatalf("rename table: %v", err)
 			}
 
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"role":"admin"}`))
-			req = withPathValue(withTestUser(req, owner), "id", "some-id")
-			req.SetPathValue("token", "some-token")
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(`{"role":"admin"}`))
+			req = withTestUser(req, owner)
 			rec := httptest.NewRecorder()
-			tt.handler(h)(rec, req)
+			serveAPI(h, rec, req)
 			if rec.Code != http.StatusInternalServerError {
 				t.Errorf("status = %d, want 500: %s", rec.Code, rec.Body)
 			}
@@ -367,7 +367,7 @@ func TestTransferOwnershipRequiresOwner(t *testing.T) {
 	body := strings.NewReader(`{"memberId":"` + target.ID + `"}`)
 	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/transfer-ownership", body), admin)
 	rec := httptest.NewRecorder()
-	h.TransferOwnership(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body)
 	}
@@ -380,7 +380,7 @@ func TestTransferOwnershipRefusesSelf(t *testing.T) {
 	body := strings.NewReader(`{"memberId":"` + owner.ID + `"}`)
 	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/transfer-ownership", body), owner)
 	rec := httptest.NewRecorder()
-	h.TransferOwnership(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body)
 	}
@@ -401,7 +401,7 @@ func TestTransferOwnershipTargetNotFound(t *testing.T) {
 	body := strings.NewReader(`{"memberId":"nonexistent-id"}`)
 	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/members/transfer-ownership", body), owner)
 	rec := httptest.NewRecorder()
-	h.TransferOwnership(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body)
 	}
@@ -448,7 +448,7 @@ func TestDeleteAccount(t *testing.T) {
 			req := httptest.NewRequest(http.MethodDelete, "/api/account", nil)
 			req = withTestUser(authenticatedRequest(t, req, caller.ID), caller)
 			rec := httptest.NewRecorder()
-			h.RequireHeadscaleClient(h.DeleteAccount)(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)

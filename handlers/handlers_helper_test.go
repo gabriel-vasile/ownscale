@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -76,6 +77,60 @@ func newTestHandlersWithConfig(t *testing.T, baseDomain, dataDir string, edit fu
 // auth.RequireAuthAPI middleware would for an authenticated request.
 func withTestUser(req *http.Request, user sqlcgen.User) *http.Request {
 	return req.WithContext(auth.WithUser(req.Context(), &user))
+}
+
+// userContext returns a context carrying user, as auth.RequireAuthAPI
+// attaches it for an authenticated request.
+func userContext(t *testing.T, user sqlcgen.User) context.Context {
+	return auth.WithUser(t.Context(), &user)
+}
+
+// userHeadscaleContext returns userContext carrying client, as ensureHeadscale
+// attaches it. Operations that only read the client (not org) from it are
+// fine with org's zero value.
+func userHeadscaleContext(t *testing.T, user sqlcgen.User, client *hscl.Client) context.Context {
+	return withOrgHeadscale(userContext(t, user), client, sqlcgen.Organization{})
+}
+
+// withOrgHeadscale returns ctx carrying client and org, as ensureHeadscale
+// attaches them.
+func withOrgHeadscale(ctx context.Context, client *hscl.Client, org sqlcgen.Organization) context.Context {
+	return context.WithValue(ctx, headscaleClientContextKey, headscaleContext{client: client, org: org})
+}
+
+// serveAPI serves req through the console API h registers, as the user in
+// req's context, or else the one its session cookie names. req's headscale
+// client, if any, is the one the operations get.
+func serveAPI(h *Handlers, rec *httptest.ResponseRecorder, req *http.Request) {
+	if client, _ := headscaleClientFromContext(req); client != nil {
+		h.hs = fakeHeadscaleClients{client: client}
+	}
+	requireAuth := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := auth.UserFromContext(r.Context()); ok {
+				next(w, r)
+				return
+			}
+			auth.RequireAuthAPI(h.queries.Queries, next)(w, r)
+		}
+	}
+	mux := http.NewServeMux()
+	h.NewAPI(mux, requireAuth, "test")
+	mux.ServeHTTP(rec, req)
+}
+
+// statusOf returns the status an operation's err is answered with: 200 for
+// nil.
+func statusOf(t *testing.T, err error) int {
+	t.Helper()
+	if err == nil {
+		return http.StatusOK
+	}
+	e, ok := errors.AsType[*apiError](err)
+	if !ok {
+		t.Fatalf("error %v is not an apiError", err)
+	}
+	return e.status
 }
 
 // withHeadscaleClient attaches client to req's context, as
@@ -247,4 +302,21 @@ func (o realOrg) headscaleUser(t *testing.T, id string) hscl.User {
 	}
 	t.Fatalf("headscale user %s not found in %+v", id, users)
 	return hscl.User{}
+}
+
+func withPathValue(req *http.Request, key, value string) *http.Request {
+	req.SetPathValue(key, value)
+	return req
+}
+
+// headscaleClientFromContext returns the client and org attached to r's
+// context, as ensureHeadscale attaches them.
+func headscaleClientFromContext(r *http.Request) (*hscl.Client, sqlcgen.Organization) {
+	return headscaleFromContext(r.Context())
+}
+
+// withHeadscaleContext returns r carrying client and org, as
+// ensureHeadscale attaches them.
+func withHeadscaleContext(r *http.Request, client *hscl.Client, org sqlcgen.Organization) *http.Request {
+	return r.WithContext(withOrgHeadscale(r.Context(), client, org))
 }

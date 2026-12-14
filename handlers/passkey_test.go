@@ -275,7 +275,7 @@ func TestPasskeyAddListLoginAndDelete(t *testing.T) {
 	// List: the owner sees exactly the one passkey they just added.
 	listReq := withTestUser(httptest.NewRequest(http.MethodGet, "/api/passkeys", nil), owner)
 	listRec := httptest.NewRecorder()
-	h.ListPasskeys(listRec, listReq)
+	serveAPI(h, listRec, listReq)
 	var listed struct {
 		Passkeys []passkeyCredentialSummary `json:"passkeys"`
 	}
@@ -298,7 +298,7 @@ func TestPasskeyAddListLoginAndDelete(t *testing.T) {
 	delReq := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/passkeys/"+created.Passkey.ID, nil), other)
 	delReq.SetPathValue("id", created.Passkey.ID)
 	delRec := httptest.NewRecorder()
-	h.DeletePasskey(delRec, delReq)
+	serveAPI(h, delRec, delReq)
 	if delRec.Code != http.StatusNotFound {
 		t.Fatalf("other user's delete status = %d, want 404: %s", delRec.Code, delRec.Body)
 	}
@@ -307,7 +307,7 @@ func TestPasskeyAddListLoginAndDelete(t *testing.T) {
 	ownerDelReq := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/passkeys/"+created.Passkey.ID, nil), owner)
 	ownerDelReq.SetPathValue("id", created.Passkey.ID)
 	ownerDelRec := httptest.NewRecorder()
-	h.DeletePasskey(ownerDelRec, ownerDelReq)
+	serveAPI(h, ownerDelRec, ownerDelReq)
 	if ownerDelRec.Code != http.StatusOK {
 		t.Fatalf("owner delete status = %d, want 200: %s", ownerDelRec.Code, ownerDelRec.Body)
 	}
@@ -379,7 +379,7 @@ func TestDeletePasskeyNotFound(t *testing.T) {
 	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/passkeys/nonexistent", nil), owner)
 	req.SetPathValue("id", "nonexistent")
 	rec := httptest.NewRecorder()
-	h.DeletePasskey(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body)
 	}
@@ -391,7 +391,7 @@ func TestDeletePasskeyUnauthenticated(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/api/passkeys/x", nil)
 	req.SetPathValue("id", "x")
 	rec := httptest.NewRecorder()
-	h.DeletePasskey(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401: %s", rec.Code, rec.Body)
 	}
@@ -442,7 +442,7 @@ func TestDeletePasskeyLastLoginMethod(t *testing.T) {
 			req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/passkeys/"+credIDs[0], nil), user)
 			req.SetPathValue("id", credIDs[0])
 			rec := httptest.NewRecorder()
-			h.DeletePasskey(rec, req)
+			serveAPI(h, rec, req)
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
 			}

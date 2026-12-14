@@ -1,44 +1,37 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-func TestFormatHuJSONPrettyPrints(t *testing.T) {
-	h, _ := newTestHandlers(t)
-
-	body := `{"content":"{\"acls\":[{\"action\":\"accept\",\"src\":[\"*\"],\"dst\":[\"*:*\"]}]}"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/hujson/format", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	h.FormatHuJSON(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	var resp struct {
-		Content string `json:"content"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if resp.Content == "" || !strings.Contains(resp.Content, "\n") {
-		t.Errorf("content = %q, want multi-line pretty-printed HuJSON", resp.Content)
-	}
+// hujsonIn is the input of an operation taking a HuJSON document.
+func hujsonIn(content string) *hujsonInput {
+	in := &hujsonInput{}
+	in.Body.Content = content
+	return in
 }
 
-func TestFormatHuJSONRejectsInvalidHuJSON(t *testing.T) {
-	h, _ := newTestHandlers(t)
-
-	body := `{"content":"not valid hujson {{{"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/hujson/format", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	h.FormatHuJSON(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d, body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+func TestFormatHuJSON(t *testing.T) {
+	tests := []struct {
+		name       string
+		content    string
+		wantStatus int
+	}{
+		{"pretty prints", `{"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`, http.StatusOK},
+		{"rejects invalid HuJSON", `not valid hujson {{{`, http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _ := newTestHandlers(t)
+			out, err := h.formatHuJSON(t.Context(), hujsonIn(tt.content))
+			if got := statusOf(t, err); got != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (%v)", got, tt.wantStatus, err)
+			}
+			if err == nil && !strings.Contains(out.Body.Content, "\n") {
+				t.Errorf("content = %q, want multi-line pretty-printed HuJSON", out.Body.Content)
+			}
+		})
 	}
 }

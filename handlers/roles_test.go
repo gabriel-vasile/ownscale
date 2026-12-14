@@ -23,24 +23,23 @@ func callerWithRole(t *testing.T, h *Handlers, owner sqlcgen.User, role, hsUserI
 func TestRoleAccessToMachinesAndKeys(t *testing.T) {
 	const registerKey = "hskey-authreq-abcdefghijklmnopqrstuvwx"
 	type endpoint struct {
-		handler func(*Handlers) http.HandlerFunc
-		method  string
-		id      string
-		body    string
+		method string
+		path   string
+		body   string
 	}
 	var (
-		rename = endpoint{func(h *Handlers) http.HandlerFunc { return h.RenameMachine }, http.MethodPost, "1", `{"name":"laptop"}`}
-		expire = endpoint{func(h *Handlers) http.HandlerFunc { return h.ExpireMachine }, http.MethodPost, "1", ""}
-		del    = endpoint{func(h *Handlers) http.HandlerFunc { return h.DeleteMachine }, http.MethodDelete, "1", ""}
-		tags   = endpoint{func(h *Handlers) http.HandlerFunc { return h.SetMachineTags }, http.MethodPost, "1", `{"tags":["tag:server"]}`}
-		routes = endpoint{func(h *Handlers) http.HandlerFunc { return h.SetMachineRoutes }, http.MethodPost, "1", `{"routes":["10.0.0.0/24"]}`}
+		rename = endpoint{http.MethodPost, "/api/machines/1/rename", `{"name":"laptop"}`}
+		expire = endpoint{http.MethodPost, "/api/machines/1/expire", ""}
+		del    = endpoint{http.MethodDelete, "/api/machines/1", ""}
+		tags   = endpoint{http.MethodPost, "/api/machines/1/tags", `{"tags":["tag:server"]}`}
+		routes = endpoint{http.MethodPost, "/api/machines/1/routes", `{"routes":["10.0.0.0/24"]}`}
 		reg    = func(member string) endpoint {
-			return endpoint{func(h *Handlers) http.HandlerFunc { return h.RegisterMachine }, http.MethodPost, "", `{"memberId":"` + member + `","key":"` + registerKey + `"}`}
+			return endpoint{http.MethodPost, "/api/machines/register", `{"memberId":"` + member + `","key":"` + registerKey + `"}`}
 		}
 		createKey = func(body string) endpoint {
-			return endpoint{func(h *Handlers) http.HandlerFunc { return h.CreateAuthKey }, http.MethodPost, "", body}
+			return endpoint{http.MethodPost, "/api/auth-keys", body}
 		}
-		revokeKey = endpoint{func(h *Handlers) http.HandlerFunc { return h.RevokeAuthKey }, http.MethodDelete, "1", ""}
+		revokeKey = endpoint{http.MethodDelete, "/api/auth-keys/1", ""}
 	)
 
 	tests := []struct {
@@ -66,10 +65,10 @@ func TestRoleAccessToMachinesAndKeys(t *testing.T) {
 		{"member registers machine for other", RoleMember, "1", reg("{other}"), http.StatusForbidden},
 		{"admin registers machine for other", RoleAdmin, "1", reg("{other}"), http.StatusOK},
 		{"admin registers machine for non-member", RoleAdmin, "1", reg("nobody"), http.StatusNotFound},
-		{"member creates own key", RoleMember, "1", createKey(`{"memberId":"{self}","expiryDays":1}`), http.StatusOK},
-		{"member creates tagged key", RoleMember, "1", createKey(`{"memberId":"{self}","aclTags":["tag:server"],"expiryDays":1}`), http.StatusForbidden},
-		{"member creates key for other", RoleMember, "2", createKey(`{"memberId":"{other}","expiryDays":1}`), http.StatusForbidden},
-		{"admin creates tag-only key", RoleAdmin, "2", createKey(`{"aclTags":["tag:server"],"expiryDays":1}`), http.StatusOK},
+		{"member creates own key", RoleMember, "1", createKey(`{"memberId":"{self}","expiryDays":1,"reusable":false,"ephemeral":false}`), http.StatusOK},
+		{"member creates tagged key", RoleMember, "1", createKey(`{"memberId":"{self}","aclTags":["tag:server"],"expiryDays":1,"reusable":false,"ephemeral":false}`), http.StatusForbidden},
+		{"member creates key for other", RoleMember, "2", createKey(`{"memberId":"{other}","expiryDays":1,"reusable":false,"ephemeral":false}`), http.StatusForbidden},
+		{"admin creates tag-only key", RoleAdmin, "2", createKey(`{"aclTags":["tag:server"],"expiryDays":1,"reusable":false,"ephemeral":false}`), http.StatusOK},
 		{"member revokes own key", RoleMember, "1", revokeKey, http.StatusOK},
 		{"member revokes other's key", RoleMember, "2", revokeKey, http.StatusForbidden},
 		{"admin revokes other's key", RoleAdmin, "2", revokeKey, http.StatusOK},
@@ -87,10 +86,10 @@ func TestRoleAccessToMachinesAndKeys(t *testing.T) {
 				t.Fatalf("GetOrganization: %v", err)
 			}
 
-			req := httptest.NewRequest(tt.endpoint.method, "/", strings.NewReader(body))
-			req = withPathValue(withHeadscaleClientOrg(withTestUser(req, caller), client, org), "id", tt.endpoint.id)
+			req := httptest.NewRequest(tt.endpoint.method, tt.endpoint.path, strings.NewReader(body))
+			req = withHeadscaleClientOrg(withTestUser(req, caller), client, org)
 			rec := httptest.NewRecorder()
-			tt.endpoint.handler(h)(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
@@ -119,7 +118,7 @@ func TestListAuthKeysByRole(t *testing.T) {
 
 			req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodGet, "/api/auth-keys", nil), caller), client)
 			rec := httptest.NewRecorder()
-			h.ListAuthKeys(rec, req)
+			serveAPI(h, rec, req)
 
 			var body struct {
 				AuthKeys  []hscl.PreAuthKey `json:"authKeys"`

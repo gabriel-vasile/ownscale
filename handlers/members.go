@@ -19,28 +19,7 @@ type member struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
-	Role  string `json:"role"`
-}
-
-// callerAndOrg resolves the authenticated caller's *sqlcgen.User and their
-// organization, writing a 401 response (and returning ok=false) if the
-// caller isn't authenticated. On success, req is r with its context
-// enriched by h.withOrgLogger so downstream logging (including any further
-// h.serverError call using req) is annotated with the organization's
-// subdomain.
-func (h *Handlers) callerAndOrg(w http.ResponseWriter, r *http.Request) (caller *sqlcgen.User, org sqlcgen.Organization, req *http.Request, ok bool) {
-	user, authed := auth.UserFromContext(r.Context())
-	if !authed {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return nil, sqlcgen.Organization{}, r, false
-	}
-	o, err := h.queries.GetOrganization(r.Context(), user.OrganizationID)
-	if err != nil {
-		h.serverError(w, r, err)
-		return nil, sqlcgen.Organization{}, r, false
-	}
-	r = r.WithContext(h.withOrgLogger(r.Context(), o.Subdomain))
-	return user, o, r, true
+	Role  string `json:"role" enum:"owner,admin,network_admin,it_admin,auditor,member"`
 }
 
 // toMember converts u into its JSON representation.
@@ -48,163 +27,138 @@ func toMember(u sqlcgen.User) member {
 	return member{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role}
 }
 
-// ListMembers handles GET /api/members. It returns every member of the
-// caller's organization, plus whether the caller can manage members
-// (owner/admin).
-func (h *Handlers) ListMembers(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
-	}
+// members is the caller's organization's members.
+type members struct {
+	Members []member `json:"members" nullable:"false"`
+	// CanManage reports whether the caller is an owner or admin.
+	CanManage  bool   `json:"canManage"`
+	CallerID   string `json:"callerId"`
+	CallerRole string `json:"callerRole" enum:"owner,admin,network_admin,it_admin,auditor,member"`
+}
 
-	users, err := h.queries.ListUsersByOrganization(r.Context(), org.ID)
+type membersOutput struct{ Body members }
+
+func (h *Handlers) listMembers(ctx context.Context, _ *struct{}) (*membersOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, err
 	}
-
-	members := make([]member, 0, len(users))
+	users, err := h.queries.ListUsersByOrganization(ctx, org.ID)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	out := make([]member, 0, len(users))
 	for _, u := range users {
-		members = append(members, toMember(u))
+		out = append(out, toMember(u))
 	}
-
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"members":    members,
-		"canManage":  isManager(caller.Role),
-		"callerId":   caller.ID,
-		"callerRole": caller.Role,
-	})
+	return &membersOutput{Body: members{
+		Members:    out,
+		CanManage:  isManager(caller.Role),
+		CallerID:   caller.ID,
+		CallerRole: caller.Role,
+	}}, nil
 }
 
-// targetMember loads the {id} path member and verifies it belongs to the
-// caller's organization, writing a 404 (and returning ok=false) otherwise.
-func (h *Handlers) targetMember(w http.ResponseWriter, r *http.Request, orgID string) (target sqlcgen.User, ok bool) {
-	id := r.PathValue("id")
-	target, err := h.queries.GetUserByID(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) {
-		h.writeError(w, http.StatusNotFound, "member not found")
-		return sqlcgen.User{}, false
+// targetMember loads member id, answering 404 unless it belongs to
+// organization orgID.
+func (h *Handlers) targetMember(ctx context.Context, id, orgID string) (sqlcgen.User, error) {
+	target, err := h.queries.GetUserByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && target.OrganizationID != orgID {
+		return sqlcgen.User{}, errorf(http.StatusNotFound, "member not found")
 	}
 	if err != nil {
-		h.serverError(w, r, err)
-		return sqlcgen.User{}, false
+		return sqlcgen.User{}, h.internalError(ctx, err)
 	}
-	if target.OrganizationID != orgID {
-		h.writeError(w, http.StatusNotFound, "member not found")
-		return sqlcgen.User{}, false
-	}
-	return target, true
+	return target, nil
 }
 
-// UpdateMemberRole handles POST /api/members/{id}/role. Only an admin/owner
-// may change another member's role; granting or revoking the owner role
-// must go through TransferOwnership instead, so both the target's current
-// role and the requested role are rejected here if either is "owner".
-func (h *Handlers) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+type updateMemberRoleInput struct {
+	ID   string `path:"id"`
+	Body struct {
+		Role string `json:"role" enum:"owner,admin,network_admin,it_admin,auditor,member"`
 	}
-	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can change member roles")
-		return
-	}
-	target, ok := h.targetMember(w, r, org.ID)
-	if !ok {
-		return
-	}
-	var req struct {
-		Role string `json:"role"`
-	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
-	if target.Role == RoleOwner || req.Role == RoleOwner {
-		h.writeError(w, http.StatusBadRequest, "use transfer-ownership to change the owner")
-		return
-	}
-	if !validRoles[req.Role] {
-		h.writeError(w, http.StatusBadRequest, "invalid role")
-		return
-	}
-	if err := h.queries.UpdateUserRole(r.Context(), sqlcgen.UpdateUserRoleParams{Role: req.Role, ID: target.ID}); err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// RemoveMember handles DELETE /api/members/{id}. Only an admin/owner may
-// remove a member, and the owner can't be removed this way -- ownership
-// must be transferred first (see TransferOwnership), which protects
-// against ever leaving an organization without an owner. Removing a member
-// deletes their ownscale account outright (organization_id is NOT NULL, so
-// there's no "member with no org" state to leave them in); a genuinely
-// fresh account (with its own freshly pool-assigned organization, or the
-// invited organization) is created the next time they log in. Their
-// headscale user and its machines are deleted too, so they drop off the
-// tailnet.
-func (h *Handlers) RemoveMember(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+// updateMemberRole changes another member's role, which only a manager
+// may do. The owner role only changes through transferOwnership, so it is
+// refused both as the target's role and as the new one.
+func (h *Handlers) updateMemberRole(ctx context.Context, in *updateMemberRoleInput) (*okOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can remove members")
-		return
+		return nil, errorf(http.StatusForbidden, "only owners and admins can change member roles")
 	}
-	target, ok := h.targetMember(w, r, org.ID)
-	if !ok {
-		return
+	target, err := h.targetMember(ctx, in.ID, org.ID)
+	if err != nil {
+		return nil, err
+	}
+	role := in.Body.Role
+	if target.Role == RoleOwner || role == RoleOwner {
+		return nil, errorf(http.StatusBadRequest, "use transfer-ownership to change the owner")
+	}
+	if err := h.queries.UpdateUserRole(ctx, sqlcgen.UpdateUserRoleParams{Role: role, ID: target.ID}); err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	return okResult, nil
+}
+
+// removeMember deletes a member's account, headscale user and machines, so
+// they drop off the tailnet; logging in again makes a fresh account. Only
+// a manager may, and never for the owner: ownership must be transferred
+// first, so an organization always has an owner.
+func (h *Handlers) removeMember(ctx context.Context, in *idInput) (*okOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !isManager(caller.Role) {
+		return nil, errorf(http.StatusForbidden, "only owners and admins can remove members")
+	}
+	target, err := h.targetMember(ctx, in.ID, org.ID)
+	if err != nil {
+		return nil, err
 	}
 	if target.Role == RoleOwner {
-		h.writeError(w, http.StatusBadRequest, "transfer ownership before removing the owner")
-		return
+		return nil, errorf(http.StatusBadRequest, "transfer ownership before removing the owner")
 	}
-	client, _ := headscaleClientFromContext(r)
-	if err := h.deleteAccount(r.Context(), client, target); err != nil {
-		h.serverError(w, r, err)
-		return
+	client, _ := headscaleFromContext(ctx)
+	if err := h.deleteAccount(ctx, client, target); err != nil {
+		return nil, h.internalError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
-// DeleteAccount handles DELETE /api/account: the caller deletes their own
-// account, and is logged out. An owner can only do so once they're the
-// organization's last member, so it's never left without an owner; the
-// organization is then deleted along with them.
-func (h *Handlers) DeleteAccount(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+// deleteOwnAccount deletes the caller's own account and logs them out. An
+// owner may only once they're the organization's last member, and the
+// organization is deleted with them.
+func (h *Handlers) deleteOwnAccount(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if caller.Role == RoleOwner {
-		members, err := h.queries.ListUsersByOrganization(r.Context(), org.ID)
+		members, err := h.queries.ListUsersByOrganization(ctx, org.ID)
 		if err != nil {
-			h.serverError(w, r, err)
-			return
+			return nil, h.internalError(ctx, err)
 		}
 		if len(members) > 1 {
-			h.writeError(w, http.StatusConflict, "transfer ownership or remove all other members before deleting your account")
-			return
+			return nil, errorf(http.StatusConflict, "transfer ownership or remove all other members before deleting your account")
 		}
-	}
-	var err error
-	if caller.Role == RoleOwner {
-		err = h.orgs.ForOrg(org).Delete(r.Context())
+		err = h.orgs.ForOrg(org).Delete(ctx)
 	} else {
-		client, _ := headscaleClientFromContext(r)
-		err = h.deleteAccount(r.Context(), client, *caller)
+		client, _ := headscaleFromContext(ctx)
+		err = h.deleteAccount(ctx, client, *caller)
 	}
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
+	w, r := rawHTTPFromContext(ctx)
 	if err := auth.ClearUserSession(w, r); err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return nil, nil
 }
 
 // deleteAccount removes u's headscale user and machines, then the account.
@@ -218,38 +172,33 @@ func (h *Handlers) deleteAccount(ctx context.Context, client *hscl.Client, u sql
 	return h.queries.DeleteUser(ctx, u.ID)
 }
 
-// TransferOwnership handles POST /api/members/transfer-ownership. Only the
-// current owner may call it; it promotes the given member to owner and
-// demotes the caller to admin, so there's always exactly one owner.
-func (h *Handlers) TransferOwnership(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
-	}
-	if caller.Role != RoleOwner {
-		h.writeError(w, http.StatusForbidden, "only the owner can transfer ownership")
-		return
-	}
-	var req struct {
+type transferOwnershipInput struct {
+	Body struct {
 		MemberID string `json:"memberId"`
 	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
+}
+
+// transferOwnership makes another member the owner and the caller, who
+// must be the owner, an admin, so there's always exactly one owner.
+func (h *Handlers) transferOwnership(ctx context.Context, in *transferOwnershipInput) (*okOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
-	r.SetPathValue("id", req.MemberID)
-	target, ok := h.targetMember(w, r, org.ID)
-	if !ok {
-		return
+	if caller.Role != RoleOwner {
+		return nil, errorf(http.StatusForbidden, "only the owner can transfer ownership")
+	}
+	target, err := h.targetMember(ctx, in.Body.MemberID, org.ID)
+	if err != nil {
+		return nil, err
 	}
 	if target.ID == caller.ID {
-		h.writeError(w, http.StatusBadRequest, "you already own this organization")
-		return
+		return nil, errorf(http.StatusBadRequest, "you already own this organization")
 	}
-	if err := h.swapOwner(r.Context(), caller.ID, target.ID); err != nil {
-		h.serverError(w, r, err)
-		return
+	if err := h.swapOwner(ctx, caller.ID, target.ID); err != nil {
+		return nil, h.internalError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
 // swapOwner makes newOwnerID the owner and ownerID an admin, both or
