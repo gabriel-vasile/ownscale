@@ -1,95 +1,93 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
-func (h *Handlers) GetDNSSettings(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
-	}
-
-	dns, err := h.orgs.ForOrg(org).GetDNSSettings(r.Context())
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	certs, err := h.orgs.ForOrg(org).NewCertsThisWeek(r.Context())
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	derp, err := h.orgs.ForOrg(org).GetDERPSettings(r.Context())
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"dns":               dns,
-		"derp":              derp,
-		"canManage":         isManager(caller.Role),
-		"httpsCertificates": h.orgs.CertsEnabled(), // also needs MagicDNS
-		"certsThisWeek":     certs,
-		"certsPerWeek":      h.orgs.CertsPerOrgPerWeek(),
-	})
+// dnsSettings is an organization's DNS and DERP settings, as the caller
+// sees them.
+type dnsSettings struct {
+	DNS       orgs.DNSConfig    `json:"dns"`
+	DERP      orgs.DERPSettings `json:"derp"`
+	CanManage bool              `json:"canManage"`
+	// HTTPSCertificates reports whether the server can issue node
+	// certificates; they also need Magic DNS.
+	HTTPSCertificates bool  `json:"httpsCertificates"`
+	CertsThisWeek     int64 `json:"certsThisWeek"`
+	CertsPerWeek      int   `json:"certsPerWeek"`
 }
 
-func (h *Handlers) UpdateDNSSettings(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+type dnsSettingsOutput struct{ Body dnsSettings }
+
+func (h *Handlers) getDNSSettings(ctx context.Context, _ *struct{}) (*dnsSettingsOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dns, err := h.orgs.ForOrg(org).GetDNSSettings(ctx)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	certs, err := h.orgs.ForOrg(org).NewCertsThisWeek(ctx)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	derp, err := h.orgs.ForOrg(org).GetDERPSettings(ctx)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	return &dnsSettingsOutput{Body: dnsSettings{
+		DNS:               dns,
+		DERP:              derp,
+		CanManage:         isManager(caller.Role),
+		HTTPSCertificates: h.orgs.CertsEnabled(),
+		CertsThisWeek:     certs,
+		CertsPerWeek:      h.orgs.CertsPerOrgPerWeek(),
+	}}, nil
+}
+
+// invalidConfig answers 400 for an orgs.InvalidConfigError, 500 for any
+// other err.
+func (h *Handlers) invalidConfig(ctx context.Context, err error) error {
+	if invalid, ok := errors.AsType[*orgs.InvalidConfigError](err); ok {
+		return errorf(http.StatusBadRequest, "%s", invalid.Error())
+	}
+	return h.internalError(ctx, err)
+}
+
+func (h *Handlers) updateDNSSettings(ctx context.Context, in *struct{ Body orgs.DNSConfig }) (*okOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can edit DNS settings")
-		return
+		return nil, errorf(http.StatusForbidden, "only owners and admins can edit DNS settings")
 	}
-
-	var req orgs.DNSConfig
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
-
-	err := h.orgs.ForOrg(org).SetDNSSettings(r.Context(), req)
+	err = h.orgs.ForOrg(org).SetDNSSettings(ctx, in.Body)
 	// Because headscale got restarted, funnel machine keeps connections to the old one.
 	h.funnel.Evict(org.Subdomain)
 	if err != nil {
-		if invalid, ok := errors.AsType[*orgs.InvalidConfigError](err); ok {
-			h.writeError(w, http.StatusBadRequest, invalid.Error())
-			return
-		}
-		h.serverError(w, r, err)
-		return
+		return nil, h.invalidConfig(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
-func (h *Handlers) UpdateDERPSettings(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+func (h *Handlers) updateDERPSettings(ctx context.Context, in *struct{ Body orgs.DERPSettings }) (*okOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can edit DERP settings")
-		return
+		return nil, errorf(http.StatusForbidden, "only owners and admins can edit DERP settings")
 	}
-
-	var req orgs.DERPSettings
-	if !h.decodeJSONBody(w, r, &req) {
-		return
+	if err := h.orgs.ForOrg(org).SetDERPSettings(ctx, in.Body); err != nil {
+		return nil, h.invalidConfig(ctx, err)
 	}
-	if err := h.orgs.ForOrg(org).SetDERPSettings(r.Context(), req); err != nil {
-		if invalid, ok := errors.AsType[*orgs.InvalidConfigError](err); ok {
-			h.writeError(w, http.StatusBadRequest, invalid.Error())
-			return
-		}
-		h.serverError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
 // ServeBuiltinDERPMap serves orgs.BuiltinDERPMap for Tailscale clients and

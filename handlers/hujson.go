@@ -1,23 +1,23 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/tailscale/hujson"
 )
 
-func (h *Handlers) FormatHuJSON(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Content string `json:"content"`
-	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
+// hujsonFormatted is a HuJSON document in its canonical formatting.
+type hujsonFormatted struct {
+	Content string `json:"content"`
+}
 
-	formatted, err := hujson.Format([]byte(req.Content))
+type hujsonFormattedOutput struct{ Body hujsonFormatted }
+
+func (h *Handlers) formatHuJSON(_ context.Context, in *hujsonInput) (*hujsonFormattedOutput, error) {
+	formatted, err := hujson.Format([]byte(in.Body.Content))
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid HuJSON: "+err.Error())
-		return
+		return nil, errorf(http.StatusBadRequest, "invalid HuJSON: %s", err.Error())
 	}
-	h.writeJSON(w, http.StatusOK, map[string]string{"content": string(formatted)})
+	return &hujsonFormattedOutput{Body: hujsonFormatted{Content: string(formatted)}}, nil
 }

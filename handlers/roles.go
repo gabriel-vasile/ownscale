@@ -22,17 +22,6 @@ const (
 	RoleMember       = "member"
 )
 
-// validRoles is the set of roles accepted by requests that set a role
-// (invites, member-role changes).
-var validRoles = map[string]bool{
-	RoleOwner:        true,
-	RoleAdmin:        true,
-	RoleNetworkAdmin: true,
-	RoleITAdmin:      true,
-	RoleAuditor:      true,
-	RoleMember:       true,
-}
-
 // isManager reports whether role can manage members and invites
 // (everything except transferring ownership, which is owner-only).
 func isManager(role string) bool {
@@ -81,40 +70,35 @@ func canAssignTo(caller *sqlcgen.User, memberID string) bool {
 	return caller != nil && (isManager(caller.Role) || caller.ID == memberID)
 }
 
-// requireManager writes a 403 with msg and returns false unless the caller
-// is an owner or admin.
-func (h *Handlers) requireManager(w http.ResponseWriter, r *http.Request, msg string) bool {
-	caller, ok := auth.UserFromContext(r.Context())
+// requireManager answers 403 with msg unless the caller is an owner or
+// admin.
+func requireManager(ctx context.Context, msg string) error {
+	caller, ok := auth.UserFromContext(ctx)
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return false
+		return errorf(http.StatusUnauthorized, "unauthenticated")
 	}
 	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, msg)
-		return false
+		return errorf(http.StatusForbidden, "%s", msg)
 	}
-	return true
+	return nil
 }
 
-// requireNodeAccess writes a 403 and returns false unless the caller is a
-// manager or owns node nodeID. Members may only act on their own machines.
-func (h *Handlers) requireNodeAccess(w http.ResponseWriter, r *http.Request, client *hscl.Client, nodeID string) bool {
-	caller, ok := auth.UserFromContext(r.Context())
+// nodeAccess answers 403 unless the caller is a manager or owns node
+// nodeID. Members may only act on their own machines.
+func (h *Handlers) nodeAccess(ctx context.Context, client *hscl.Client, nodeID string) error {
+	caller, ok := auth.UserFromContext(ctx)
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return false
+		return errorf(http.StatusUnauthorized, "unauthenticated")
 	}
 	if isManager(caller.Role) {
-		return true
+		return nil
 	}
-	node, err := client.GetNode(r.Context(), nodeID)
+	node, err := client.GetNode(ctx, nodeID)
 	if err != nil && !errors.Is(err, hscl.ErrNotFound) {
-		h.serverError(w, r, err)
-		return false
+		return h.internalError(ctx, err)
 	}
 	if err == nil && node.User != nil && ownsHeadscaleUser(caller, node.User.ID) {
-		return true
+		return nil
 	}
-	h.writeError(w, http.StatusForbidden, "you can only manage your own devices")
-	return false
+	return errorf(http.StatusForbidden, "you can only manage your own devices")
 }

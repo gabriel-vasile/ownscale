@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -16,7 +17,6 @@ import (
 	"github.com/gabriel-vasile/ownscale/auth/passkey"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/funnelproxy"
-	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 const passkeyProvider = "passkey"
@@ -77,17 +77,17 @@ func clearPasskeyCeremonyCookie(w http.ResponseWriter) {
 func (h *Handlers) saveCeremony(w http.ResponseWriter, r *http.Request, c passkeyCeremony) bool {
 	// Keeps each stored ceremony small, as the request body may be 1 MiB.
 	if len(c.Next) > maxCeremonyFieldLen || len(c.Name) > maxCeremonyFieldLen {
-		h.writeError(w, http.StatusBadRequest, "next or name is too long")
+		h.writeError(w, r, errorf(http.StatusBadRequest, "next or name is too long"))
 		return false
 	}
 	tok, err := h.passkeySessions.save(c)
 	if errors.Is(err, errTooManyCeremonies) {
 		h.logger.Warn("passkey ceremony store full")
-		h.writeError(w, http.StatusServiceUnavailable, "too many sign-ins in progress, try again in a moment")
+		h.writeError(w, r, errorf(http.StatusServiceUnavailable, "too many sign-ins in progress, try again in a moment"))
 		return false
 	}
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return false
 	}
 	setPasskeyCeremonyCookie(w, tok)
@@ -100,12 +100,12 @@ func (h *Handlers) saveCeremony(w http.ResponseWriter, r *http.Request, c passke
 func (h *Handlers) takePasskeyCeremony(w http.ResponseWriter, r *http.Request) (passkeyCeremony, bool) {
 	c, err := r.Cookie(passkeyCeremonyCookie)
 	if err != nil || c.Value == "" {
-		h.writeError(w, http.StatusBadRequest, "no passkey ceremony in progress")
+		h.writeError(w, r, errorf(http.StatusBadRequest, "no passkey ceremony in progress"))
 		return passkeyCeremony{}, false
 	}
 	ceremony, ok := h.passkeySessions.take(c.Value)
 	if !ok {
-		h.writeError(w, http.StatusBadRequest, "passkey ceremony expired, please try again")
+		h.writeError(w, r, errorf(http.StatusBadRequest, "passkey ceremony expired, please try again"))
 		return passkeyCeremony{}, false
 	}
 	return ceremony, true
@@ -148,9 +148,9 @@ func validatePasskeyUsername(username string) (string, string) {
 // requirePasskeyEnabled writes a 403 and returns false if passkey auth is
 // disabled (OWNSCALE_AUTH_PASSKEY_DISABLED), so every passkey endpoint
 // rejects requests the same way regardless of how a client reached it.
-func (h *Handlers) requirePasskeyEnabled(w http.ResponseWriter) bool {
+func (h *Handlers) requirePasskeyEnabled(w http.ResponseWriter, r *http.Request) bool {
 	if !h.authProviders.Passkey {
-		h.writeError(w, http.StatusForbidden, "passkey auth is disabled for this deployment")
+		h.writeError(w, r, errorf(http.StatusForbidden, "passkey auth is disabled for this deployment"))
 		return false
 	}
 	return true
@@ -158,7 +158,7 @@ func (h *Handlers) requirePasskeyEnabled(w http.ResponseWriter) bool {
 
 // PasskeyRegisterBegin is the first step of self-service account creation via passkey.
 func (h *Handlers) PasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
-	if !h.requirePasskeyEnabled(w) {
+	if !h.requirePasskeyEnabled(w, r) {
 		return
 	}
 	var req struct {
@@ -170,7 +170,7 @@ func (h *Handlers) PasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) 
 	}
 	username, msg := validatePasskeyUsername(req.Username)
 	if msg != "" {
-		h.writeError(w, http.StatusBadRequest, msg)
+		h.writeError(w, r, errorf(http.StatusBadRequest, "%s", msg))
 		return
 	}
 	email := passkeyEmail(username)
@@ -181,7 +181,7 @@ func (h *Handlers) PasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) 
 	creation, session, err := h.webauthn.BeginRegistration(user,
 		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired))
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 
@@ -201,7 +201,7 @@ func (h *Handlers) PasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) 
 // PasskeyRegisterFinish verifies the browser's attestation, creates the new
 // user + credential, and finishes the login the same way AuthCallback does.
 func (h *Handlers) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
-	if !h.requirePasskeyEnabled(w) {
+	if !h.requirePasskeyEnabled(w, r) {
 		return
 	}
 	ceremony, ok := h.takePasskeyCeremony(w, r)
@@ -210,14 +210,14 @@ func (h *Handlers) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if ceremony.PendingUserID == "" {
-		h.writeError(w, http.StatusBadRequest, "no registration ceremony in progress")
+		h.writeError(w, r, errorf(http.StatusBadRequest, "no registration ceremony in progress"))
 		return
 	}
 
 	pendingUser := passkey.User{Row: sqlcgen.User{ID: ceremony.PendingUserID, Name: ceremony.Username, Email: ceremony.Email}}
 	cred, err := h.webauthn.FinishRegistration(pendingUser, *ceremony.Session, r)
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "could not verify passkey: "+err.Error())
+		h.writeError(w, r, errorf(http.StatusBadRequest, "%s", "could not verify passkey: "+err.Error()))
 		return
 	}
 
@@ -232,32 +232,11 @@ func (h *Handlers) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request)
 		EmailVerified:  0,
 	}, ceremony.Next)
 	if err != nil {
-		if invErr, ok := errors.AsType[*inviteInvalidError](err); ok {
-			h.writeError(w, http.StatusGone, invErr.Error())
-			return
-		}
-		if errors.Is(err, orgs.ErrMaxOrgs) {
-			h.writeError(w, http.StatusForbidden, errMaxOrgsMessage)
-			return
-		}
-		if errors.Is(err, orgs.ErrClientLimit) {
-			h.writeError(w, http.StatusTooManyRequests, err.Error())
-			return
-		}
-		if errors.Is(err, errHeadscaleUnavailable) || errors.Is(err, orgs.ErrNotRunning) {
-			h.logger.Warn("sign-up: create headscale user", "error", err)
-			h.writeError(w, http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
-			return
-		}
-		if errors.Is(err, errUsernameTaken) {
-			h.writeError(w, http.StatusConflict, "that username is already taken in this organization")
-			return
-		}
-		h.serverError(w, r, err)
+		h.writeError(w, r, h.signUpError(err))
 		return
 	}
 	if _, err := h.queries.CreateWebauthnCredential(ctx, passkey.CredentialParams(xid.New().String(), user.ID, ceremony.Name, *cred)); err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if err := h.queries.TouchUserLastLogin(ctx, user.ID); err != nil {
@@ -270,7 +249,7 @@ func (h *Handlers) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request)
 // PasskeyLoginBegin a single "sign in with passkey" button with no email/username
 // typed first.
 func (h *Handlers) PasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
-	if !h.requirePasskeyEnabled(w) {
+	if !h.requirePasskeyEnabled(w, r) {
 		return
 	}
 	var req struct {
@@ -282,7 +261,7 @@ func (h *Handlers) PasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 
 	assertion, session, err := h.webauthn.BeginDiscoverableLogin()
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if !h.saveCeremony(w, r, passkeyCeremony{Session: session, Next: req.Next}) {
@@ -294,7 +273,7 @@ func (h *Handlers) PasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 // PasskeyLoginFinish verifies the assertion against whichever credential/user
 // the authenticator reports, bumps the credential's sign count, and finishes the login.
 func (h *Handlers) PasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
-	if !h.requirePasskeyEnabled(w) {
+	if !h.requirePasskeyEnabled(w, r) {
 		return
 	}
 	ceremony, ok := h.takePasskeyCeremony(w, r)
@@ -319,12 +298,12 @@ func (h *Handlers) PasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 
 	validatedUser, cred, err := h.webauthn.FinishPasskeyLogin(handler, *ceremony.Session, r)
 	if err != nil {
-		h.writeError(w, http.StatusUnauthorized, "could not verify passkey: "+err.Error())
+		h.writeError(w, r, errorf(http.StatusUnauthorized, "%s", "could not verify passkey: "+err.Error()))
 		return
 	}
 	pu, ok := validatedUser.(passkey.User)
 	if !ok {
-		h.serverError(w, r, errors.New("unexpected webauthn.User implementation"))
+		h.writeError(w, r, errors.New("unexpected webauthn.User implementation"))
 		return
 	}
 
@@ -343,33 +322,38 @@ func (h *Handlers) PasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	h.finishLogin(w, r, pu.Row, ceremony.Next)
 }
 
-func (h *Handlers) ListPasskeys(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+// passkeys are the caller's own passkeys.
+type passkeys struct {
+	Passkeys []passkeyCredentialSummary `json:"passkeys" nullable:"false"`
+}
+
+type passkeysOutput struct{ Body passkeys }
+
+func (h *Handlers) listPasskeys(ctx context.Context, _ *struct{}) (*passkeysOutput, error) {
+	user, ok := auth.UserFromContext(ctx)
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return
+		return nil, errorf(http.StatusUnauthorized, "unauthenticated")
 	}
-	rows, err := h.queries.ListWebauthnCredentialsByUser(r.Context(), user.ID)
+	rows, err := h.queries.ListWebauthnCredentialsByUser(ctx, user.ID)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
 	out := make([]passkeyCredentialSummary, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, toPasskeyCredentialSummary(row))
 	}
-	h.writeJSON(w, http.StatusOK, map[string]any{"passkeys": out})
+	return &passkeysOutput{Body: passkeys{Passkeys: out}}, nil
 }
 
 // PasskeyAddBegin lets an already-authenticated user (created via OAuth or passkey)
 // register an additional passkey as a login method.
 func (h *Handlers) PasskeyAddBegin(w http.ResponseWriter, r *http.Request) {
-	if !h.requirePasskeyEnabled(w) {
+	if !h.requirePasskeyEnabled(w, r) {
 		return
 	}
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
+		h.writeError(w, r, errorf(http.StatusUnauthorized, "unauthenticated"))
 		return
 	}
 	var req struct {
@@ -383,7 +367,7 @@ func (h *Handlers) PasskeyAddBegin(w http.ResponseWriter, r *http.Request) {
 
 	existing, err := h.queries.ListWebauthnCredentialsByUser(r.Context(), user.ID)
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	pu := passkey.User{Row: *user, Credentials: existing}
@@ -396,7 +380,7 @@ func (h *Handlers) PasskeyAddBegin(w http.ResponseWriter, r *http.Request) {
 		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
 		webauthn.WithExclusions(excludeList))
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if !h.saveCeremony(w, r, passkeyCeremony{Session: session, UserID: user.ID, Name: name}) {
@@ -407,12 +391,12 @@ func (h *Handlers) PasskeyAddBegin(w http.ResponseWriter, r *http.Request) {
 
 // PasskeyAddFinish completes adding an extra passkey for the already-authenticated caller.
 func (h *Handlers) PasskeyAddFinish(w http.ResponseWriter, r *http.Request) {
-	if !h.requirePasskeyEnabled(w) {
+	if !h.requirePasskeyEnabled(w, r) {
 		return
 	}
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
+		h.writeError(w, r, errorf(http.StatusUnauthorized, "unauthenticated"))
 		return
 	}
 	ceremony, ok := h.takePasskeyCeremony(w, r)
@@ -421,68 +405,57 @@ func (h *Handlers) PasskeyAddFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ceremony.UserID != user.ID {
-		h.writeError(w, http.StatusBadRequest, "passkey ceremony does not belong to the current session")
+		h.writeError(w, r, errorf(http.StatusBadRequest, "passkey ceremony does not belong to the current session"))
 		return
 	}
 
 	ctx := r.Context()
 	existing, err := h.queries.ListWebauthnCredentialsByUser(ctx, user.ID)
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	pu := passkey.User{Row: *user, Credentials: existing}
 	cred, err := h.webauthn.FinishRegistration(pu, *ceremony.Session, r)
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "could not verify passkey: "+err.Error())
+		h.writeError(w, r, errorf(http.StatusBadRequest, "%s", "could not verify passkey: "+err.Error()))
 		return
 	}
 	row, err := h.queries.CreateWebauthnCredential(ctx, passkey.CredentialParams(xid.New().String(), user.ID, ceremony.Name, *cred))
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	h.writeJSON(w, http.StatusCreated, map[string]any{"passkey": toPasskeyCredentialSummary(row)})
 }
 
-// DeletePasskey removes one of the caller's own credentials.
-func (h *Handlers) DeletePasskey(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+// deletePasskey removes one of the caller's own passkeys, but not the
+// last one of a passkey account, which would lock its owner out.
+func (h *Handlers) deletePasskey(ctx context.Context, in *idInput) (*okOutput, error) {
+	user, ok := auth.UserFromContext(ctx)
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return
+		return nil, errorf(http.StatusUnauthorized, "unauthenticated")
 	}
-	id := r.PathValue("id")
-	row, err := h.queries.GetWebauthnCredential(r.Context(), id)
+	row, err := h.queries.GetWebauthnCredential(ctx, in.ID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && row.UserID != user.ID {
+		return nil, errorf(http.StatusNotFound, "passkey not found")
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			h.writeError(w, http.StatusNotFound, "passkey not found")
-			return
-		}
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	if row.UserID != user.ID {
-		h.writeError(w, http.StatusNotFound, "passkey not found")
-		return
-	}
-	// Prevent users locking themselves up by deleting their only auth option.
 	if user.Provider == passkeyProvider {
-		n, err := h.queries.DeleteWebauthnCredentialUnlessLast(r.Context(), sqlcgen.DeleteWebauthnCredentialUnlessLastParams{
-			ID:     id,
+		n, err := h.queries.DeleteWebauthnCredentialUnlessLast(ctx, sqlcgen.DeleteWebauthnCredentialUnlessLastParams{
+			ID:     in.ID,
 			UserID: user.ID,
 		})
 		if err != nil {
-			h.serverError(w, r, err)
-			return
+			return nil, h.internalError(ctx, err)
 		}
 		if n == 0 {
-			h.writeError(w, http.StatusConflict, "you can't delete your only passkey: it is your only way to sign in")
-			return
+			return nil, errorf(http.StatusConflict, "you can't delete your only passkey: it is your only way to sign in")
 		}
-	} else if err := h.queries.DeleteWebauthnCredential(r.Context(), id); err != nil {
-		h.serverError(w, r, err)
-		return
+	} else if err := h.queries.DeleteWebauthnCredential(ctx, in.ID); err != nil {
+		return nil, h.internalError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }

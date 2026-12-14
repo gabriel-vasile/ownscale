@@ -19,8 +19,7 @@ import (
 	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
-// User is a headscale user (the owner of one or more Nodes), matching
-// frontend/src/api.ts's HeadscaleUser interface field-for-field.
+// User is a headscale user (the owner of one or more Nodes).
 type User struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -36,7 +35,7 @@ type Node struct {
 	ID          string   `json:"id"`
 	MachineKey  string   `json:"machineKey"`
 	NodeKey     string   `json:"nodeKey"`
-	IPAddresses []string `json:"ipAddresses"`
+	IPAddresses []string `json:"ipAddresses" nullable:"false"`
 	Name        string   `json:"name"`
 	GivenName   string   `json:"givenName"`
 	User        *User    `json:"user"`
@@ -48,15 +47,14 @@ type Node struct {
 	CreatedAt       string   `json:"createdAt"`
 	RegisterMethod  string   `json:"registerMethod"`
 	Online          bool     `json:"online"`
-	Tags            []string `json:"tags"`
+	Tags            []string `json:"tags" nullable:"false"`
 	ApprovedRoutes  []string `json:"approvedRoutes"`
 	AvailableRoutes []string `json:"availableRoutes"`
 	SubnetRoutes    []string `json:"subnetRoutes"`
 }
 
-// PreAuthKey is a headscale pre-authentication key, matching
-// frontend/src/api.ts's PreAuthKey interface field-for-field. User is nil
-// for "tag only" keys (keys not tied to a user, only to ACLTags).
+// PreAuthKey is a headscale pre-authentication key. User is nil for "tag
+// only" keys (keys not tied to a user, only to ACLTags).
 type PreAuthKey struct {
 	ID         string   `json:"id"`
 	Key        string   `json:"key"`

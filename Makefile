@@ -41,6 +41,16 @@ docs: ## Build the docs site into docsite/dist
 	find docsite/dist -mindepth 1 ! -name .gitkeep -delete
 	HUGO_PARAMS_VERSION=$(BUILD_VERSION) hugo --source docs --destination ../docsite/dist --minify
 
+# api/openapi.yaml comes from the handlers' operations; the Go client and
+# the frontend's types come from it.
+.PHONY: api
+api: ## Regenerate the console API's OpenAPI document and clients
+	go run ./cmd/gen-openapi
+	go tool oapi-codegen -config api/client/oapi-codegen.yaml api/openapi.yaml
+	npm --prefix api/tsgen ci
+	npm --prefix api/tsgen run gen
+	cd frontend && npx prettier --write src/api.gen.ts
+
 backend: ## Build ownscale and osa into bin/
 	go build -ldflags "-X github.com/gabriel-vasile/ownscale/utils.Version=$(BUILD_VERSION)" -o bin/ ./cmd/ownscale ./cmd/osa
 

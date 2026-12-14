@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -21,7 +22,7 @@ const inviteTokenTTL = 7 * 24 * time.Hour
 type invite struct {
 	ID        string  `json:"id"`
 	Name      *string `json:"name"`
-	Role      string  `json:"role"`
+	Role      string  `json:"role" enum:"owner,admin,network_admin,it_admin,auditor,member"`
 	Token     string  `json:"token"`
 	CreatedAt string  `json:"createdAt"`
 	ExpiresAt string  `json:"expiresAt"`
@@ -53,146 +54,153 @@ func randomToken() (_ string, err error) {
 	return hex.EncodeToString(buf), nil
 }
 
-// CreateInvite handles POST /api/invites. Admin/owner only. There's no
-// email infrastructure in ownscale today, so this doesn't send anything --
-// it just returns the invite (including its token) for the caller to share
-// the /invite/{token} link out-of-band.
-func (h *Handlers) CreateInvite(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+type createInviteInput struct {
+	Body struct {
+		Name string `json:"name,omitempty"`
+		// Role defaults to member.
+		Role string `json:"role,omitempty" enum:"owner,admin,network_admin,it_admin,auditor,member"`
+	}
+}
+
+// createdInvite is a new invite, whose /invite/{token} link the caller
+// shares.
+type createdInvite struct {
+	Invite invite `json:"invite"`
+}
+
+type createdInviteOutput struct{ Body createdInvite }
+
+// createInvite creates an invite to the caller's organization, which only
+// a manager may. It doesn't send anything: the caller shares the link.
+func (h *Handlers) createInvite(ctx context.Context, in *createInviteInput) (*createdInviteOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can invite members")
-		return
+		return nil, errorf(http.StatusForbidden, "only owners and admins can invite members")
 	}
-	var req struct {
-		Name string `json:"name"`
-		Role string `json:"role"`
+	role := in.Body.Role
+	if role == "" {
+		role = RoleMember
 	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
+	if role == RoleOwner {
+		return nil, errorf(http.StatusBadRequest, "invalid role")
 	}
-	if req.Role == "" {
-		req.Role = RoleMember
-	}
-	if req.Role == RoleOwner || !validRoles[req.Role] {
-		h.writeError(w, http.StatusBadRequest, "invalid role")
-		return
-	}
-
 	token, err := randomToken()
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-
 	name := sql.NullString{}
-	if req.Name != "" {
-		name = sql.NullString{String: req.Name, Valid: true}
+	if in.Body.Name != "" {
+		name = sql.NullString{String: in.Body.Name, Valid: true}
 	}
-
-	inv, err := h.queries.CreateInvite(r.Context(), sqlcgen.CreateInviteParams{
+	inv, err := h.queries.CreateInvite(ctx, sqlcgen.CreateInviteParams{
 		ID:             xid.New().String(),
 		OrganizationID: org.ID,
 		Name:           name,
-		Role:           req.Role,
+		Role:           role,
 		Token:          token,
 		CreatedBy:      caller.ID,
 		ExpiresAt:      time.Now().Add(inviteTokenTTL),
 	})
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusCreated, map[string]any{"invite": toInvite(inv)})
+	return &createdInviteOutput{Body: createdInvite{Invite: toInvite(inv)}}, nil
 }
 
-// ListInvites handles GET /api/invites. Admin/owner only; returns every
-// pending (not yet accepted) invite for the caller's organization.
-func (h *Handlers) ListInvites(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+// invites are an organization's pending invites.
+type invites struct {
+	Invites []invite `json:"invites" nullable:"false"`
+}
+
+type invitesOutput struct{ Body invites }
+
+// listInvites returns the organization's pending invites, which only a
+// manager may see.
+func (h *Handlers) listInvites(ctx context.Context, _ *struct{}) (*invitesOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can view invites")
-		return
+		return nil, errorf(http.StatusForbidden, "only owners and admins can view invites")
 	}
-	invites, err := h.queries.ListInvitesByOrganization(r.Context(), org.ID)
+	rows, err := h.queries.ListInvitesByOrganization(ctx, org.ID)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	out := make([]invite, 0, len(invites))
-	for _, i := range invites {
+	out := make([]invite, 0, len(rows))
+	for _, i := range rows {
 		out = append(out, toInvite(i))
 	}
-	h.writeJSON(w, http.StatusOK, map[string]any{"invites": out})
+	return &invitesOutput{Body: invites{Invites: out}}, nil
 }
 
-// DeleteInvite handles DELETE /api/invites/{id}. Admin/owner only; revokes
-// a pending invite (accepted or not) so its token stops working.
-func (h *Handlers) DeleteInvite(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
+// deleteInvite revokes an invite so its token stops working, which only a
+// manager may.
+func (h *Handlers) deleteInvite(ctx context.Context, in *idInput) (*okOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can revoke invites")
-		return
+		return nil, errorf(http.StatusForbidden, "only owners and admins can revoke invites")
 	}
-	id := r.PathValue("id")
-	inv, err := h.queries.GetInvite(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) {
-		h.writeError(w, http.StatusNotFound, "invite not found")
-		return
+	inv, err := h.queries.GetInvite(ctx, in.ID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && inv.OrganizationID != org.ID {
+		return nil, errorf(http.StatusNotFound, "invite not found")
 	}
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	if inv.OrganizationID != org.ID {
-		h.writeError(w, http.StatusNotFound, "invite not found")
-		return
+	if err := h.queries.DeleteInvite(ctx, in.ID); err != nil {
+		return nil, h.internalError(ctx, err)
 	}
-	if err := h.queries.DeleteInvite(r.Context(), id); err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }
 
-// GetInvitePreview handles GET /api/invites/{token}. It's public
-// (unauthenticated) so the /invite/{token} accept page can show which
-// organization, inviter and role the invite is for, and whether it's still valid, before the
-// visitor logs in.
-func (h *Handlers) GetInvitePreview(w http.ResponseWriter, r *http.Request) {
-	token := r.PathValue("token")
-	inv, err := h.queries.GetInviteByToken(r.Context(), token)
+// invitePreview is what the /invite/{token} page shows before the visitor
+// logs in.
+type invitePreview struct {
+	// Valid is false for an accepted or expired invite.
+	Valid              bool   `json:"valid"`
+	OrganizationName   string `json:"organizationName"`
+	OrganizationDomain string `json:"organizationDomain"`
+	InvitedBy          string `json:"invitedBy"`
+	Role               string `json:"role" enum:"owner,admin,network_admin,it_admin,auditor,member"`
+}
+
+type invitePreviewOutput struct{ Body invitePreview }
+
+type invitePreviewInput struct {
+	Token string `path:"token"`
+}
+
+// getInvitePreview is public, so the accept page can show the invite
+// before the visitor logs in.
+func (h *Handlers) getInvitePreview(ctx context.Context, in *invitePreviewInput) (*invitePreviewOutput, error) {
+	inv, err := h.queries.GetInviteByToken(ctx, in.Token)
 	if errors.Is(err, sql.ErrNoRows) {
-		h.writeError(w, http.StatusNotFound, "invite not found")
-		return
+		return nil, errorf(http.StatusNotFound, "invite not found")
 	}
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	org, err := h.queries.GetOrganization(r.Context(), inv.OrganizationID)
+	org, err := h.queries.GetOrganization(ctx, inv.OrganizationID)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
 	invitedBy := ""
-	if inviter, err := h.queries.GetUserByID(r.Context(), inv.CreatedBy); err == nil {
+	if inviter, err := h.queries.GetUserByID(ctx, inv.CreatedBy); err == nil {
 		invitedBy = inviter.Name
 	}
-	valid := !inv.AcceptedAt.Valid && inv.ExpiresAt.After(time.Now())
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"valid":              valid,
-		"organizationName":   org.Subdomain,
-		"organizationDomain": org.Subdomain + "." + h.baseDomain,
-		"invitedBy":          invitedBy,
-		"role":               inv.Role,
-	})
+	return &invitePreviewOutput{Body: invitePreview{
+		Valid:              !inv.AcceptedAt.Valid && inv.ExpiresAt.After(time.Now()),
+		OrganizationName:   org.Subdomain,
+		OrganizationDomain: org.Subdomain + "." + h.baseDomain,
+		InvitedBy:          invitedBy,
+		Role:               inv.Role,
+	}}, nil
 }

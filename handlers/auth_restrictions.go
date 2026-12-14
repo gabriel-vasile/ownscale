@@ -1,63 +1,67 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/tailscale/hujson"
 )
 
-// GetAuthRestrictions handles GET /api/auth-restrictions. It returns the
-// caller's organization's stored OIDC login allowlist (HuJSON), plus
-// whether the caller can edit it (owner/admin, mirroring
-// GetAccessControlPolicy's canManage).
-func (h *Handlers) GetAuthRestrictions(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
-	}
-
-	content, err := h.orgs.ForOrg(org).GetAuthRestrictions(r.Context())
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"content":   content,
-		"canManage": isManager(caller.Role),
-	})
+// hujsonDocument is a HuJSON document as the caller sees it.
+type hujsonDocument struct {
+	Content   string `json:"content"`
+	CanManage bool   `json:"canManage"`
 }
 
-// UpdateAuthRestrictions handles PUT /api/auth-restrictions. Only an
-// owner/admin may edit the OIDC login allowlist. content is validated as
-// HuJSON before anything is persisted, mirroring
-// UpdateAccessControlPolicy's validate-then-persist semantics.
-func (h *Handlers) UpdateAuthRestrictions(w http.ResponseWriter, r *http.Request) {
-	caller, org, r, ok := h.callerAndOrg(w, r)
-	if !ok {
-		return
-	}
-	if !isManager(caller.Role) {
-		h.writeError(w, http.StatusForbidden, "only owners and admins can edit authentication restrictions")
-		return
-	}
+type hujsonDocumentOutput struct{ Body hujsonDocument }
 
-	var req struct {
+// hujsonInput is a request carrying a HuJSON document.
+type hujsonInput struct {
+	Body struct {
 		Content string `json:"content"`
 	}
-	if !h.decodeJSONBody(w, r, &req) {
-		return
-	}
-	if _, err := hujson.Parse([]byte(req.Content)); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid HuJSON: "+err.Error())
-		return
-	}
+}
 
-	err := h.orgs.ForOrg(org).SetAuthRestrictions(r.Context(), req.Content)
+// parseHuJSON answers 400 for content that isn't HuJSON.
+func parseHuJSON(content string) error {
+	if _, err := hujson.Parse([]byte(content)); err != nil {
+		return errorf(http.StatusBadRequest, "invalid HuJSON: %s", err.Error())
+	}
+	return nil
+}
+
+// getAuthRestrictions returns the caller's organization's OIDC login
+// allowlist (HuJSON).
+func (h *Handlers) getAuthRestrictions(ctx context.Context, _ *struct{}) (*hujsonDocumentOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	content, err := h.orgs.ForOrg(org).GetAuthRestrictions(ctx)
+	if err != nil {
+		return nil, h.internalError(ctx, err)
+	}
+	return &hujsonDocumentOutput{Body: hujsonDocument{Content: content, CanManage: isManager(caller.Role)}}, nil
+}
+
+// updateAuthRestrictions replaces the OIDC login allowlist, which only an
+// owner or admin may do.
+func (h *Handlers) updateAuthRestrictions(ctx context.Context, in *hujsonInput) (*okOutput, error) {
+	ctx, caller, org, err := h.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !isManager(caller.Role) {
+		return nil, errorf(http.StatusForbidden, "only owners and admins can edit authentication restrictions")
+	}
+	if err := parseHuJSON(in.Body.Content); err != nil {
+		return nil, err
+	}
+	err = h.orgs.ForOrg(org).SetAuthRestrictions(ctx, in.Body.Content)
 	// Because headscale got restarted, funnel machine keeps connections to the old one.
 	h.funnel.Evict(org.Subdomain)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return okResult, nil
 }

@@ -26,17 +26,17 @@ type headscaleContext struct {
 	org    sqlcgen.Organization
 }
 
-// headscaleClientFromContext returns the client and org attached by
-// RequireHeadscaleClient.
-func headscaleClientFromContext(r *http.Request) (*hscl.Client, sqlcgen.Organization) {
-	c, _ := r.Context().Value(headscaleClientContextKey).(headscaleContext)
+// headscaleFromContext returns the client and org attached by
+// ensureHeadscale.
+func headscaleFromContext(ctx context.Context) (*hscl.Client, sqlcgen.Organization) {
+	c, _ := ctx.Value(headscaleClientContextKey).(headscaleContext)
 	return c.client, c.org
 }
 
 // withOrgLogger returns ctx carrying a logger annotated with the
 // organization's subdomain (field "org"), for any handler or callee that
 // resolves an organization and wants its logging -- including
-// h.serverError -- to be attributable to that organization.
+// internalError -- to be attributable to that organization.
 func (h *Handlers) withOrgLogger(ctx context.Context, subdomain string) context.Context {
 	return context.WithValue(ctx, requestLoggerContextKey, h.logger.With("org", subdomain))
 }
@@ -51,38 +51,25 @@ func (h *Handlers) loggerFromContext(ctx context.Context) *slog.Logger {
 	return h.logger
 }
 
-// RequireHeadscaleClient wraps next so it only runs with the caller's
-// organization's running headscale client, starting headscale first if it's
-// asleep. If headscale can't run, it answers 503.
-func (h *Handlers) RequireHeadscaleClient(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		user, ok := auth.UserFromContext(r.Context())
-		if !ok {
-			h.serverError(w, r, errors.New("RequireHeadscaleClient needs an authenticated user"))
-			return
-		}
-		org, err := h.queries.GetOrganization(r.Context(), user.OrganizationID)
-		if err != nil {
-			h.serverError(w, r, err)
-			return
-		}
-		r = r.WithContext(h.withOrgLogger(r.Context(), org.Subdomain))
-		client, err := h.hs.Ensure(r.Context(), org.Subdomain)
-		if errors.Is(err, orgs.ErrClientLimit) {
-			h.writeError(w, http.StatusTooManyRequests, err.Error())
-			return
-		}
-		if err != nil {
-			h.loggerFromContext(r.Context()).Warn("get headscale client", "error", err)
-			h.writeError(w, http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
-			return
-		}
-		next(w, withHeadscaleContext(r, client, org))
+// ensureHeadscale returns ctx carrying the caller's organization's running
+// headscale client, starting headscale first if it's asleep.
+func (h *Handlers) ensureHeadscale(ctx context.Context) (context.Context, error) {
+	user, ok := auth.UserFromContext(ctx)
+	if !ok {
+		return ctx, h.internalError(ctx, errors.New("ensureHeadscale needs an authenticated user"))
 	}
-}
-
-// withHeadscaleContext returns r carrying client and org for
-// headscaleClientFromContext.
-func withHeadscaleContext(r *http.Request, client *hscl.Client, org sqlcgen.Organization) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), headscaleClientContextKey, headscaleContext{client: client, org: org}))
+	org, err := h.queries.GetOrganization(ctx, user.OrganizationID)
+	if err != nil {
+		return ctx, h.internalError(ctx, err)
+	}
+	ctx = h.withOrgLogger(ctx, org.Subdomain)
+	client, err := h.hs.Ensure(ctx, org.Subdomain)
+	if errors.Is(err, orgs.ErrClientLimit) {
+		return ctx, errorf(http.StatusTooManyRequests, "%s", err.Error())
+	}
+	if err != nil {
+		h.loggerFromContext(ctx).Warn("get headscale client", "error", err)
+		return ctx, errorf(http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
+	}
+	return context.WithValue(ctx, headscaleClientContextKey, headscaleContext{client: client, org: org}), nil
 }

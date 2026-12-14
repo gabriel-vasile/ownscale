@@ -226,11 +226,11 @@ func activeOrgUserWithPolicy(t *testing.T, h *Handlers, queries *dbpkg.TxQueries
 // offer for registering machines and creating keys.
 func TestAssignableUsers(t *testing.T) {
 	endpoints := []struct {
-		name    string
-		handler func(*Handlers) http.HandlerFunc
+		name string
+		path string
 	}{
-		{"machines", func(h *Handlers) http.HandlerFunc { return h.ListMachines }},
-		{"auth keys", func(h *Handlers) http.HandlerFunc { return h.ListAuthKeys }},
+		{"machines", "/api/machines"},
+		{"auth keys", "/api/auth-keys"},
 	}
 	for _, ep := range endpoints {
 		t.Run(ep.name, func(t *testing.T) {
@@ -245,9 +245,9 @@ func TestAssignableUsers(t *testing.T) {
 				{owner, []string{owner.ID, member.ID}},
 				{member, []string{member.ID}},
 			} {
-				req := withTestUser(httptest.NewRequest(http.MethodGet, "/", nil), tc.caller)
+				req := withTestUser(httptest.NewRequest(http.MethodGet, ep.path, nil), tc.caller)
 				rec := httptest.NewRecorder()
-				ep.handler(h)(rec, withHeadscaleContext(req, client, org))
+				serveAPI(h, rec, withHeadscaleContext(req, client, org))
 
 				if rec.Code != http.StatusOK {
 					t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -276,7 +276,7 @@ func TestListMachinesReturnsNodesAndUsers(t *testing.T) {
 
 	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodGet, "/api/machines", nil), user), client)
 	rec := httptest.NewRecorder()
-	h.ListMachines(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -323,7 +323,7 @@ func TestListMachinesFiltersByQUserStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodGet, "/api/machines?"+tc.qs, nil), user), client)
 			rec := httptest.NewRecorder()
-			h.ListMachines(rec, req)
+			serveAPI(h, rec, req)
 
 			var body struct {
 				Machines []hscl.Node `json:"machines"`
@@ -343,19 +343,14 @@ func TestListMachinesFiltersByQUserStatus(t *testing.T) {
 	}
 }
 
-func withPathValue(req *http.Request, key, value string) *http.Request {
-	req.SetPathValue(key, value)
-	return req
-}
-
 func TestRenameMachine(t *testing.T) {
 	h, queries := newTestHandlers(t)
 	user, client, requests := activeOrgUser(t, h, queries)
 
 	body := strings.NewReader(`{"name":"new-name"}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/rename", body), user), client), "id", "1")
+	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/rename", body), user), client)
 	rec := httptest.NewRecorder()
-	h.RenameMachine(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -382,9 +377,9 @@ func TestRenameMachineRejectsInvalidName(t *testing.T) {
 			user, client, requests := activeOrgUser(t, h, queries)
 			before := len(*requests)
 
-			req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/rename", strings.NewReader(tt.body)), user), client), "id", "1")
+			req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/rename", strings.NewReader(tt.body)), user), client)
 			rec := httptest.NewRecorder()
-			h.RenameMachine(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
@@ -423,9 +418,9 @@ func TestSetMachineTagsNormalization(t *testing.T) {
 			if err != nil {
 				t.Fatalf("json.Marshal: %v", err)
 			}
-			req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", bytes.NewReader(payload)), user), client), "id", "1")
+			req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", bytes.NewReader(payload)), user), client)
 			rec := httptest.NewRecorder()
-			h.SetMachineTags(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -460,9 +455,9 @@ func TestSetMachineTagsProvisionsTagOwners(t *testing.T) {
 	}
 
 	body := strings.NewReader(`{"tags":["tag:server"]}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client), "id", "1")
+	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client)
 	rec := httptest.NewRecorder()
-	h.SetMachineTags(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -489,9 +484,9 @@ func TestSetMachineTagsSkipsPolicyUpdateWhenTagAlreadyOwned(t *testing.T) {
 	*policy = `{"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}],"tagOwners":{"tag:server":["alice"]}}`
 
 	body := strings.NewReader(`{"tags":["tag:server"]}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client), "id", "1")
+	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client)
 	rec := httptest.NewRecorder()
-	h.SetMachineTags(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -520,9 +515,9 @@ func TestSetMachineTagsPreservesPolicyCommentsAndFormatting(t *testing.T) {
 	*policy = original
 
 	body := strings.NewReader(`{"tags":["tag:server"]}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client), "id", "1")
+	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client)
 	rec := httptest.NewRecorder()
-	h.SetMachineTags(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -553,9 +548,9 @@ func TestSetMachineRoutes(t *testing.T) {
 	user, client, requests := activeOrgUser(t, h, queries)
 
 	body := strings.NewReader(`{"routes":["10.0.0.0/24"]}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/routes", body), user), client), "id", "1")
+	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/routes", body), user), client)
 	rec := httptest.NewRecorder()
-	h.SetMachineRoutes(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -580,7 +575,7 @@ func TestExpireMachine(t *testing.T) {
 		{"enable", `{"mode":"enable","expiry":"` + future + `"}`, http.StatusOK, "PATCH " + v0 + `/nodes/1 {"expiry":"` + future + `"}`},
 		{"enable without expiry", `{"mode":"enable"}`, http.StatusBadRequest, ""},
 		{"enable in the past", `{"mode":"enable","expiry":"2020-01-01T00:00:00Z"}`, http.StatusBadRequest, ""},
-		{"unknown mode", `{"mode":"later"}`, http.StatusBadRequest, ""},
+		{"unknown mode", `{"mode":"later"}`, http.StatusUnprocessableEntity, ""},
 		{"invalid json", `{`, http.StatusBadRequest, ""},
 	}
 	for _, tt := range tests {
@@ -591,9 +586,9 @@ func TestExpireMachine(t *testing.T) {
 			if tt.body != "" {
 				body = strings.NewReader(tt.body)
 			}
-			req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/expire", body), user), client), "id", "1")
+			req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/expire", body), user), client)
 			rec := httptest.NewRecorder()
-			h.ExpireMachine(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != tt.wantCode {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantCode, rec.Body.String())
@@ -625,9 +620,9 @@ func TestDeleteMachine(t *testing.T) {
 		t.Fatalf("CreateFunnelRoute: %v", err)
 	}
 
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/machines/1", nil), user), client), "id", "1")
+	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/machines/1", nil), user), client)
 	rec := httptest.NewRecorder()
-	h.DeleteMachine(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -683,9 +678,9 @@ func TestDeleteMachineCascadesFunnelRoutesForInternalMachine(t *testing.T) {
 		}
 	}
 
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/machines/2", nil), user), client), "id", "2")
+	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/machines/2", nil), user), client)
 	rec := httptest.NewRecorder()
-	h.DeleteMachine(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -731,12 +726,12 @@ func TestRegisterMachine(t *testing.T) {
 		{
 			name:       "missing member",
 			body:       `{"key":"abcdefghijklmnopqrstuvwx"}`,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnprocessableEntity,
 		},
 		{
 			name:       "missing key",
 			body:       `{"memberId":"{alice}"}`,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnprocessableEntity,
 		},
 		{
 			name:       "unrecognized key format",
@@ -765,7 +760,7 @@ func TestRegisterMachine(t *testing.T) {
 
 			req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/register", strings.NewReader(body)), user), client, org)
 			rec := httptest.NewRecorder()
-			h.RegisterMachine(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantStatus, rec.Body.String())
@@ -786,21 +781,22 @@ func TestMissingDeviceIsNotFound(t *testing.T) {
 	owner := o.createMember(t, h, RoleOwner, "oidc", "owner@example.com", true)
 
 	tests := []struct {
-		name    string
-		handler http.HandlerFunc
-		body    string
+		name   string
+		method string
+		path   string
+		body   string
 	}{
-		{"rename", h.RenameMachine, `{"name":"new-name"}`},
-		{"routes", h.SetMachineRoutes, `{"routes":[]}`},
-		{"expire", h.ExpireMachine, `{"mode":"now"}`},
-		{"delete", h.DeleteMachine, ""},
+		{"rename", http.MethodPost, "/api/machines/999/rename", `{"name":"new-name"}`},
+		{"routes", http.MethodPost, "/api/machines/999/routes", `{"routes":[]}`},
+		{"expire", http.MethodPost, "/api/machines/999/expire", `{"mode":"now"}`},
+		{"delete", http.MethodDelete, "/api/machines/999", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
-			req = withPathValue(withHeadscaleClient(withTestUser(req, owner), o.client), "id", "999")
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			req = withHeadscaleClient(withTestUser(req, owner), o.client)
 			rec := httptest.NewRecorder()
-			tt.handler(rec, req)
+			serveAPI(h, rec, req)
 			if rec.Code != http.StatusNotFound {
 				t.Errorf("status = %d, want 404: %s", rec.Code, rec.Body)
 			}
@@ -834,10 +830,9 @@ func TestGetMachineByIP(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodGet, "/", nil), users[0]), client, org)
-			req.SetPathValue("ip", tt.ip)
+			req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodGet, "/api/machines/by-ip/"+tt.ip, nil), users[0]), client, org)
 			rec := httptest.NewRecorder()
-			h.GetMachineByIP(rec, req)
+			serveAPI(h, rec, req)
 			if rec.Code != tt.code {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.code, rec.Body.String())
 			}

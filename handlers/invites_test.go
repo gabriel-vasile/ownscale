@@ -20,7 +20,7 @@ func TestCreateInviteRequiresManager(t *testing.T) {
 	body := strings.NewReader(`{"role":"member"}`)
 	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/invites", body), member)
 	rec := httptest.NewRecorder()
-	h.CreateInvite(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body)
@@ -34,7 +34,7 @@ func TestCreateAndListInvites(t *testing.T) {
 	body := strings.NewReader(`{"name":"New Member","role":"admin"}`)
 	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/invites", body), owner)
 	rec := httptest.NewRecorder()
-	h.CreateInvite(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body)
 	}
@@ -50,7 +50,7 @@ func TestCreateAndListInvites(t *testing.T) {
 
 	listReq := withTestUser(httptest.NewRequest(http.MethodGet, "/api/invites", nil), owner)
 	listRec := httptest.NewRecorder()
-	h.ListInvites(listRec, listReq)
+	serveAPI(h, listRec, listReq)
 	var listed struct {
 		Invites []invite `json:"invites"`
 	}
@@ -69,7 +69,7 @@ func TestCreateInviteRejectsOwnerRole(t *testing.T) {
 	body := strings.NewReader(`{"role":"owner"}`)
 	req := withTestUser(httptest.NewRequest(http.MethodPost, "/api/invites", body), owner)
 	rec := httptest.NewRecorder()
-	h.CreateInvite(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body)
@@ -92,9 +92,9 @@ func TestGetInvitePreview(t *testing.T) {
 		t.Fatalf("CreateInvite: %v", err)
 	}
 
-	req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/invites/test-token", nil), "token", inv.Token)
+	req := httptest.NewRequest(http.MethodGet, "/api/invites/"+inv.Token, nil)
 	rec := httptest.NewRecorder()
-	h.GetInvitePreview(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
@@ -138,9 +138,9 @@ func TestGetInvitePreviewExpired(t *testing.T) {
 		t.Fatalf("CreateInvite: %v", err)
 	}
 
-	req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/invites/expired-token", nil), "token", inv.Token)
+	req := httptest.NewRequest(http.MethodGet, "/api/invites/"+inv.Token, nil)
 	rec := httptest.NewRecorder()
-	h.GetInvitePreview(rec, req)
+	serveAPI(h, rec, req)
 
 	var body struct {
 		Valid bool `json:"valid"`
@@ -169,9 +169,9 @@ func TestDeleteInvite(t *testing.T) {
 		t.Fatalf("CreateInvite: %v", err)
 	}
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/"+inv.ID, nil), owner), "id", inv.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/"+inv.ID, nil), owner)
 	rec := httptest.NewRecorder()
-	h.DeleteInvite(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
 	}
@@ -197,9 +197,9 @@ func TestDeleteInviteRequiresManager(t *testing.T) {
 		t.Fatalf("CreateInvite: %v", err)
 	}
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/"+inv.ID, nil), plainMember), "id", inv.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/"+inv.ID, nil), plainMember)
 	rec := httptest.NewRecorder()
-	h.DeleteInvite(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body)
 	}
@@ -212,9 +212,9 @@ func TestDeleteInviteNotFound(t *testing.T) {
 	h, _, users := newOrgTestHandlers(t, RoleOwner)
 	owner := users[0]
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/nonexistent", nil), owner), "id", "nonexistent")
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/nonexistent", nil), owner)
 	rec := httptest.NewRecorder()
-	h.DeleteInvite(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body)
 	}
@@ -237,9 +237,9 @@ func TestDeleteInviteNotFoundForDifferentOrg(t *testing.T) {
 		t.Fatalf("CreateInvite: %v", err)
 	}
 
-	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/"+inv.ID, nil), owner), "id", inv.ID)
+	req := withTestUser(httptest.NewRequest(http.MethodDelete, "/api/invites/"+inv.ID, nil), owner)
 	rec := httptest.NewRecorder()
-	h.DeleteInvite(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body)
 	}
@@ -254,7 +254,7 @@ func TestListInvitesRequiresManager(t *testing.T) {
 
 	req := withTestUser(httptest.NewRequest(http.MethodGet, "/api/invites", nil), plainMember)
 	rec := httptest.NewRecorder()
-	h.ListInvites(rec, req)
+	serveAPI(h, rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body)
 	}

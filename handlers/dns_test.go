@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/gabriel-vasile/ownscale/orgs"
@@ -15,23 +14,12 @@ import (
 
 func TestGetDNSSettingsReflectsProvisionedDefaults(t *testing.T) {
 	h, _, users := newOrgTestHandlers(t, RoleMember)
-	member := users[0]
 
-	req := withTestUser(httptest.NewRequest(http.MethodGet, "/api/dns", nil), member)
-	rec := httptest.NewRecorder()
-	h.GetDNSSettings(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
+	out, err := h.getDNSSettings(userContext(t, users[0]), &struct{}{})
+	if err != nil {
+		t.Fatalf("getDNSSettings: %v", err)
 	}
-	var resp struct {
-		DNS               orgs.DNSConfig `json:"dns"`
-		CanManage         bool           `json:"canManage"`
-		HTTPSCertificates bool           `json:"httpsCertificates"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	resp := out.Body
 	if !resp.DNS.MagicDNS {
 		t.Error("MagicDNS = false, want true (headscale's default)")
 	}
@@ -45,76 +33,62 @@ func TestGetDNSSettingsReflectsProvisionedDefaults(t *testing.T) {
 		t.Error("httpsCertificates = true without a DNS provider, want false")
 	}
 	// The frontend iterates over split, so it must be {} rather than null.
-	if !strings.Contains(rec.Body.String(), `"split":{}`) {
-		t.Errorf("body = %s, want an empty split object", rec.Body.String())
+	if resp.DNS.Nameservers.Split == nil {
+		t.Error("split = nil, want an empty map")
 	}
 }
 
-func TestUpdateDNSSettingsRequiresManager(t *testing.T) {
-	h, _, users := newOrgTestHandlers(t, RoleMember)
-	member := users[0]
-
-	body := `{"magicDns":true}`
-	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/dns", strings.NewReader(body)), member)
-	rec := httptest.NewRecorder()
-	h.UpdateDNSSettings(rec, req)
-
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
+func TestUpdateDNSSettings(t *testing.T) {
+	valid := orgs.DNSConfig{
+		MagicDNS: true,
+		Nameservers: orgs.Nameservers{
+			Global: []string{"1.1.1.1", "8.8.8.8"},
+			Split:  map[string][]string{"Corp.Example.com.": {"10.0.0.53"}},
+		},
+		SearchDomains: []string{"internal.acme.example.com"},
+		ExtraRecords:  []orgs.DNSRecord{{Name: "server.acme.ownscale", Type: "A", Value: "10.0.0.1"}},
 	}
-}
-
-func TestUpdateDNSSettingsRejectsInvalidInput(t *testing.T) {
-	h, _, users := newOrgTestHandlers(t, RoleOwner)
-	owner := users[0]
-
-	body := `{"nameservers":["not-an-ip"]}`
-	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/dns", strings.NewReader(body)), owner)
-	rec := httptest.NewRecorder()
-	h.UpdateDNSSettings(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d, body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	tests := []struct {
+		name       string
+		role       string
+		in         orgs.DNSConfig
+		wantStatus int
+	}{
+		{"member", RoleMember, valid, http.StatusForbidden},
+		{"invalid nameserver", RoleOwner, orgs.DNSConfig{Nameservers: orgs.Nameservers{Global: []string{"not-an-ip"}}}, http.StatusBadRequest},
+		{"owner", RoleOwner, valid, http.StatusOK},
 	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _, users := newOrgTestHandlers(t, tt.role)
+			ctx := userContext(t, users[0])
 
-func TestUpdateDNSSettingsPersistsAndReturnsOK(t *testing.T) {
-	h, _, users := newOrgTestHandlers(t, RoleOwner)
-	owner := users[0]
+			_, err := h.updateDNSSettings(ctx, &struct{ Body orgs.DNSConfig }{tt.in})
+			if got := statusOf(t, err); got != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (%v)", got, tt.wantStatus, err)
+			}
+			if tt.wantStatus != http.StatusOK {
+				return
+			}
 
-	body := `{"magicDns":true,` +
-		`"nameservers":{"global":["1.1.1.1","8.8.8.8"],"split":{"Corp.Example.com.":["10.0.0.53"]}},` +
-		`"searchDomains":["internal.acme.example.com"],"extraRecords":[{"name":"server.acme.ownscale","type":"A","value":"10.0.0.1"}]}`
-	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/dns", strings.NewReader(body)), owner)
-	rec := httptest.NewRecorder()
-	h.UpdateDNSSettings(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-
-	getReq := withTestUser(httptest.NewRequest(http.MethodGet, "/api/dns", nil), owner)
-	getRec := httptest.NewRecorder()
-	h.GetDNSSettings(getRec, getReq)
-
-	var resp struct {
-		DNS       orgs.DNSConfig `json:"dns"`
-		CanManage bool           `json:"canManage"`
-	}
-	if err := json.Unmarshal(getRec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if len(resp.DNS.Nameservers.Global) != 2 || resp.DNS.Nameservers.Global[1] != "8.8.8.8" {
-		t.Errorf("Nameservers = %v, want [1.1.1.1 8.8.8.8]", resp.DNS.Nameservers.Global)
-	}
-	if len(resp.DNS.ExtraRecords) != 1 || resp.DNS.ExtraRecords[0].Value != "10.0.0.1" {
-		t.Errorf("ExtraRecords = %v, want one record with value 10.0.0.1", resp.DNS.ExtraRecords)
-	}
-	if got := resp.DNS.Nameservers.Split["corp.example.com"]; !slices.Equal(got, []string{"10.0.0.53"}) {
-		t.Errorf("Split = %v, want corp.example.com -> [10.0.0.53]", resp.DNS.Nameservers.Split)
-	}
-	if !resp.CanManage {
-		t.Error("canManage = false for an owner, want true")
+			out, err := h.getDNSSettings(ctx, &struct{}{})
+			if err != nil {
+				t.Fatalf("getDNSSettings: %v", err)
+			}
+			dns := out.Body.DNS
+			if !slices.Equal(dns.Nameservers.Global, valid.Nameservers.Global) {
+				t.Errorf("Nameservers = %v, want %v", dns.Nameservers.Global, valid.Nameservers.Global)
+			}
+			if !reflect.DeepEqual(dns.ExtraRecords, valid.ExtraRecords) {
+				t.Errorf("ExtraRecords = %v, want %v", dns.ExtraRecords, valid.ExtraRecords)
+			}
+			if got := dns.Nameservers.Split["corp.example.com"]; !slices.Equal(got, []string{"10.0.0.53"}) {
+				t.Errorf("Split = %v, want corp.example.com -> [10.0.0.53]", dns.Nameservers.Split)
+			}
+			if !out.Body.CanManage {
+				t.Error("canManage = false for an owner, want true")
+			}
+		})
 	}
 }
 
@@ -123,16 +97,16 @@ func TestUpdateDERPSettings(t *testing.T) {
 	tests := []struct {
 		name       string
 		role       string
-		body       string
+		in         orgs.DERPSettings
 		wantStatus int
 		want       orgs.DERPSettings
 	}{
-		{"member", RoleMember, `{"ownscale":true}`, http.StatusForbidden, defaults},
-		{"nothing chosen", RoleOwner, `{"tailscale":false}`, http.StatusBadRequest, defaults},
-		{"invalid IPv4", RoleAdmin, `{"servers":[{"hostName":"derp.example.com","ipv4":"nope"}]}`, http.StatusBadRequest, defaults},
+		{"member", RoleMember, orgs.DERPSettings{Ownscale: true}, http.StatusForbidden, defaults},
+		{"nothing chosen", RoleOwner, orgs.DERPSettings{}, http.StatusBadRequest, defaults},
+		{"invalid IPv4", RoleAdmin, orgs.DERPSettings{Servers: []orgs.DERPServer{{HostName: "derp.example.com", IPv4: "nope"}}}, http.StatusBadRequest, defaults},
 		{
 			"admin", RoleAdmin,
-			`{"ownscale":true,"servers":[{"hostName":"derp.example.com","ipv6":"2001:db8::1"}]}`,
+			orgs.DERPSettings{Ownscale: true, Servers: []orgs.DERPServer{{HostName: "derp.example.com", IPv6: "2001:db8::1"}}},
 			http.StatusOK,
 			orgs.DERPSettings{Ownscale: true, Servers: []orgs.DERPServer{{HostName: "derp.example.com", IPv6: "2001:db8::1"}}},
 		},
@@ -140,26 +114,19 @@ func TestUpdateDERPSettings(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h, _, users := newOrgTestHandlers(t, tt.role)
-			caller := users[0]
+			ctx := userContext(t, users[0])
 
-			req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/dns/derp", strings.NewReader(tt.body)), caller)
-			rec := httptest.NewRecorder()
-			h.UpdateDERPSettings(rec, req)
-			if rec.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d, body=%s", rec.Code, tt.wantStatus, rec.Body.String())
+			_, err := h.updateDERPSettings(ctx, &struct{ Body orgs.DERPSettings }{tt.in})
+			if got := statusOf(t, err); got != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (%v)", got, tt.wantStatus, err)
 			}
 
-			req = withTestUser(httptest.NewRequest(http.MethodGet, "/api/dns", nil), caller)
-			rec = httptest.NewRecorder()
-			h.GetDNSSettings(rec, req)
-			var resp struct {
-				DERP orgs.DERPSettings `json:"derp"`
+			out, err := h.getDNSSettings(ctx, &struct{}{})
+			if err != nil {
+				t.Fatalf("getDNSSettings: %v", err)
 			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-				t.Fatalf("unmarshal: %v, body=%s", err, rec.Body.String())
-			}
-			if !reflect.DeepEqual(resp.DERP, tt.want) {
-				t.Errorf("derp = %+v, want %+v", resp.DERP, tt.want)
+			if !reflect.DeepEqual(out.Body.DERP, tt.want) {
+				t.Errorf("derp = %+v, want %+v", out.Body.DERP, tt.want)
 			}
 		})
 	}

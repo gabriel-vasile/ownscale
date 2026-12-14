@@ -3,12 +3,13 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"time"
 
-	"github.com/gabriel-vasile/ownscale/auth"
 	"github.com/gabriel-vasile/ownscale/auth/oidcprovider"
 	"github.com/gabriel-vasile/ownscale/auth/passkey"
 	"github.com/gabriel-vasile/ownscale/backup"
@@ -53,11 +54,11 @@ type Handlers struct {
 // configured, so the login page can render each button accordingly (see
 // AuthProviders).
 type authProvidersStatus struct {
-	OIDC      bool
-	Google    bool
-	Microsoft bool
-	GitHub    bool
-	Passkey   bool
+	OIDC      bool `json:"oidc"`
+	Google    bool `json:"google"`
+	Microsoft bool `json:"microsoft"`
+	GitHub    bool `json:"github"`
+	Passkey   bool `json:"passkey"`
 }
 
 // New builds the Handlers, wiring queries and cfg into the orgs.Service
@@ -212,20 +213,38 @@ func (h *Handlers) writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-// writeError writes a JSON error body {"error": msg} with the given status code.
-func (h *Handlers) writeError(w http.ResponseWriter, status int, msg string) {
-	h.writeJSON(w, status, map[string]string{"error": msg})
+// decodeJSONBody decodes r's JSON body into v, writing a 400 (or 413 for an
+// oversized body) response and returning false on failure.
+func (h *Handlers) decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			h.writeError(w, r, errorf(http.StatusRequestEntityTooLarge, "request body too large"))
+			return false
+		}
+		h.writeError(w, r, errorf(http.StatusBadRequest, "invalid request body"))
+		return false
+	}
+	return true
 }
 
-func (h *Handlers) serverError(w http.ResponseWriter, r *http.Request, err error) {
-	h.loggerFromContext(r.Context()).Error("request failed", "error", err)
-	h.writeError(w, http.StatusInternalServerError, "internal server error")
+func (h *Handlers) decodeJSONBodyOptional(r *http.Request, v any) error {
+	if r.Body == nil {
+		return nil
+	}
+	err := json.NewDecoder(r.Body).Decode(v)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 type organizationResponse struct {
 	Domain    string    `json:"Domain"`
 	CreatedAt time.Time `json:"CreatedAt"`
-	Status    string    `json:"Status"`
+	// Status is update_pending while a settings save restarts the
+	// organization's headscale, sleeping when it was stopped while unused,
+	// and unavailable when it failed to start, stopped, or lost its database.
+	Status string `json:"Status" enum:"active,update_pending,sleeping,unavailable"`
 }
 
 func (h *Handlers) toOrganizationResponse(org sqlcgen.Organization) organizationResponse {
@@ -236,25 +255,49 @@ func (h *Handlers) toOrganizationResponse(org sqlcgen.Organization) organization
 	}
 }
 
-// Session returns the currently authenticated user, plus their
-// organization (including its provisioning status), as JSON. It is mounted
-// behind auth.RequireAuthAPI, so reaching this handler implies a user is
-// present in the request context.
-func (h *Handlers) Session(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
-	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return
-	}
+// sessionUser is the signed-in user, as the console shows them.
+type sessionUser struct {
+	ID             string    `json:"ID"`
+	OrganizationID string    `json:"OrganizationID"`
+	Provider       string    `json:"Provider"`
+	ProviderUserID string    `json:"ProviderUserID"`
+	Email          string    `json:"Email"`
+	Name           string    `json:"Name"`
+	AvatarURL      string    `json:"AvatarUrl"`
+	CreatedAt      time.Time `json:"CreatedAt"`
+	UpdatedAt      time.Time `json:"UpdatedAt"`
+	Role           string    `json:"Role" enum:"owner,admin,network_admin,it_admin,auditor,member"`
+}
 
-	org, err := h.queries.GetOrganization(r.Context(), user.OrganizationID)
+// session is the signed-in user and their organization.
+type session struct {
+	User         sessionUser          `json:"user"`
+	Organization organizationResponse `json:"organization"`
+	// Version is the server's version.
+	Version string `json:"version"`
+}
+
+type sessionOutput struct{ Body session }
+
+func (h *Handlers) getSession(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
+	ctx, user, org, err := h.caller(ctx)
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, err
 	}
-	h.writeJSON(w, http.StatusOK, map[string]any{
-		"user":         user,
-		"organization": h.toOrganizationResponse(org),
-		"version":      utils.Version,
-	})
+	return &sessionOutput{Body: session{
+		User: sessionUser{
+			ID:             user.ID,
+			OrganizationID: user.OrganizationID,
+			Provider:       user.Provider,
+			ProviderUserID: user.ProviderUserID,
+			Email:          user.Email,
+			Name:           user.Name,
+			AvatarURL:      user.AvatarUrl,
+			CreatedAt:      user.CreatedAt,
+			UpdatedAt:      user.UpdatedAt,
+			Role:           user.Role,
+		},
+		Organization: h.toOrganizationResponse(org),
+		Version:      utils.Version,
+	}}, nil
 }

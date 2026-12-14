@@ -31,9 +31,9 @@ func sshTestOrg(t *testing.T) (*Handlers, sqlcgen.Organization, sqlcgen.User, *h
 func TestCreateSSHSession(t *testing.T) {
 	h, org, owner, client := sshTestOrg(t)
 
-	req := withPathValue(withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/ssh-session", nil), owner), client, org), "id", "1")
+	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/ssh-session", nil), owner), client, org)
 	rec := httptest.NewRecorder()
-	h.CreateSSHSession(rec, req)
+	serveAPI(h, rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -69,9 +69,9 @@ func TestCreateSSHSessionRejects(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h, org, owner, client := sshTestOrg(t)
 
-			req := withPathValue(withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/"+tt.id+"/ssh-session", nil), owner), client, org), "id", tt.id)
+			req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/"+tt.id+"/ssh-session", nil), owner), client, org)
 			rec := httptest.NewRecorder()
-			h.CreateSSHSession(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != tt.wantCode {
 				t.Errorf("status = %d, want %d: %s", rec.Code, tt.wantCode, rec.Body.String())
@@ -107,9 +107,9 @@ func TestCreateSSHSessionUnreachableMachine(t *testing.T) {
 			})
 			client := hscl.NewUnix(hstest.Socket(t, mux))
 
-			req := withPathValue(withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/ssh-session", nil), owner), client, org), "id", "1")
+			req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/ssh-session", nil), owner), client, org)
 			rec := httptest.NewRecorder()
-			h.CreateSSHSession(rec, req)
+			serveAPI(h, rec, req)
 
 			if rec.Code != http.StatusConflict {
 				t.Errorf("status = %d, want 409: %s", rec.Code, rec.Body.String())

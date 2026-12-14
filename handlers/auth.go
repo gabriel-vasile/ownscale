@@ -204,18 +204,31 @@ func (h *Handlers) checkPasskeyUsername(ctx context.Context, q *sqlcgen.Queries,
 	return nil
 }
 
-// AuthProviders reports which upstream login providers are configured, so
-// the login page can render each button accordingly (greyed out with an
-// explanatory tooltip when disabled, rather than a dead link). Public:
-// served before login.
-func (h *Handlers) AuthProviders(w http.ResponseWriter, r *http.Request) {
-	h.writeJSON(w, http.StatusOK, map[string]bool{
-		"oidc":      h.authProviders.OIDC,
-		"google":    h.authProviders.Google,
-		"microsoft": h.authProviders.Microsoft,
-		"github":    h.authProviders.GitHub,
-		"passkey":   h.authProviders.Passkey,
-	})
+type authProvidersOutput struct{ Body authProvidersStatus }
+
+// getAuthProviders reports which upstream login providers are configured,
+// so the login page greys out the others instead of showing dead links.
+func (h *Handlers) getAuthProviders(context.Context, *struct{}) (*authProvidersOutput, error) {
+	return &authProvidersOutput{Body: h.authProviders}, nil
+}
+
+// signUpError returns the answer to createNewUser's err.
+func (h *Handlers) signUpError(err error) error {
+	if invErr, ok := errors.AsType[*inviteInvalidError](err); ok {
+		return errorf(http.StatusGone, "%s", invErr.Error())
+	}
+	switch {
+	case errors.Is(err, orgs.ErrMaxOrgs):
+		return errorf(http.StatusForbidden, "%s", errMaxOrgsMessage)
+	case errors.Is(err, orgs.ErrClientLimit):
+		return errorf(http.StatusTooManyRequests, "%s", err.Error())
+	case errors.Is(err, errHeadscaleUnavailable), errors.Is(err, orgs.ErrNotRunning):
+		h.logger.Warn("sign-up: create headscale user", "error", err)
+		return errorf(http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
+	case errors.Is(err, errUsernameTaken):
+		return errorf(http.StatusConflict, "that username is already taken in this organization")
+	}
+	return err
 }
 
 // BeginAuth kicks off the OAuth flow for the {provider} path segment.
@@ -275,7 +288,7 @@ func groupsFromGothUser(gothUser goth.User) []string {
 func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	gothUser, err := gothic.CompleteUserAuth(w, r)
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	// GitHub accounts may have no display name, only a login.
@@ -315,28 +328,11 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			EmailVerified:  boolToInt64(emailVerified),
 		}, next)
 		if err != nil {
-			if invErr, ok := errors.AsType[*inviteInvalidError](err); ok {
-				h.writeError(w, http.StatusGone, invErr.Error())
-				return
-			}
-			if errors.Is(err, orgs.ErrMaxOrgs) {
-				h.writeError(w, http.StatusForbidden, errMaxOrgsMessage)
-				return
-			}
-			if errors.Is(err, orgs.ErrClientLimit) {
-				h.writeError(w, http.StatusTooManyRequests, err.Error())
-				return
-			}
-			if errors.Is(err, errHeadscaleUnavailable) || errors.Is(err, orgs.ErrNotRunning) {
-				h.logger.Warn("sign-up: create headscale user", "error", err)
-				h.writeError(w, http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
-				return
-			}
-			h.serverError(w, r, err)
+			h.writeError(w, r, h.signUpError(err))
 			return
 		}
 	case err != nil:
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	default:
 		// Existing user: keep profile fields fresh.
@@ -355,14 +351,14 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	// headscale's allowed_groups check with stale groups.
 	groups, err := json.Marshal(groupsFromGothUser(gothUser))
 	if err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if err := h.queries.UpdateUserUpstreamGroups(ctx, sqlcgen.UpdateUserUpstreamGroupsParams{
 		UpstreamGroups: string(groups),
 		ID:             user.ID,
 	}); err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 
@@ -392,7 +388,7 @@ func isSafeNext(next string) bool {
 // auth method produced it: OAuth callback, passkey registration, or passkey login.
 func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, user sqlcgen.User, next string) {
 	if err := auth.StoreUserSession(w, r, user.ID); err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if nextID := oidcprovider.AuthRequestIDFromNext(next); nextID != "" && h.oidc != nil {
@@ -400,7 +396,7 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, user sqlc
 			http.Error(w, "You aren't a member of this organization. Ask its owner for an invite.", http.StatusForbidden)
 			return
 		} else if err != nil {
-			h.serverError(w, r, err)
+			h.writeError(w, r, err)
 			return
 		}
 	}
@@ -415,18 +411,18 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, user sqlc
 // GET redirect for non-JS fallback links.
 func (h *Handlers) Logout(w http.ResponseWriter, r *http.Request) {
 	if err := auth.ClearUserSession(w, r); err != nil {
-		h.serverError(w, r, err)
+		h.writeError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// APILogout clears the session and returns 204 No Content, for use by the
-// SPA (which then redirects client-side to /login).
-func (h *Handlers) APILogout(w http.ResponseWriter, r *http.Request) {
+// apiLogout clears the session, for the SPA, which then goes to /login
+// itself.
+func (h *Handlers) apiLogout(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	w, r := rawHTTPFromContext(ctx)
 	if err := auth.ClearUserSession(w, r); err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return nil, nil
 }

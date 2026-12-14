@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,59 +39,50 @@ type sshSessionResponse struct {
 	LoginName string `json:"loginName"`
 }
 
-// CreateSSHSession handles POST /api/machines/{id}/ssh-session. It mints a
-// single-use ephemeral pre-auth. Whether that session is allowed is
-// decided by the organization's access control policy, not here.
-func (h *Handlers) CreateSSHSession(w http.ResponseWriter, r *http.Request) {
-	client, org := headscaleClientFromContext(r)
-	id := r.PathValue("id")
+type sshSessionOutput struct{ Body sshSessionResponse }
 
-	caller, ok := auth.UserFromContext(r.Context())
+// createSSHSession mints a single-use ephemeral pre-auth key for a browser
+// SSH session. Whether the session is allowed is decided by the
+// organization's access control policy, not here.
+func (h *Handlers) createSSHSession(ctx context.Context, in *idInput) (*sshSessionOutput, error) {
+	client, org := headscaleFromContext(ctx)
+	caller, ok := auth.UserFromContext(ctx)
 	if !ok {
-		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return
+		return nil, errorf(http.StatusUnauthorized, "unauthenticated")
 	}
 
-	target, err := client.GetNode(r.Context(), id)
+	target, err := client.GetNode(ctx, in.ID)
 	if err != nil && !errors.Is(err, hscl.ErrNotFound) {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
 	if err != nil || funnelproxy.IsAgentUser(target.User) {
-		h.writeError(w, http.StatusNotFound, "device not found")
-		return
+		return nil, errorf(http.StatusNotFound, "device not found")
 	}
 	if target.Expired {
-		h.writeError(w, http.StatusConflict, "device's node key has expired")
-		return
+		return nil, errorf(http.StatusConflict, "device's node key has expired")
 	}
 	if !target.Online {
-		h.writeError(w, http.StatusConflict, "device is offline")
-		return
+		return nil, errorf(http.StatusConflict, "device is offline")
 	}
 	addr := sshTargetAddress(target)
 	if addr == "" {
-		h.writeError(w, http.StatusConflict, "device has no tailnet address")
-		return
+		return nil, errorf(http.StatusConflict, "device has no tailnet address")
 	}
 
-	hsUser, ok := h.requireMemberHeadscaleUser(w, r, client, org, caller.ID)
-	if !ok {
-		return
+	hsUser, err := h.memberHSUser(ctx, client, org, caller.ID)
+	if err != nil {
+		return nil, err
 	}
-
-	key, err := client.CreatePreAuthKey(r.Context(), hscl.CreatePreAuthKeyParams{
+	key, err := client.CreatePreAuthKey(ctx, hscl.CreatePreAuthKeyParams{
 		UserID:     hsUser.ID,
 		Reusable:   false,
 		Ephemeral:  true,
 		Expiration: time.Now().Add(sshKeyTTL),
 	})
 	if err != nil {
-		h.serverError(w, r, err)
-		return
+		return nil, h.internalError(ctx, err)
 	}
-
-	h.writeJSON(w, http.StatusOK, sshSessionResponse{
+	return &sshSessionOutput{Body: sshSessionResponse{
 		ControlURL:  fmt.Sprintf("https://%s.%s", org.Subdomain, h.baseDomain),
 		AuthKey:     key.Key,
 		AuthKeyID:   key.ID,
@@ -98,7 +90,7 @@ func (h *Handlers) CreateSSHSession(w http.ResponseWriter, r *http.Request) {
 		Target:      addr,
 		MachineName: target.GivenName,
 		LoginName:   sshLoginName(hsUser),
-	})
+	}}, nil
 }
 
 // sshTargetAddress picks the address the browser dials: the node's IPv4

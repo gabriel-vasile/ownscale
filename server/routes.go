@@ -11,6 +11,7 @@ import (
 
 	"github.com/gabriel-vasile/ownscale/handlers"
 	"github.com/gabriel-vasile/ownscale/orgs"
+	"github.com/gabriel-vasile/ownscale/utils"
 )
 
 // maxConsoleBodyBytes limits request bodies to the console API and OIDC endpoints.
@@ -29,63 +30,19 @@ const maxConsoleBodyBytes = 1 << 20
 // index them.
 func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.HandlerFunc, logger *slog.Logger, static http.Handler, oidcHandler http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	// The console's JSON API, described by api/openapi.yaml.
+	h.NewAPI(mux, requireAuthAPI, utils.Version)
 
-	mux.HandleFunc("GET /api/session", requireAuthAPI(h.Session))
-	mux.HandleFunc("POST /api/logout", requireAuthAPI(h.APILogout))
-
-	mux.HandleFunc("GET /api/machines", requireAuthAPI(h.RequireHeadscaleClient(h.ListMachines)))
-	mux.HandleFunc("GET /api/machines/by-ip/{ip}", requireAuthAPI(h.RequireHeadscaleClient(h.GetMachineByIP)))
-	mux.HandleFunc("POST /api/machines/register", requireAuthAPI(h.RequireHeadscaleClient(h.RegisterMachine)))
-	mux.HandleFunc("POST /api/machines/{id}/rename", requireAuthAPI(h.RequireHeadscaleClient(h.RenameMachine)))
-	mux.HandleFunc("POST /api/machines/{id}/tags", requireAuthAPI(h.RequireHeadscaleClient(h.SetMachineTags)))
-	mux.HandleFunc("POST /api/machines/{id}/routes", requireAuthAPI(h.RequireHeadscaleClient(h.SetMachineRoutes)))
-	mux.HandleFunc("POST /api/machines/{id}/expire", requireAuthAPI(h.RequireHeadscaleClient(h.ExpireMachine)))
-	mux.HandleFunc("DELETE /api/machines/{id}", requireAuthAPI(h.RequireHeadscaleClient(h.DeleteMachine)))
-	mux.HandleFunc("POST /api/machines/{id}/ssh-session", requireAuthAPI(h.RequireHeadscaleClient(h.CreateSSHSession)))
-
-	mux.HandleFunc("GET /api/auth-keys", requireAuthAPI(h.RequireHeadscaleClient(h.ListAuthKeys)))
-	mux.HandleFunc("POST /api/auth-keys", requireAuthAPI(h.RequireHeadscaleClient(h.CreateAuthKey)))
-	mux.HandleFunc("DELETE /api/auth-keys/{id}", requireAuthAPI(h.RequireHeadscaleClient(h.RevokeAuthKey)))
-
-	mux.HandleFunc("GET /api/members", requireAuthAPI(h.ListMembers))
-	mux.HandleFunc("POST /api/members/transfer-ownership", requireAuthAPI(h.TransferOwnership))
-	mux.HandleFunc("POST /api/members/{id}/role", requireAuthAPI(h.UpdateMemberRole))
-	mux.HandleFunc("DELETE /api/members/{id}", requireAuthAPI(h.RequireHeadscaleClient(h.RemoveMember)))
-	mux.HandleFunc("DELETE /api/account", requireAuthAPI(h.RequireHeadscaleClient(h.DeleteAccount)))
-
-	mux.HandleFunc("GET /api/invites", requireAuthAPI(h.ListInvites))
-	mux.HandleFunc("POST /api/invites", requireAuthAPI(h.CreateInvite))
-	mux.HandleFunc("DELETE /api/invites/{id}", requireAuthAPI(h.DeleteInvite))
-	mux.HandleFunc("GET /api/invites/{token}", h.GetInvitePreview) // public: preview before login
-
-	mux.HandleFunc("GET /api/auth/providers", h.AuthProviders) // public: which login buttons to show
-
+	// WebAuthn ceremonies, which end like the OAuth flow below: in a session
+	// cookie and a redirect.
 	mux.HandleFunc("POST /api/passkey/register/begin", h.PasskeyRegisterBegin)
 	mux.HandleFunc("POST /api/passkey/register/finish", h.PasskeyRegisterFinish)
 	mux.HandleFunc("POST /api/passkey/login/begin", h.PasskeyLoginBegin)
 	mux.HandleFunc("POST /api/passkey/login/finish", h.PasskeyLoginFinish)
-
-	mux.HandleFunc("GET /api/passkeys", requireAuthAPI(h.ListPasskeys))
 	mux.HandleFunc("POST /api/passkeys/register/begin", requireAuthAPI(h.PasskeyAddBegin))
 	mux.HandleFunc("POST /api/passkeys/register/finish", requireAuthAPI(h.PasskeyAddFinish))
-	mux.HandleFunc("DELETE /api/passkeys/{id}", requireAuthAPI(h.DeletePasskey))
 
-	mux.HandleFunc("GET /api/access-control", requireAuthAPI(h.RequireHeadscaleClient(h.GetAccessControlPolicy)))
-	mux.HandleFunc("POST /api/access-control/check", requireAuthAPI(h.RequireHeadscaleClient(h.CheckAccessControlPolicy)))
-	mux.HandleFunc("PUT /api/access-control", requireAuthAPI(h.RequireHeadscaleClient(h.UpdateAccessControlPolicy)))
-	mux.HandleFunc("POST /api/hujson/format", requireAuthAPI(h.FormatHuJSON))
-
-	mux.HandleFunc("GET /api/auth-restrictions", requireAuthAPI(h.GetAuthRestrictions))
-	mux.HandleFunc("PUT /api/auth-restrictions", requireAuthAPI(h.UpdateAuthRestrictions))
-
-	mux.HandleFunc("GET /api/dns", requireAuthAPI(h.GetDNSSettings))
-	mux.HandleFunc("PUT /api/dns", requireAuthAPI(h.UpdateDNSSettings))
-	mux.HandleFunc("PUT /api/dns/derp", requireAuthAPI(h.UpdateDERPSettings))
 	mux.HandleFunc("GET "+orgs.BuiltinDERPMapPath, h.ServeBuiltinDERPMap) // public
-
-	mux.HandleFunc("GET /api/funnel", requireAuthAPI(h.RequireHeadscaleClient(h.ListFunnelRoutes)))
-	mux.HandleFunc("POST /api/funnel", requireAuthAPI(h.RequireHeadscaleClient(h.CreateFunnelRoute)))
-	mux.HandleFunc("DELETE /api/funnel/{id}", requireAuthAPI(h.DeleteFunnelRoute))
 
 	// Browser-driven OAuth flow: real redirects, not JSON.
 	mux.HandleFunc("GET /auth/{provider}/callback", h.AuthCallback)
