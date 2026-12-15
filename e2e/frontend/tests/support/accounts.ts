@@ -9,8 +9,10 @@ export const accounts = [
   { name: 'dddd', role: 'serve' },
   { name: 'eeee', role: 'worker', invitee: 'invitee0@ownscale.test' },
   { name: 'ffff', role: 'worker', invitee: 'invitee1@ownscale.test' },
-  { name: 'gggg', role: 'worker', invitee: 'invitee2@ownscale.test' },
   { name: 'hhhh', role: 'ssh' },
+  // gggg was a worker; demoted to spare to cap e2e-frontend at 2 parallel
+  // workers (less contention against the shared dev stack).
+  { name: 'gggg', role: 'spare', invitee: 'invitee2@ownscale.test' },
   { name: 'iiii', role: 'spare' },
   { name: 'jjjj', role: 'spare' },
 ] as const
