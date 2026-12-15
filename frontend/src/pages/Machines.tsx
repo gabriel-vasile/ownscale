@@ -134,7 +134,12 @@ export default function Machines() {
 
   const [qInput, setQInput] = useState(q)
   // Follows the URL when it changes some other way, e.g. Clear or Back.
-  useEffect(() => setQInput(q), [q])
+  // Adjusted during render (not an effect) to avoid an extra render pass.
+  const [prevQ, setPrevQ] = useState(q)
+  if (q !== prevQ) {
+    setPrevQ(q)
+    setQInput(q)
+  }
   useEffect(() => {
     if (qInput === q) return
     const timer = setTimeout(() => updateFilter('q', qInput), searchDelayMs)
