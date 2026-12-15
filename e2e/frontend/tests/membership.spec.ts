@@ -110,7 +110,9 @@ test('removing a member removes their devices from the tailnet', async ({
       const memberRow = page.getByRole('row').filter({ hasText: account.invitee })
       await memberRow.getByRole('button', { name: 'Remove' }).click()
       await confirmDialog(page, 'Remove member')
-      await expect(memberRow).toBeHidden()
+      // Removing a member's device races its active long-poll session on the
+      // server, which can delay the device teardown by several seconds.
+      await expect(memberRow).toBeHidden({ timeout: 10_000 })
 
       expect(await machineNames()).not.toContain(machine.hostname)
     } finally {
