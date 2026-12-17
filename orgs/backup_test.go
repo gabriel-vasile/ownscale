@@ -113,6 +113,10 @@ func TestBackup(t *testing.T) {
 		t.Errorf("restored database has %d policies, want the seeded default one", policies)
 	}
 
+	// A new replica starts empty, so the old one's local state must go.
+	if err := os.RemoveAll(filepath.Join(dataDir, "acme", ".db.sqlite-litestream")); err != nil {
+		t.Fatal(err)
+	}
 	r2, _, replicaDir2 := newReplicator(t, dataDir)
 	svc2, err := NewService(queries, svcCfg, "https://auth.example.com", slog.New(slog.DiscardHandler), r2)
 	if err != nil {
