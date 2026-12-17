@@ -3,7 +3,7 @@ module github.com/gabriel-vasile/ownscale
 go 1.27.4
 
 require (
-	github.com/benbjohnson/litestream v0.5.20
+	github.com/benbjohnson/litestream v0.5.21
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/creachadair/jrpc2 v1.3.6
 	github.com/descope/virtualwebauthn v1.0.5
@@ -40,7 +40,7 @@ require (
 	tailscale.com v1.105.0-pre.0.20261112091541-a2da5fbcaa53
 )
 
-replace github.com/juanfont/headscale => github.com/gabriel-vasile/headscale v0.29.8-2
+replace github.com/juanfont/headscale => github.com/gabriel-vasile/headscale v0.30.0-1
 
 require (
 	cloud.google.com/go/auth v0.20.0 // indirect
@@ -104,6 +104,7 @@ require (
 	github.com/fxamacker/cbor/v2 v2.9.6 // indirect
 	github.com/gaissmai/bart v0.30.0 // indirect
 	github.com/go-chi/chi/v5 v5.5.0 // indirect
+	github.com/go-chi/httprate v0.16.1 // indirect
 	github.com/go-chi/metrics v0.1.1 // indirect
 	github.com/go-gormigrate/gormigrate/v2 v2.1.7 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
@@ -148,7 +149,6 @@ require (
 	github.com/klauspost/cpuid/v2 v2.4.1 // indirect
 	github.com/knadh/koanf/maps v0.1.2 // indirect
 	github.com/knadh/koanf/parsers/json v1.0.1 // indirect
-	github.com/knadh/koanf/parsers/yaml v1.1.1 // indirect
 	github.com/knadh/koanf/providers/confmap v1.0.1 // indirect
 	github.com/knadh/koanf/v2 v2.4.1 // indirect
 	github.com/kradalby/gigahost-go/client v0.0.0-20261015072437-249a08f0a737 // indirect
@@ -230,7 +230,7 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.uber.org/zap/exp v0.3.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745 // indirect
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 // indirect
