@@ -80,8 +80,8 @@ func TestCreateSSHSessionRejects(t *testing.T) {
 	}
 }
 
-// TestCreateSSHSessionUnreachableMachine covers the states a session can't
-// be opened in, which the shared fake headscale has no nodes for.
+// TestCreateSSHSessionUnreachableMachine covers the machines a session can't
+// be opened to, which the shared fake headscale has no nodes for.
 func TestCreateSSHSessionUnreachableMachine(t *testing.T) {
 	alice := clientv0.OwnerUser{Id: "1", Name: "alice"}
 	offline := fakeNode("1", "n", alice, false)
@@ -90,11 +90,14 @@ func TestCreateSSHSessionUnreachableMachine(t *testing.T) {
 	expired.Addresses = []string{"100.64.0.1"}
 	expired.Expiry = nullable.NewNullableWithValue(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 	expired.Expired = true
+	browserNode := fakeNode("1", "alice-console-ssh", alice, true)
+	browserNode.Addresses = []string{"100.64.0.1"}
 	tests := []struct {
 		name string
 		node clientv0.Node
 	}{
 		{"offline", offline},
+		{"browser SSH node", browserNode},
 		{"expired", expired},
 		{"no address", fakeNode("1", "n", alice, true)},
 	}

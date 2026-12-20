@@ -458,6 +458,9 @@ function MachineRow({
 }) {
   const confirm = useConfirm()
   const queryClient = useQueryClient()
+  // Nodes Ownscale creates (the funnel agent, a browser SSH session's node)
+  // can't be SSHed into or edited.
+  const locked = m.internal || m.sshNode
   const funnelConsequences = async () => {
     try {
       const { funnelRoutes } = await queryClient.fetchQuery({
@@ -554,11 +557,11 @@ function MachineRow({
             className="menu bg-base-100 rounded-box z-10 w-56 p-2 shadow [--anchor-gap:4px] focus:outline-none"
           >
             <li>
-              <MenuItem disabled={m.internal || !m.online || expired}>
+              <MenuItem disabled={locked || !m.online || expired}>
                 <button
                   type="button"
                   className="data-focus:bg-base-content/10"
-                  disabled={m.internal || !m.online || expired}
+                  disabled={locked || !m.online || expired}
                   // A full page load, not client-side routing: the SSH page
                   // needs its own Content-Security-Policy to run the
                   // Tailscale WebAssembly client (see server.sshCSP).
@@ -572,11 +575,11 @@ function MachineRow({
               </MenuItem>
             </li>
             <li>
-              <MenuItem disabled={m.internal || !canEdit}>
+              <MenuItem disabled={locked || !canEdit}>
                 <button
                   type="button"
                   className="data-focus:bg-base-content/10"
-                  disabled={m.internal || !canEdit}
+                  disabled={locked || !canEdit}
                   onClick={() => onOpen('rename')}
                 >
                   <Pencil className="size-3.5" aria-hidden="true" />
@@ -585,11 +588,11 @@ function MachineRow({
               </MenuItem>
             </li>
             <li>
-              <MenuItem disabled={m.internal || !canManage}>
+              <MenuItem disabled={locked || !canManage}>
                 <button
                   type="button"
                   className="data-focus:bg-base-content/10"
-                  disabled={m.internal || !canManage}
+                  disabled={locked || !canManage}
                   onClick={() => onOpen('tags')}
                 >
                   <Tag className="size-3.5" aria-hidden="true" />
@@ -598,11 +601,11 @@ function MachineRow({
               </MenuItem>
             </li>
             <li>
-              <MenuItem disabled={m.internal || !canManage}>
+              <MenuItem disabled={locked || !canManage}>
                 <button
                   type="button"
                   className="data-focus:bg-base-content/10"
-                  disabled={m.internal || !canManage}
+                  disabled={locked || !canManage}
                   onClick={() => onOpen('routes')}
                 >
                   <Route className="size-3.5" aria-hidden="true" />
@@ -611,11 +614,11 @@ function MachineRow({
               </MenuItem>
             </li>
             <li>
-              <MenuItem disabled={m.internal || !canEdit}>
+              <MenuItem disabled={locked || !canEdit}>
                 <button
                   type="button"
                   className="data-focus:bg-base-content/10"
-                  disabled={m.internal || !canEdit}
+                  disabled={locked || !canEdit}
                   onClick={() => onOpen('expiry')}
                 >
                   <KeyRound className="size-3.5" aria-hidden="true" />

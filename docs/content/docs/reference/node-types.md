@@ -3,9 +3,9 @@ title: Node types
 weight: 25
 ---
 
-Most devices are ordinary Tailscale clients. The ones below have a special
-role, and the console's **Devices** page marks most of them with a badge. A
-device can be more than one kind.
+Most devices are ordinary Tailscale clients. However, devices that fulfill a
+special role can be added too and they will receive badges.
+Following are the possible roles a device can have:
 
 ### Exit node
 
@@ -35,7 +35,8 @@ rules of the access control policy decide where it may connect.
 It's registered with a single-use, ephemeral auth key that expires after
 three minutes and is never stored. The node is deleted when the session
 ends, or about two minutes after the browser goes away without ending it.
-You don't need to remove it yourself.
+You don't need to remove it yourself. The console only lets you expire its
+session or remove it, and either ends the browser session.
 See [SSH into devices]({{< relref "/docs/use-cases/ssh.md#from-the-browser" >}}).
 
 ### Agent
@@ -51,15 +52,13 @@ See [Funnels]({{< relref "/docs/use-cases/funnels.md" >}}).
 
 A device registered with an ephemeral auth key. It's deleted automatically
 once it logs out or has been offline for 120 seconds, which suits CI jobs and
-short-lived containers. SSH nodes are ephemeral too, so they show both badges.
-[Tailscale docs](https://tailscale.com/docs/features/ephemeral-nodes)
+short-lived containers.
 
 ### Tagged device
 
 A device with tags such as `tag:server`, shown as outlined badges. Tags give
 it an identity separate from the user who added it, policies can target
 them, and tagged devices never expire.
-[Tailscale docs](https://tailscale.com/docs/features/tags)
 
 ### Expired and No expiry
 

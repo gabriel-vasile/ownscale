@@ -148,6 +148,14 @@ test('the browser node goes away when the SSH session ends', async ({ page, acco
     await expect(badge).toBeVisible({ timeout: 30_000 })
     await expect(badge).toHaveAttribute('href', /\/docs\/reference\/node-types\/#ssh-node$/)
     await expect(sshRow.getByRole('link', { name: 'Ephemeral', exact: true })).toBeVisible()
+    // Only ending the session makes sense for the browser's node.
+    await sshRow.getByRole('button', { name: 'Actions', exact: true }).click()
+    for (const name of ['SSH', 'Edit device name', 'Edit ACL tags', 'Edit route settings']) {
+      await expect(list.getByRole('menuitem', { name, exact: true })).toBeDisabled()
+    }
+    await expect(list.getByRole('menuitem', { name: 'Expire session', exact: true })).toBeEnabled()
+    await expect(list.getByRole('menuitem', { name: 'Remove', exact: true })).toBeEnabled()
+    await list.keyboard.press('Escape')
     // The devbox joined with an ephemeral key too, but isn't a browser node.
     const devbox = list.getByRole('row').filter({ has: list.getByText(hostname, { exact: true }) })
     await expect(devbox.getByRole('link', { name: 'Ephemeral', exact: true })).toHaveAttribute(

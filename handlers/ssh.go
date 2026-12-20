@@ -60,6 +60,11 @@ func (h *Handlers) CreateSSHSession(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusNotFound, "device not found")
 		return
 	}
+	// The browser's Tailscale client runs no SSH server.
+	if isBrowserSSHNode(target) {
+		h.writeError(w, http.StatusConflict, "can't SSH into a browser SSH session")
+		return
+	}
 	if target.Expired {
 		h.writeError(w, http.StatusConflict, "device's node key has expired")
 		return

@@ -140,6 +140,9 @@ function Header({
   onOpen: (kind: 'rename' | 'tags' | 'routes' | 'expiry') => void
 }) {
   const status = m.expired ? 'expired' : m.online ? 'online' : 'offline'
+  // Nodes Ownscale creates (the funnel agent, a browser SSH session's node)
+  // can't be SSHed into or edited.
+  const locked = m.internal || m.sshNode
   return (
     <div className="card bg-base-100 shadow mb-6">
       <div className="card-body">
@@ -163,7 +166,7 @@ function Header({
           </div>
           <div className="flex flex-wrap gap-2">
             {/* Plain anchor: the SSH page needs a full load for its own CSP. */}
-            {m.internal || !m.online || m.expired ? (
+            {locked || !m.online || m.expired ? (
               <button type="button" className="btn btn-sm" disabled>
                 <TerminalSquare className="size-3.5" aria-hidden="true" />
                 SSH
@@ -177,7 +180,7 @@ function Header({
             <button
               type="button"
               className="btn btn-sm"
-              disabled={m.internal || !m.canEdit}
+              disabled={locked || !m.canEdit}
               onClick={() => onOpen('rename')}
             >
               <Pencil className="size-3.5" aria-hidden="true" />
@@ -186,7 +189,7 @@ function Header({
             <button
               type="button"
               className="btn btn-sm"
-              disabled={m.internal || !canManage}
+              disabled={locked || !canManage}
               onClick={() => onOpen('tags')}
             >
               <Tag className="size-3.5" aria-hidden="true" />
@@ -195,7 +198,7 @@ function Header({
             <button
               type="button"
               className="btn btn-sm"
-              disabled={m.internal || !canManage}
+              disabled={locked || !canManage}
               onClick={() => onOpen('routes')}
             >
               <Route className="size-3.5" aria-hidden="true" />
@@ -204,7 +207,7 @@ function Header({
             <button
               type="button"
               className="btn btn-sm"
-              disabled={m.internal || !m.canEdit}
+              disabled={locked || !m.canEdit}
               onClick={() => onOpen('expiry')}
             >
               <KeyRound className="size-3.5" aria-hidden="true" />
