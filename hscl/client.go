@@ -48,6 +48,7 @@ type Node struct {
 	CreatedAt       string   `json:"createdAt"`
 	RegisterMethod  string   `json:"registerMethod"`
 	Online          bool     `json:"online"`
+	Ephemeral       bool     `json:"ephemeral"`
 	Tags            []string `json:"tags"`
 	ApprovedRoutes  []string `json:"approvedRoutes"`
 	AvailableRoutes []string `json:"availableRoutes"`
@@ -489,6 +490,7 @@ func toNode(n clientv0.Node) Node {
 		CreatedAt:       timeString(n.Created),
 		RegisterMethod:  string(n.RegisterMethod),
 		Online:          n.ConnectedToControl,
+		Ephemeral:       n.Ephemeral,
 		Tags:            []string{},
 		ApprovedRoutes:  n.EnabledRoutes,
 		AvailableRoutes: n.AdvertisedRoutes,

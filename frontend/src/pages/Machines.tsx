@@ -2,7 +2,6 @@ import { ExpiryDialog, RenameDialog, TagsDialog, RoutesDialog } from '../compone
 import { useDialogAction } from '../hooks/useDialogAction'
 import { RelativeTime } from '../components/RelativeTime'
 import {
-  BookOpen,
   ChevronDown,
   Ellipsis,
   KeyRound,
@@ -22,7 +21,7 @@ import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { usePageTitle } from '../hooks/usePageTitle'
-import { docPageURL, shortURL } from '../lib/faq'
+import { docPageURL } from '../lib/faq'
 import { useConfirm } from '../lib/confirm'
 import Modal from '../components/Modal'
 import { CopyIcon } from '../components/CopyButton'
@@ -30,6 +29,7 @@ import {
   deleteMachine,
   errorMessage,
   exitNodeStatus,
+  subnetRouterStatus,
   expireMachine,
   listFunnelRoutes,
   listMachines,
@@ -38,7 +38,16 @@ import {
 import ClientDeviceDialog from '../components/ClientDeviceDialog'
 import CreateAuthKeyDialog from '../components/CreateAuthKeyDialog'
 import WaitingDeviceDialog from '../components/WaitingDeviceDialog'
-import { ErrorAlert, ExitNodeBadge, PageHeader, StatusBadge } from '../components/ui'
+import {
+  AgentBadge,
+  EphemeralBadge,
+  ErrorAlert,
+  ExitNodeBadge,
+  PageHeader,
+  SSHNodeBadge,
+  StatusBadge,
+  SubnetRouterBadge,
+} from '../components/ui'
 import { rawTextProps } from '../lib/inputProps'
 import { downloadCsv, toCsv } from '../lib/csv'
 
@@ -500,18 +509,10 @@ function MachineRow({
           {expired && <StatusBadge status="expired" />}
           {!m.expiry && <span className="badge badge-ghost badge-sm">No expiry</span>}
           <ExitNodeBadge status={exitNodeStatus(m)} />
-          {m.internal && (
-            <a
-              href={shortURL('agent')}
-              target="_blank"
-              rel="noreferrer"
-              className="badge badge-info badge-sm gap-1"
-              title="Automatically created for the funnel feature"
-            >
-              <BookOpen className="size-3.5" aria-hidden="true" />
-              Agent
-            </a>
-          )}
+          <SubnetRouterBadge status={subnetRouterStatus(m)} />
+          {m.sshNode && <SSHNodeBadge />}
+          {m.ephemeral && <EphemeralBadge />}
+          {m.internal && <AgentBadge />}
           {tags(m).map((t) => (
             <span key={t} className="badge badge-outline badge-sm font-mono">
               {t}

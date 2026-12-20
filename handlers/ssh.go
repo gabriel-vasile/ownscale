@@ -124,15 +124,25 @@ func sshLoginName(u hscl.User) string {
 	return sanitizeHostLabel(u.Name)
 }
 
+// browserNodeSuffix ends the hostname of every browser SSH node.
+const browserNodeSuffix = "console-ssh"
+
+// isBrowserSSHNode reports whether n was registered by a browser SSH
+// session. It checks the registered hostname, which, unlike the given name,
+// can't be renamed from the console.
+func isBrowserSSHNode(n hscl.Node) bool {
+	return n.Name == browserNodeSuffix || strings.HasSuffix(n.Name, "-"+browserNodeSuffix)
+}
+
 // browserNodeHostname is the hostname the ephemeral browser node
 // registers under, so it's recognizable in the machines list while it
 // lasts.
 func browserNodeHostname(userName string) string {
 	name := sanitizeHostLabel(userName)
 	if name == "" {
-		return "console-ssh"
+		return browserNodeSuffix
 	}
-	return name + "-console-ssh"
+	return name + "-" + browserNodeSuffix
 }
 
 // sanitizeHostLabel keeps only the characters valid in a DNS label,

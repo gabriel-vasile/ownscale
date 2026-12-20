@@ -148,6 +148,9 @@ test('subnet routers and exit nodes forward traffic only while their routes are 
       const card = await subnetsCard(routerName)
       await expect(card.awaiting.getByText(subnet, { exact: true })).toBeVisible()
       await expect(card.approved.getByText(subnet, { exact: true })).toBeHidden()
+      await expect(
+        page.getByRole('link', { name: 'Subnet router · awaiting approval', exact: true }),
+      ).toHaveAttribute('href', /\/docs\/reference\/node-types\/#subnet-router$/)
       expect(await reach()).toBe('unreachable')
     })
 
@@ -158,6 +161,7 @@ test('subnet routers and exit nodes forward traffic only while their routes are 
       const card = await subnetsCard(routerName)
       await expect(card.approved.getByText(subnet, { exact: true })).toBeVisible()
       await expect(card.awaiting.getByText(subnet, { exact: true })).toBeHidden()
+      await expect(page.getByRole('link', { name: 'Subnet router', exact: true })).toBeVisible()
     })
 
     await test.step('unapproving the subnet stops routing it', async () => {

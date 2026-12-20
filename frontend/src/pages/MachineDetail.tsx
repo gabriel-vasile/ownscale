@@ -7,6 +7,7 @@ import {
   ApiError,
   errorMessage,
   exitNodeStatus,
+  subnetRouterStatus,
   getMachineByIP,
   isExitRoute,
   type Machine,
@@ -15,7 +16,16 @@ import { usePageTitle } from '../hooks/usePageTitle'
 import { CopyIcon } from '../components/CopyButton'
 import { ExpiryDialog, RenameDialog, RoutesDialog, TagsDialog } from '../components/MachineDialogs'
 import { RelativeTime } from '../components/RelativeTime'
-import { ErrorAlert, ExitNodeBadge, PageSpinner, StatusBadge } from '../components/ui'
+import {
+  AgentBadge,
+  EphemeralBadge,
+  ErrorAlert,
+  ExitNodeBadge,
+  PageSpinner,
+  SSHNodeBadge,
+  StatusBadge,
+  SubnetRouterBadge,
+} from '../components/ui'
 import { docPageURL } from '../lib/faq'
 const refreshIntervalMs = 10_000
 
@@ -138,9 +148,12 @@ function Header({
             <h1 className="text-[22px] font-semibold tracking-tight font-mono">{m.givenName}</h1>
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <StatusBadge status={status} />
-              {m.internal && <span className="badge badge-info badge-sm">Internal</span>}
+              {m.internal && <AgentBadge />}
               {!m.expiry && <span className="badge badge-ghost badge-sm">No expiry</span>}
               <ExitNodeBadge status={exitNodeStatus(m)} />
+              <SubnetRouterBadge status={subnetRouterStatus(m)} />
+              {m.sshNode && <SSHNodeBadge />}
+              {m.ephemeral && <EphemeralBadge />}
               {(m.tags ?? []).map((t) => (
                 <span key={t} className="badge badge-outline badge-sm font-mono">
                   {t}

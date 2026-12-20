@@ -72,6 +72,8 @@ func withoutFunnelUser(users []hscl.User) []hscl.User {
 type machineResponse struct {
 	hscl.Node
 	Internal bool `json:"internal"`
+	// SSHNode reports whether the machine is a browser SSH session's node.
+	SSHNode bool `json:"sshNode"`
 	// CanEdit reports whether the caller may manage this machine.
 	CanEdit bool `json:"canEdit"`
 }
@@ -80,6 +82,7 @@ func toMachineResponse(n hscl.Node, caller *sqlcgen.User) machineResponse {
 	return machineResponse{
 		Node:     n,
 		Internal: funnelproxy.IsAgentUser(n.User),
+		SSHNode:  isBrowserSSHNode(n),
 		CanEdit: caller != nil &&
 			(isManager(caller.Role) || n.User != nil && ownsHeadscaleUser(caller, n.User.ID)),
 	}

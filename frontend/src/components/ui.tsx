@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import type { ExitNodeStatus } from '../api'
+import { BookOpen } from 'lucide-react'
+import type { RouteStatus } from '../api'
+import { docPageURL } from '../lib/faq'
 
 // PageHeader is a page's title, with an optional subtitle and the page's
 // main actions next to it.
@@ -52,18 +54,105 @@ export function StatusBadge({ status }: { status: keyof typeof statusStyles }) {
   )
 }
 
-// ExitNodeBadge marks a machine that advertises itself as an exit node, and
-// nothing when it doesn't.
-export function ExitNodeBadge({ status }: { status: ExitNodeStatus }) {
+// RouteBadge marks a machine that advertises routes of one kind, warning
+// while they await approval, and is nothing when it advertises none.
+function RouteBadge({
+  status,
+  label,
+  anchor,
+}: {
+  status: RouteStatus
+  label: string
+  anchor: string
+}) {
   if (status === 'none') return null
-  if (status === 'approved') return <span className="badge badge-primary badge-sm">Exit node</span>
+  const approved = status === 'approved'
   return (
-    <span
-      className="badge badge-warning badge-soft badge-sm"
-      title="Approve it from Edit route settings"
+    <a
+      href={docPageURL('reference/node-types', anchor)}
+      target="_blank"
+      rel="noreferrer"
+      className={`badge badge-sm ${approved ? 'badge-primary' : 'badge-warning badge-soft'}`}
+      title={approved ? undefined : 'Approve it from Edit route settings'}
     >
-      Exit node · awaiting approval
-    </span>
+      {approved ? label : `${label} · awaiting approval`}
+    </a>
+  )
+}
+
+// ExitNodeBadge marks a machine that advertises itself as an exit node.
+export function ExitNodeBadge({ status }: { status: RouteStatus }) {
+  return <RouteBadge status={status} label="Exit node" anchor="exit-node" />
+}
+
+// SubnetRouterBadge marks a machine that advertises subnet routes.
+export function SubnetRouterBadge({ status }: { status: RouteStatus }) {
+  return <RouteBadge status={status} label="Subnet router" anchor="subnet-router" />
+}
+
+// DocBadge is a badge that links to the docs explaining what it marks.
+function DocBadge({
+  anchor,
+  className,
+  title,
+  children,
+}: {
+  anchor: string
+  className: string
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <a
+      href={docPageURL('reference/node-types', anchor)}
+      target="_blank"
+      rel="noreferrer"
+      className={`badge badge-sm gap-1 ${className}`}
+      title={title}
+    >
+      <BookOpen className="size-3.5" aria-hidden="true" />
+      {children}
+    </a>
+  )
+}
+
+// SSHNodeBadge marks the node a browser SSH session registers.
+export function SSHNodeBadge() {
+  return (
+    <DocBadge
+      anchor="ssh-node"
+      className="badge-accent"
+      title="Created for a browser SSH session; removed when the session ends"
+    >
+      SSH node
+    </DocBadge>
+  )
+}
+
+// AgentBadge marks the device Ownscale runs for funnels.
+export function AgentBadge() {
+  return (
+    <DocBadge
+      anchor="agent"
+      className="badge-info"
+      title="Automatically created for the funnel feature"
+    >
+      Agent
+    </DocBadge>
+  )
+}
+
+// EphemeralBadge marks a node that headscale removes soon after it
+// disconnects.
+export function EphemeralBadge() {
+  return (
+    <DocBadge
+      anchor="ephemeral-device"
+      className="badge-ghost"
+      title="Removed automatically once it logs out or stays offline"
+    >
+      Ephemeral
+    </DocBadge>
   )
 }
 

@@ -125,6 +125,9 @@ func TestNodes(t *testing.T) {
 	if node.Expired {
 		t.Error("new node reports expired")
 	}
+	if node.Ephemeral {
+		t.Error("node registered without an ephemeral key reports ephemeral")
+	}
 
 	if err := c.RenameNode(t.Context(), node.ID, "desktop"); err != nil {
 		t.Fatalf("RenameNode: %v", err)

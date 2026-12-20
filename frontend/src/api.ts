@@ -84,11 +84,15 @@ export interface Machine {
   createdAt: string
   registerMethod: string
   online: boolean
+  // ephemeral is whether headscale removes the machine soon after it disconnects.
+  ephemeral: boolean
   tags: string[] | null
   approvedRoutes: string[] | null
   availableRoutes: string[] | null
   subnetRoutes: string[] | null
   internal: boolean
+  // sshNode is whether the machine is a browser SSH session's node.
+  sshNode: boolean
   // canEdit is whether the caller may manage this machine.
   canEdit: boolean
 }
@@ -236,13 +240,24 @@ export function isExitRoute(route: string): boolean {
   return route === '0.0.0.0/0' || route === '::/0'
 }
 
-export type ExitNodeStatus = 'none' | 'awaiting' | 'approved'
+// RouteStatus is whether a machine advertises a kind of route and, if it
+// does, whether those routes have been approved.
+export type RouteStatus = 'none' | 'awaiting' | 'approved'
 
 // exitNodeStatus reports whether m advertises itself as an exit node and,
 // if so, whether that has been approved.
-export function exitNodeStatus(m: Machine): ExitNodeStatus {
+export function exitNodeStatus(m: Machine): RouteStatus {
   if (!(m.availableRoutes ?? []).some(isExitRoute)) return 'none'
   return (m.approvedRoutes ?? []).some(isExitRoute) ? 'approved' : 'awaiting'
+}
+
+// subnetRouterStatus reports whether m advertises subnet routes and, if so,
+// whether all of them have been approved.
+export function subnetRouterStatus(m: Machine): RouteStatus {
+  const subnets = (m.availableRoutes ?? []).filter((r) => !isExitRoute(r))
+  if (subnets.length === 0) return 'none'
+  const approved = m.approvedRoutes ?? []
+  return subnets.every((r) => approved.includes(r)) ? 'approved' : 'awaiting'
 }
 
 export function setMachineRoutes(id: string, routes: string[]) {

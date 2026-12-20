@@ -153,6 +153,28 @@ func TestBrowserNodeHostname(t *testing.T) {
 	}
 }
 
+func TestIsBrowserSSHNode(t *testing.T) {
+	tests := []struct {
+		name string
+		node hscl.Node
+		want bool
+	}{
+		{"bare", hscl.Node{Name: "console-ssh"}, true},
+		{"user prefixed", hscl.Node{Name: "alice-console-ssh"}, true},
+		{"renamed", hscl.Node{Name: "alice-console-ssh", GivenName: "laptop"}, true},
+		{"regular device", hscl.Node{Name: "laptop"}, false},
+		{"given name only", hscl.Node{Name: "laptop", GivenName: "alice-console-ssh"}, false},
+		{"suffix without dash", hscl.Node{Name: "myconsole-ssh"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isBrowserSSHNode(tt.node); got != tt.want {
+				t.Errorf("isBrowserSSHNode(%+v) = %v, want %v", tt.node, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSSHLoginName(t *testing.T) {
 	tests := []struct {
 		user hscl.User

@@ -10,7 +10,9 @@ Headscale user and an `ownscale-agent` device. These show up in your
 listings marked as internal resources. The device is an embedded Tailscale
 client running inside the Ownscale server, and it forwards funnel traffic
 into your tailnet. Removing it deletes all of the organization's funnel
-routes.
+routes. This limitation will go away when funnel support will be added
+to Headscale, which is tracked in
+[headscale#3435](https://github.com/juanfont/headscale/issues/3435).
 
 ## Is Ownscale the same as Tailscale?
 

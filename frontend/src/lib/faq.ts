@@ -20,12 +20,6 @@ export function faqURL(anchor: string): string {
   return `https://${baseDomain()}/docs/faqs/#${anchor}`
 }
 
-// shortURL builds a link to the docs site's short redirect page for slug,
-// e.g. shortURL('agent') -> https://<baseDomain>/s/agent.
-export function shortURL(slug: string): string {
-  return `https://${baseDomain()}/s/${slug}`
-}
-
 // docPageURL builds a link to a docs page under /docs/, optionally to an
 // anchor within it, e.g. docPageURL('use-cases/funnels') or
 // docPageURL('reference/terminology', 'auth-key').

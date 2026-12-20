@@ -152,6 +152,12 @@ What a member of an organization may do: `owner`, `admin`, `network_admin`,
 `it_admin`, `auditor` or `member`. The last four currently have the same
 permissions.
 
+### SSH node
+
+The short-lived ephemeral device the console registers when you open SSH
+from the browser. It's deleted when the session ends.
+[More]({{< relref "node-types.md#ssh-node" >}})
+
 ### Subnet router
 
 A device that advertises routes to a network that can't run Tailscale client
