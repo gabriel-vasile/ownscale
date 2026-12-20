@@ -24,8 +24,8 @@ organization in one of two ways:
 Each organization has two URLs:
 
 - **Login server**: `https://<org>.<BASE_DOMAIN>`. Tailscale clients use it
-  to sign in. `<org>` is generated when the organization is created. The
-  [User Settings](/console/user-settings) page shows it.
+  to sign in. Its subdomain is generated when the organization is created.
+  The [User Settings](/console/user-settings) page shows it.
 - **Content URL**: funnels are served from
   `https://<subdomain>-<org>.<CONTENT_DOMAIN>`. See
   [Content domain](/docs/self-hosting/content-domain/).

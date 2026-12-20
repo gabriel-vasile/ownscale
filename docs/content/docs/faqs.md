@@ -40,7 +40,7 @@ visual policy editor.
   `tailscale up --login-server`. The login server can be found on the
   [User Settings](/console/user-settings) page.
 - **Tailnet name**: the DNS suffix of your devices' MagicDNS names,
-  `<tailnet label>.<CONTENT_DOMAIN>`, such as `net3k9x2a.example.com`.
+  `<tailnet label>.<CONTENT_DOMAIN>`.
 
 ## How do I enable Tailscale SSH?
 

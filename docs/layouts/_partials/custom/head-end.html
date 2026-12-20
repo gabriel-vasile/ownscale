@@ -52,7 +52,7 @@ document.addEventListener('DOMContentLoaded', function () {
       '<org>.<BASE_DOMAIN>': new URL(values.loginServer).host,
       '<tailnet label>.<CONTENT_DOMAIN>': values.tailnetName,
     };
-    var pattern = /(https:\/\/)?<org>\.<BASE_DOMAIN>|<tailnet label>\.<CONTENT_DOMAIN>/g;
+    var pattern = /(?:https:\/\/)?<org>\.<BASE_DOMAIN>|<tailnet label>\.<CONTENT_DOMAIN>/g;
     var root = document.querySelector('main') || document.body;
     var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     var nodes = [];

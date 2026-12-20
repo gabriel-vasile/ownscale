@@ -14,7 +14,7 @@ Tailscale's servers. The login server can be found on the
 The console's **Devices → Add device → Client device** dialog shows the
 steps for each platform with your organization's login server filled in.
 
-Below, replace `https://<org>.<BASE_DOMAIN>` with your own login server. To
+In the commands below, `https://<org>.<BASE_DOMAIN>` is your login server. To
 register without a browser (for servers), use **Add device → Server**, or
 create a key on [Pre-auth Keys](/console/pre-auth-keys), and add
 `--authkey=<key>` to the command. To register a device that is already

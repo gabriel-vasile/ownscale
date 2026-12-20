@@ -183,7 +183,7 @@ The private network formed by an organization's devices.
 
 ### Tailnet label
 
-The random label, such as `net3k9x2a`, that forms the tailnet name,
+The random label that forms the tailnet name,
 `<tailnet label>.<CONTENT_DOMAIN>`, which is the DNS suffix of every MagicDNS
 name. It's chosen when the organization is created and can't be changed.
 
