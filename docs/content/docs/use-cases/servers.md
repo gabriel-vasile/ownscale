@@ -15,7 +15,7 @@ signing in.
 2. Register the device:
 
    ```sh
-   tailscale up --login-server=https://myorg.example.com --authkey=<key>
+   tailscale up --login-server=https://<org>.<BASE_DOMAIN> --authkey=<key>
    ```
 
 Servers' node keys expire like any device's, and they then need to sign in
@@ -47,7 +47,7 @@ login server. The login server can be found on the
          - uses: tailscale/github-action@v4
            with:
              authkey: ${{ secrets.OWNSCALE_AUTHKEY }}
-             args: --login-server=https://myorg.ownscale.net
+             args: --login-server=https://<org>.<BASE_DOMAIN>
          - run: ssh deploy@myserver ./deploy.sh
    ```
 

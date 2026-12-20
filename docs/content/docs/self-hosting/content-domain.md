@@ -13,7 +13,7 @@ With `CONTENT_DOMAIN=example-content.net`:
 
 | Host | Serves |
 | --- | --- |
-| `<label>-<org>.example-content.net` | [Funnels](/docs/use-cases/funnels/) |
+| `<subdomain>-<org>.example-content.net` | [Funnels](/docs/use-cases/funnels/) |
 | `<device>.<tailnet label>.example-content.net` | Devices' [MagicDNS](/docs/reference/terminology/#magicdns) names and their certificates |
 
 Every organization gets a random tailnet label that can't be changed, so

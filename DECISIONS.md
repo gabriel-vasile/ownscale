@@ -61,8 +61,9 @@ the zones, proved to require a lot more maintenance.
 `tailscale cert` and `tailscale serve` need publicly-trusted certificates for
 node names, which means real DNS names and DNS-01 challenges.
 Headscale publishes each challenge TXT record through it. Every organization
-gets a random tailnet label under `os.<CONTENT_DOMAIN>` that can't be changed,
-so names are unique and don't reveal the organization's subdomain.
+gets a random tailnet label that can't be changed, so its tailnet name is
+`<tailnet label>.<CONTENT_DOMAIN>`. Names are unique and don't reveal the
+organization's subdomain.
 Node sites are user content, so like funnels they live on the content domain,
 not on the console's site. Drawback: the provider credentials can write the whole zone.
 

@@ -39,8 +39,8 @@ visual policy editor.
 - **Login server**: `https://<org>.<BASE_DOMAIN>`, which you pass to
   `tailscale up --login-server`. The login server can be found on the
   [User Settings](/console/user-settings) page.
-- **Tailnet name**: the DNS suffix of your devices' MagicDNS names, such as
-  `net3k9x2a.example.com`.
+- **Tailnet name**: the DNS suffix of your devices' MagicDNS names,
+  `<tailnet label>.<CONTENT_DOMAIN>`, such as `net3k9x2a.example.com`.
 
 ## How do I enable Tailscale SSH?
 
@@ -70,8 +70,8 @@ Check, in order:
 ## Why does a device show "Expired"?
 
 Its node key expired, and someone has to sign in on it again with
-`tailscale up --login-server=…`. For servers, disable key expiry from the
-device's menu.
+`tailscale up --login-server=https://<org>.<BASE_DOMAIN>`. For servers,
+disable key expiry from the device's menu.
 
 ## Why is the subnet route or exit node not working?
 

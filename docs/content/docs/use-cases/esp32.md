@@ -110,7 +110,7 @@ MicroLink needs your login server's host name and its Noise public key. The
 login server is on [User Settings](/console/user-settings). Fetch the key:
 
 ```sh
-curl https://myorg.ownscale.net/key?v=131
+curl https://<org>.<BASE_DOMAIN>/key?v=131
 ```
 
 ```json
@@ -132,7 +132,7 @@ Edit `sdkconfig.credentials`:
 CONFIG_ML_WIFI_SSID="my-wifi"
 CONFIG_ML_WIFI_PASSWORD="my-wifi-password"
 CONFIG_ML_TAILSCALE_AUTH_KEY="<pre-auth key>"
-CONFIG_ML_CTRL_HOST="myorg.ownscale.net"
+CONFIG_ML_CTRL_HOST="<org>.<BASE_DOMAIN>"
 CONFIG_ML_CTRL_NOISE_PUBKEY_HEX="3f2a…c9d1"
 CONFIG_ML_DERP_REGION=900
 ```

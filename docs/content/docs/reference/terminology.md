@@ -85,7 +85,7 @@ The exit node has to be approved before others can use it.
 ### Funnel
 
 Ownscale's way of exposing a service in your tailnet to the public internet
-at `https://<label>-<org>.<CONTENT_DOMAIN>`. It replaces `tailscale funnel`,
+at `https://<subdomain>-<org>.<CONTENT_DOMAIN>`. It replaces `tailscale funnel`,
 which doesn't work with Ownscale. See
 [Limitations]({{< relref "limitations.md" >}}).
 
@@ -183,9 +183,9 @@ The private network formed by an organization's devices.
 
 ### Tailnet label
 
-The random label, such as `net3k9x2a`, that forms the tailnet name, which is
-the DNS suffix of every MagicDNS name. It's chosen when the organization is
-created and can't be changed.
+The random label, such as `net3k9x2a`, that forms the tailnet name,
+`<tailnet label>.<CONTENT_DOMAIN>`, which is the DNS suffix of every MagicDNS
+name. It's chosen when the organization is created and can't be changed.
 
 ### Tailscale client
 

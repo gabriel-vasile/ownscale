@@ -27,7 +27,7 @@ Each organization has two URLs:
   to sign in. `<org>` is generated when the organization is created. The
   [User Settings](/console/user-settings) page shows it.
 - **Content URL**: funnels are served from
-  `https://<label>-<org>.<CONTENT_DOMAIN>`. See
+  `https://<subdomain>-<org>.<CONTENT_DOMAIN>`. See
   [Content domain](/docs/self-hosting/content-domain/).
 
 ## Host many organizations

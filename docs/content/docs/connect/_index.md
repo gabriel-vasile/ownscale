@@ -14,7 +14,7 @@ Tailscale's servers. The login server can be found on the
 The console's **Devices → Add device → Client device** dialog shows the
 steps for each platform with your organization's login server filled in.
 
-Below, replace `https://myorg.example.com` with your own login server. To
+Below, replace `https://<org>.<BASE_DOMAIN>` with your own login server. To
 register without a browser (for servers), use **Add device → Server**, or
 create a key on [Pre-auth Keys](/console/pre-auth-keys), and add
 `--authkey=<key>` to the command. To register a device that is already
@@ -28,7 +28,7 @@ Windows has no menu option for a custom server, so open a Command Prompt or
 PowerShell and run:
 
 ```sh
-tailscale up --login-server=https://myorg.example.com
+tailscale up --login-server=https://<org>.<BASE_DOMAIN>
 ```
 
 Open the URL it prints and sign in.
@@ -38,7 +38,7 @@ Open the URL it prints and sign in.
 Install [Tailscale](https://tailscale.com/download/linux), then run:
 
 ```sh
-tailscale up --login-server=https://myorg.example.com
+tailscale up --login-server=https://<org>.<BASE_DOMAIN>
 ```
 
 Open the URL it prints and sign in.
