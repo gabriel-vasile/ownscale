@@ -447,3 +447,84 @@ func TestNewMuxOverHTTP(t *testing.T) {
 		}
 	})
 }
+
+func TestNewMuxDocsContext(t *testing.T) {
+	_, queries := dbtest.New(t)
+	h, err := handlers.New(queries, &config.Config{
+		BaseDomain:    "example.com",
+		ContentDomain: "example.com",
+		DataDir:       t.TempDir(),
+	}, nil, slog.New(slog.DiscardHandler), nil)
+	if err != nil {
+		t.Fatalf("handlers.New: %v", err)
+	}
+	requireAuthAPI := func(next http.HandlerFunc) http.HandlerFunc {
+		return auth.RequireAuthAPI(queries.Queries, next)
+	}
+	mux := NewMux(h, requireAuthAPI, slog.New(slog.DiscardHandler), http.NotFoundHandler(), nil)
+
+	auth.Setup("test-session-secret-at-least-32-bytes-long")
+	org := dbtest.CreateOrg(t, queries.Queries, "acme")
+	user := dbtest.CreateUser(t, queries.Queries, org.ID, handlers.RoleMember)
+	storeRec := httptest.NewRecorder()
+	if err := auth.StoreUserSession(storeRec, httptest.NewRequest(http.MethodGet, "/", nil), user.ID); err != nil {
+		t.Fatalf("StoreUserSession: %v", err)
+	}
+
+	tests := []struct {
+		name       string
+		origin     string
+		signedIn   bool
+		wantCode   int
+		wantOrigin string
+	}{
+		{"docs origin", "https://example.com", true, http.StatusOK, "https://example.com"},
+		{"same origin", "", true, http.StatusOK, ""},
+		{"funnel origin", "https://web-acme.example.com", true, http.StatusOK, ""},
+		{"docs over http", "http://example.com", true, http.StatusOK, ""},
+		{"signed out", "https://example.com", false, http.StatusUnauthorized, "https://example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "https://console.example.com/api/docs-context", nil)
+			if tt.origin != "" {
+				req.Header.Set("Origin", tt.origin)
+				req.Header.Set("Sec-Fetch-Site", "same-site")
+			}
+			if tt.signedIn {
+				for _, c := range storeRec.Result().Cookies() {
+					req.AddCookie(c)
+				}
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != tt.wantOrigin {
+				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, tt.wantOrigin)
+			}
+			wantCreds := ""
+			if tt.wantOrigin != "" {
+				wantCreds = "true"
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != wantCreds {
+				t.Errorf("Access-Control-Allow-Credentials = %q, want %q", got, wantCreds)
+			}
+			if tt.wantCode != http.StatusOK {
+				return
+			}
+			var got map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if got["loginServer"] != "https://acme.example.com" || got["tailnetName"] != "netacme.example.com" {
+				t.Errorf("body = %v, want loginServer https://acme.example.com and tailnetName netacme.example.com", got)
+			}
+			if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", cc)
+			}
+		})
+	}
+}

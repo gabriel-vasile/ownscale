@@ -11,3 +11,80 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 });
 </script>
+{{/*
+  Fill in the signed-in visitor's login server and tailnet name. The
+  console answers this request only for the docs origin. Both answers are cached for a while, so visitors
+  who aren't signed in don't make a request on every page.
+*/}}
+<script>
+(function () {
+  if (window.location.pathname.indexOf('/docs/self-hosting/') === 0) return;
+  var key = 'ownscale-docs-context';
+  var maxAge = 60 * 1000;
+
+  function cached() {
+    try {
+      var c = JSON.parse(sessionStorage.getItem(key));
+      if (c && Date.now() - c.at < maxAge) return c;
+    } catch (e) {}
+    return null;
+  }
+
+  function load() {
+    var c = cached();
+    if (c) return Promise.resolve(c.values);
+    var url = 'https://console.' + window.location.hostname + '/api/docs-context';
+    return fetch(url, { credentials: 'include' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (values) {
+        try {
+          sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), values: values }));
+        } catch (e) {}
+        return values;
+      });
+  }
+
+  function fill(values) {
+    // The login server is also written without its scheme, as a host name.
+    var tokens = {
+      'https://<org>.<BASE_DOMAIN>': values.loginServer,
+      '<org>.<BASE_DOMAIN>': new URL(values.loginServer).host,
+      '<tailnet label>.<CONTENT_DOMAIN>': values.tailnetName,
+    };
+    var pattern = /(https:\/\/)?<org>\.<BASE_DOMAIN>|<tailnet label>\.<CONTENT_DOMAIN>/g;
+    var root = document.querySelector('main') || document.body;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var nodes = [];
+    while (walker.nextNode()) {
+      pattern.lastIndex = 0;
+      if (pattern.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+    }
+    nodes.forEach(function (node) {
+      var text = node.nodeValue;
+      var frag = document.createDocumentFragment();
+      var last = 0;
+      text.replace(pattern, function (token, at) {
+        frag.appendChild(document.createTextNode(text.slice(last, at)));
+        var span = document.createElement('span');
+        span.className = 'ownscale-own';
+        span.title = 'Filled in from your account';
+        span.textContent = tokens[token];
+        frag.appendChild(span);
+        last = at + token.length;
+      });
+      frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    });
+  }
+
+  var ready = new Promise(function (resolve) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolve);
+    else resolve();
+  });
+  Promise.all([load(), ready]).then(function (res) {
+    var v = res[0];
+    if (v && v.loginServer && v.tailnetName) fill(v);
+  });
+})();
+</script>

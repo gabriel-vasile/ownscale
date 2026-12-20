@@ -19,8 +19,11 @@ import (
 //go:embed all:dist
 var distFS embed.FS
 
-// csp allows the inline scripts and style attributes Hugo's theme uses.
-const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+// csp allows the inline scripts and style attributes Hugo's theme uses, and
+// the request for the signed-in visitor's values to consoleOrigin.
+func csp(consoleOrigin string) string {
+	return "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' " + consoleOrigin + "; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+}
 
 // fingerprinted matches assets Hugo names after their content hash, which
 // never change under the same name.
@@ -61,6 +64,7 @@ func newHandler(fsys fs.FS, baseDomain string, development bool) (http.Handler, 
 	// Missing until `make docs` ran.
 	notFound := rewritten["404.html"]
 	consoleOrigin := "https://console." + baseDomain
+	policy := csp(consoleOrigin)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -69,7 +73,7 @@ func newHandler(fsys fs.FS, baseDomain string, development bool) (http.Handler, 
 			return
 		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", csp)
+		h.Set("Content-Security-Policy", policy)
 		if development {
 			h.Set("Cache-Control", "no-store")
 		} else {

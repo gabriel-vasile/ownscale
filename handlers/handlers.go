@@ -236,6 +236,26 @@ func (h *Handlers) toOrganizationResponse(org sqlcgen.Organization) organization
 	}
 }
 
+// DocsContext returns the values the docs site fills in for the signed-in
+// user: their organization's login server and tailnet name.
+func (h *Handlers) DocsContext(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
+		return
+	}
+	org, err := h.queries.GetOrganization(r.Context(), user.OrganizationID)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	h.writeJSON(w, http.StatusOK, map[string]string{
+		"loginServer": "https://" + org.Subdomain + "." + h.baseDomain,
+		"tailnetName": org.TailnetLabel + "." + h.contentDomain,
+	})
+}
+
 // Session returns the currently authenticated user, plus their
 // organization (including its provisioning status), as JSON. It is mounted
 // behind auth.RequireAuthAPI, so reaching this handler implies a user is

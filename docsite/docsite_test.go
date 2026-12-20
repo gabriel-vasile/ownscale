@@ -60,7 +60,7 @@ func TestHandler(t *testing.T) {
 			if got := rec.Header().Get("Location"); got != tt.wantLoc {
 				t.Errorf("Location = %q, want %q", got, tt.wantLoc)
 			}
-			if tt.wantCode != http.StatusMethodNotAllowed && rec.Header().Get("Content-Security-Policy") != csp {
+			if tt.wantCode != http.StatusMethodNotAllowed && rec.Header().Get("Content-Security-Policy") != csp(testConsole) {
 				t.Errorf("Content-Security-Policy = %q, want the docs CSP", rec.Header().Get("Content-Security-Policy"))
 			}
 		})

@@ -32,6 +32,8 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/session", requireAuthAPI(h.Session))
+	baseDomain, contentDomain := h.Domains()
+	mux.HandleFunc("GET /api/docs-context", docsCORS(baseDomain, requireAuthAPI(h.DocsContext)))
 	mux.HandleFunc("POST /api/logout", requireAuthAPI(h.APILogout))
 
 	mux.HandleFunc("GET /api/machines", requireAuthAPI(h.RequireHeadscaleClient(h.ListMachines)))
@@ -119,7 +121,6 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	// Org subdomains, dex and funnels are same-site with the console, so
 	// SameSite cookies alone don't stop CSRF.
 	console := http.NewCrossOriginProtection().Handler(mux)
-	baseDomain, contentDomain := h.Domains()
 	orgHeadscale := newOrgProxy(baseDomain, h.DialOrg, logger)
 	hsts := !h.Development()
 	noIndex := h.NoIndex()

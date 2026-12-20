@@ -1,0 +1,47 @@
+import { expect, test } from './support/account'
+import { baseDomain, localTLS } from './connectivity/environment'
+
+// The docs fill in the signed-in visitor's login server and tailnet name
+// from the console.
+
+const docsURL = `https://${baseDomain}`
+
+test.describe('docs placeholders', () => {
+  test('show the signed-in visitor their own values', async ({ page, account }) => {
+    const dns = await page.request.get('/api/dns')
+    expect(dns.ok()).toBeTruthy()
+    const tailnetName = (await dns.json()).dns.baseDomain as string
+
+    await page.goto(`${docsURL}/docs/connect/`)
+    await expect(page.locator('pre').filter({ hasText: 'tailscale up' }).first()).toContainText(
+      `--login-server=https://${account.org}.${baseDomain}`,
+    )
+
+    await page.goto(`${docsURL}/docs/faqs/`)
+    await expect(page.getByText('Tailnet name: the DNS suffix')).toContainText(tailnetName)
+  })
+
+  test('keep the placeholders for visitors who are not signed in', async ({ browser }) => {
+    // The project's signed-in storage state would apply otherwise.
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: localTLS,
+      storageState: { cookies: [], origins: [] },
+    })
+    try {
+      const page = await context.newPage()
+      const answered = page.waitForResponse((r) => r.url().endsWith('/api/docs-context'))
+      await page.goto(`${docsURL}/docs/connect/`)
+      expect((await answered).status()).toBe(401)
+      await expect(page.locator('pre').filter({ hasText: 'tailscale up' }).first()).toContainText(
+        '--login-server=https://<org>.<BASE_DOMAIN>',
+      )
+
+      await page.goto(`${docsURL}/docs/faqs/`)
+      await expect(page.getByText('Tailnet name: the DNS suffix')).toContainText(
+        '<tailnet label>.<CONTENT_DOMAIN>',
+      )
+    } finally {
+      await context.close()
+    }
+  })
+})

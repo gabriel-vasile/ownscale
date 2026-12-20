@@ -349,3 +349,9 @@ main:has(.ownscale-hero) {
 .dark [class*="shadow-[0_-12px_16px_#111]"] {
   box-shadow: 0 -12px 16px var(--hx-color-dark);
 }
+
+/* Values filled in from the signed-in visitor's account. */
+.ownscale-own {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
