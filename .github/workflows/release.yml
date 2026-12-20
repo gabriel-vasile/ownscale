@@ -100,21 +100,6 @@ jobs:
           "$RUNNER_TEMP/hugo" --source docs --destination ../docsite/dist --minify
           grep -q "$HUGO_PARAMS_VERSION" docsite/dist/index.html
       - uses: docker/setup-buildx-action@v4.4.1
-        id: buildx
-      # Caches saved under a release tag can't be read by the next release, so
-      # this only reads the ones e2e.yml saves on master.
-      - uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ runner.temp }}/go-cache-mount
-          key: e2e-go-cache-mount-${{ hashFiles('source/go.sum', 'source/Dockerfile') }}
-          restore-keys: e2e-go-cache-mount-
-      - uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          builder: ${{ steps.buildx.outputs.name }}
-          cache-dir: ${{ runner.temp }}/go-cache-mount
-          scratch-dir: ${{ runner.temp }}/cache-dance-scratch
-          dockerfile: source/Dockerfile
-          skip-extraction: true
       - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
@@ -134,6 +119,8 @@ jobs:
             org.opencontainers.image.revision=${{ steps.revision.outputs.sha }}
             org.opencontainers.image.version=${{ env.TAG }}
           build-args: VERSION=${{ steps.revision.outputs.version }}
+      # Caches saved under a release tag can't be read by later releases, so
+      # this reads the one e2e.yml saves on master and saves none.
       - name: Build Caddy image
         uses: docker/build-push-action@v7.4.0
         with:
