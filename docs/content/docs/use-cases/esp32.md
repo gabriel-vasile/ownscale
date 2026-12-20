@@ -32,6 +32,9 @@ Typical uses: temperature or humidity monitors in a greenhouse, cellar or
 freezer; a garage door or irrigation controller you can operate away from
 home; meters and sensors at a remote site; field devices you need to debug
 without a site visit.
+For a microcontroller that cannot run a Tailscale client because of
+hardware constraints, the alternative is to [connect the device through
+a subnet router](/docs/use-cases/home-network).
 
 ## About MicroLink
 
