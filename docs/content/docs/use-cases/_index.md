@@ -12,4 +12,5 @@ weight: 50
 | Resolve `corp.example.com` from an internal DNS server | [Resolve internal domains]({{< relref "split-dns.md" >}}) |
 | Make a service on my device public | [Expose a service to the internet]({{< relref "funnels.md" >}}) |
 | Add servers, containers or CI runners without a browser | [Servers, containers and CI]({{< relref "servers.md" >}}) |
+| Put an ESP32 or other microcontroller on my tailnet | [Connect an ESP32]({{< relref "esp32.md" >}}) |
 | Host several organizations, or keep everyone in one | [Host organizations]({{< relref "organizations.md" >}}) |

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 sensor dashboard</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d2430; --muted: #667085; --bg: #f6f7f9; --card: #fff;
+          --line: #e4e7ec; --temp: #e8590c; --rssi: #1c7ed6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e6e8eb; --muted: #98a2b3; --bg: #111418; --card: #1a1f26; --line: #2b323c;
+            --temp: #ff922b; --rssi: #4dabf7; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  h2 { font-size: 14px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
+  .sub { color: var(--muted); margin-bottom: 20px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .label { color: var(--muted); font-size: 13px; }
+  .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 14px; color: var(--muted); font-weight: 400; margin-left: 2px; }
+  section { margin-top: 16px; }
+  svg { width: 100%; height: 180px; display: block; }
+  .axis { stroke: var(--line); }
+  .tick { fill: var(--muted); font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { text-align: left; padding: 6px 4px; border-top: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; border-top: 0; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  #err { color: #e03131; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="device">ESP32</h1>
+  <div class="sub"><span id="ip"></span> · served over the tailnet · <span id="err"></span></div>
+
+  <div class="tiles">
+    <div class="card"><div class="label">Chip temperature</div><div class="value"><span id="temp">–</span><span class="unit">°C</span></div></div>
+    <div class="card"><div class="label">Wi-Fi signal</div><div class="value"><span id="rssi">–</span><span class="unit">dBm</span></div></div>
+    <div class="card"><div class="label">Free internal RAM</div><div class="value"><span id="heap">–</span><span class="unit">KB</span></div></div>
+    <div class="card"><div class="label">Uptime</div><div class="value" id="uptime">–</div></div>
+  </div>
+
+  <section class="card">
+    <h2><span class="dot" style="background:var(--temp)"></span>Chip temperature, last 10 minutes</h2>
+    <svg id="tempChart" viewBox="0 0 800 180" preserveAspectRatio="none"></svg>
+  </section>
+  <section class="card">
+    <h2><span class="dot" style="background:var(--rssi)"></span>Wi-Fi signal (dBm), last 10 minutes</h2>
+    <svg id="rssiChart" viewBox="0 0 800 180" preserveAspectRatio="none"></svg>
+  </section>
+
+  <section class="card">
+    <h2>Tailnet peers this device knows about</h2>
+    <table><thead><tr><th>Name</th><th>Address</th><th>Status</th><th>Path</th></tr></thead>
+      <tbody id="peers"></tbody></table>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+function duration(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${s % 60}s`;
+}
+
+function chart(svg, points, color, digits) {
+  const W = 800, H = 180, L = 44, R = 8, T = 10, B = 22;
+  if (points.length < 2) { svg.innerHTML = ''; return; }
+  const ys = points.map(p => p.y);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi - lo < 2) { lo -= 1; hi += 1; }
+  const t0 = points[0].x, t1 = points[points.length - 1].x;
+  const x = t => L + (t - t0) / (t1 - t0 || 1) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join('');
+  let g = '';
+  for (const v of [lo, (lo + hi) / 2, hi]) {
+    g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>` +
+         `<text class="tick" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(digits)}</text>`;
+  }
+  g += `<text class="tick" x="${L}" y="${H - 4}">-${duration(t1 - t0)}</text>` +
+       `<text class="tick" x="${W - R}" y="${H - 4}" text-anchor="end">now</text>`;
+  svg.innerHTML = g + `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+}
+
+function cell(text) { const td = document.createElement('td'); td.textContent = text; return td; }
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/metrics', {cache: 'no-store'});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const m = await r.json();
+    $('err').textContent = '';
+    $('device').textContent = m.device;
+    $('ip').textContent = m.vpn_ip;
+    document.title = `${m.device} · sensors`;
+
+    const s = m.samples, last = s[s.length - 1];
+    if (last) {
+      $('temp').textContent = last.temp.toFixed(1);
+      $('rssi').textContent = last.rssi;
+      $('heap').textContent = Math.round(last.heap / 1024);
+      $('uptime').textContent = duration(last.t);
+    }
+    const css = getComputedStyle(document.documentElement);
+    chart($('tempChart'), s.map(p => ({x: p.t, y: p.temp})), css.getPropertyValue('--temp'), 1);
+    chart($('rssiChart'), s.map(p => ({x: p.t, y: p.rssi})), css.getPropertyValue('--rssi'), 0);
+
+    const rows = m.peers.map(p => {
+      const tr = document.createElement('tr');
+      tr.append(cell(p.name), cell(p.ip), cell(p.online ? 'online' : 'offline'),
+                cell(p.direct ? 'direct' : 'relay (DERP)'));
+      return tr;
+    });
+    $('peers').replaceChildren(...rows);
+  } catch (e) {
+    $('err').textContent = `update failed: ${e.message}`;
+  }
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
