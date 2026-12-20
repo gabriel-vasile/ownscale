@@ -208,6 +208,46 @@ func TestNewMuxNoIndex(t *testing.T) {
 	}
 }
 
+func TestNewMuxFunnelSkipsConsoleHeaders(t *testing.T) {
+	tests := []struct {
+		name      string
+		host      string
+		wantFrame string
+	}{
+		{"console", "console.example.com", "DENY"},
+		{"funnel", "web-acme.example-content.net", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, queries := dbtest.New(t)
+			h, err := handlers.New(queries, &config.Config{
+				BaseDomain:    "example.com",
+				ContentDomain: "example-content.net",
+				DataDir:       t.TempDir(),
+			}, nil, slog.New(slog.DiscardHandler), nil)
+			if err != nil {
+				t.Fatalf("handlers.New: %v", err)
+			}
+			requireAuthAPI := func(next http.HandlerFunc) http.HandlerFunc {
+				return auth.RequireAuthAPI(queries.Queries, next)
+			}
+			mux := NewMux(h, requireAuthAPI, slog.New(slog.DiscardHandler), http.NotFoundHandler(), nil)
+
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Host = tt.host
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			if got := rec.Header().Get("X-Frame-Options"); got != tt.wantFrame {
+				t.Errorf("GET %s/: X-Frame-Options = %q, want %q", tt.host, got, tt.wantFrame)
+			}
+			if tt.wantFrame == "" && rec.Header().Get("Content-Security-Policy") == securityCSP {
+				t.Errorf("GET %s/: got the console's Content-Security-Policy", tt.host)
+			}
+		})
+	}
+}
+
 func TestNewMuxAuthenticatedSession(t *testing.T) {
 	_, queries := dbtest.New(t)
 	h, err := handlers.New(queries, &config.Config{}, nil, slog.New(slog.DiscardHandler), nil)

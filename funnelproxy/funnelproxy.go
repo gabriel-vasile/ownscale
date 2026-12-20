@@ -619,7 +619,7 @@ func (p *Pool) writeErrorPage(w http.ResponseWriter, status int, message string)
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "no-store")
-	// Replaces the console's CSP, which would block the inline <style>.
+	// Locks the page down to its own inline <style>.
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 	w.WriteHeader(status)
 	_ = errorPage.Execute(w, struct {

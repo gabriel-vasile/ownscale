@@ -24,7 +24,8 @@ const maxConsoleBodyBytes = 1 << 20
 // built frontend (SPA fallback to index.html for client-side routes); pass
 // http.NotFoundHandler() if the frontend hasn't been built. Every request
 // except an organization's is logged via logger. Responses other than
-// organizations' and funnels' are compressed and, outside development, get HSTS.
+// organizations' and funnels' are compressed, get the console's security
+// headers and, outside development, get HSTS.
 // With h.NoIndex, responses other than funnels' ask search engines not to
 // index them.
 func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.HandlerFunc, logger *slog.Logger, static http.Handler, oidcHandler http.Handler) http.Handler {
@@ -167,13 +168,14 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 				console.ServeHTTP(w, r)
 			})
 		}
-		// Funnels pass the target's own responses through untouched.
+		// Funnels pass the target's own responses through untouched: the
+		// console's CSP would break any page with inline styles or scripts.
 		if route.kind != hostFunnel {
-			next = compressMiddleware(next)
+			next = securityHeadersMiddleware(compressMiddleware(next))
 			if hsts {
 				next = hstsMiddleware(next)
 			}
 		}
-		loggingMiddleware(logger, route.kind, securityHeadersMiddleware(next)).ServeHTTP(w, r)
+		loggingMiddleware(logger, route.kind, next).ServeHTTP(w, r)
 	})
 }
