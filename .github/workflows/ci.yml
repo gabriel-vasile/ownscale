@@ -22,6 +22,16 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+      # The only job that saves the Go cache: setup-go's cache is saved by
+      # whichever job finishes first, which left a near-empty one.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-${{ runner.os }}-
 
       - run: go build ./...
       - run: go vet ./...
@@ -68,9 +78,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+      # No cache: restoring it would take longer than this job.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - name: Install Hugo
         env:
           HUGO_VERSION: 0.169.0
@@ -101,8 +113,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       # Go's Node runner executes the Tailscale WASM client in check:wasm.
-      # No cache: this job builds nothing, and as the first to finish it would
-      # save an empty cache under the go.sum key every other job restores.
+      # No cache: this job builds nothing.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
@@ -132,6 +143,14 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-${{ runner.os }}-
       # The e2e tests import the console's API types.
       - run: npm ci --prefix ../../frontend
       - run: npm ci

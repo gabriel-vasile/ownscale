@@ -25,6 +25,15 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+      # Build & Vet in ci.yml saves this cache; tscl-bridge only reads it.
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-${{ runner.os }}-
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
