@@ -12,9 +12,10 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 {{/*
-  Fill in the signed-in visitor's login server and tailnet name. The
-  console answers this request only for the docs origin. Both answers are cached for a while, so visitors
-  who aren't signed in don't make a request on every page.
+  Fill in the console URL for everyone, and the signed-in visitor's login
+  server and tailnet name. The console answers this request only for the
+  docs origin. Both answers are cached for a while, so visitors who aren't
+  signed in don't make a request on every page.
 */}}
 <script>
 (function () {
@@ -45,14 +46,8 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   }
 
-  function fill(values) {
-    // The login server is also written without its scheme, as a host name.
-    var tokens = {
-      'https://<org>.<BASE_DOMAIN>': values.loginServer,
-      '<org>.<BASE_DOMAIN>': new URL(values.loginServer).host,
-      '<tailnet label>.<CONTENT_DOMAIN>': values.tailnetName,
-    };
-    var pattern = /(?:https:\/\/)?<org>\.<BASE_DOMAIN>|<tailnet label>\.<CONTENT_DOMAIN>/g;
+  // textNodes returns the text nodes of the page's content that match pattern.
+  function textNodes(pattern) {
     var root = document.querySelector('main') || document.body;
     var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     var nodes = [];
@@ -60,12 +55,38 @@ document.addEventListener('DOMContentLoaded', function () {
       pattern.lastIndex = 0;
       if (pattern.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
     }
-    nodes.forEach(function (node) {
+    return nodes;
+  }
+
+  // The console's host is the docs' with "console." in front, so it needs
+  // no account. It's also written without its scheme.
+  function fillConsole() {
+    var pattern = /console\.<BASE_DOMAIN>/g;
+    var host = 'console.' + window.location.hostname;
+    textNodes(pattern).forEach(function (node) {
+      node.nodeValue = node.nodeValue.replace(pattern, host);
+    });
+  }
+
+  // The login server is also written without its scheme, as a host name.
+  function fillAccount(values) {
+    var tokens = {
+      'https://<org>.<BASE_DOMAIN>': values.loginServer,
+      '<org>.<BASE_DOMAIN>': new URL(values.loginServer).host,
+      '<tailnet label>.<CONTENT_DOMAIN>': values.tailnetName,
+    };
+    var pattern = /(?:https:\/\/)?<org>\.<BASE_DOMAIN>|<tailnet label>\.<CONTENT_DOMAIN>/g;
+    textNodes(pattern).forEach(function (node) {
       var text = node.nodeValue;
       var frag = document.createDocumentFragment();
+      // Firefox may break the line at an empty text node, leaving the
+      // code's padding on one line and the value on the next.
+      var addText = function (t) {
+        if (t) frag.appendChild(document.createTextNode(t));
+      };
       var last = 0;
       text.replace(pattern, function (token, at) {
-        frag.appendChild(document.createTextNode(text.slice(last, at)));
+        addText(text.slice(last, at));
         var span = document.createElement('span');
         span.className = 'ownscale-own';
         span.title = 'Filled in from your account';
@@ -73,7 +94,7 @@ document.addEventListener('DOMContentLoaded', function () {
         frag.appendChild(span);
         last = at + token.length;
       });
-      frag.appendChild(document.createTextNode(text.slice(last)));
+      addText(text.slice(last));
       node.parentNode.replaceChild(frag, node);
     });
   }
@@ -82,9 +103,10 @@ document.addEventListener('DOMContentLoaded', function () {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolve);
     else resolve();
   });
+  ready.then(fillConsole);
   Promise.all([load(), ready]).then(function (res) {
     var v = res[0];
-    if (v && v.loginServer && v.tailnetName) fill(v);
+    if (v && v.loginServer && v.tailnetName) fillAccount(v);
   });
 })();
 </script>

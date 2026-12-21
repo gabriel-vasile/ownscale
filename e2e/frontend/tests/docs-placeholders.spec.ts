@@ -22,6 +22,9 @@ test.describe('docs placeholders', () => {
 
     await page.goto(`${docsURL}/docs/faqs/`)
     const main = page.getByRole('main')
+    await expect(main.locator('code', { hasText: 'console.' }).first()).toHaveText(
+      `https://console.${baseDomain}`,
+    )
     await expect(main.locator('code', { hasText: account.org }).first()).toHaveText(loginServer)
     await expect(main.locator('code', { hasText: tailnetName })).toHaveText(tailnetName)
     await expect(main.locator('code', { hasText: '--login-server=' })).toHaveText(
@@ -45,6 +48,10 @@ test.describe('docs placeholders', () => {
       )
 
       await page.goto(`${docsURL}/docs/faqs/`)
+      // The console's URL doesn't depend on the account.
+      await expect(
+        page.getByRole('main').locator('code', { hasText: 'console.' }).first(),
+      ).toHaveText(`https://console.${baseDomain}`)
       await expect(page.getByText('Tailnet name: the DNS suffix')).toContainText(
         '<tailnet label>.<CONTENT_DOMAIN>',
       )
