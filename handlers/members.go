@@ -20,6 +20,8 @@ type member struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
 	Role  string `json:"role"`
+	// Pending members joined through a join rule and await approval.
+	Pending bool `json:"pending"`
 }
 
 // callerAndOrg resolves the authenticated caller's *sqlcgen.User and their
@@ -45,7 +47,7 @@ func (h *Handlers) callerAndOrg(w http.ResponseWriter, r *http.Request) (caller 
 
 // toMember converts u into its JSON representation.
 func toMember(u sqlcgen.User) member {
-	return member{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role}
+	return member{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, Pending: u.PendingApproval != 0}
 }
 
 // ListMembers handles GET /api/members. It returns every member of the
@@ -128,6 +130,29 @@ func (h *Handlers) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.queries.UpdateUserRole(r.Context(), sqlcgen.UpdateUserRoleParams{Role: req.Role, ID: target.ID}); err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ApproveMember handles POST /api/members/{id}/approve. Only an
+// admin/owner may approve a member who joined through a join rule;
+// rejecting one is RemoveMember.
+func (h *Handlers) ApproveMember(w http.ResponseWriter, r *http.Request) {
+	caller, org, r, ok := h.callerAndOrg(w, r)
+	if !ok {
+		return
+	}
+	if !isManager(caller.Role) {
+		h.writeError(w, http.StatusForbidden, "only owners and admins can approve members")
+		return
+	}
+	target, ok := h.targetMember(w, r, org.ID)
+	if !ok {
+		return
+	}
+	if err := h.queries.ApproveUser(r.Context(), target.ID); err != nil {
 		h.serverError(w, r, err)
 		return
 	}

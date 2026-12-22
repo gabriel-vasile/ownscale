@@ -20,6 +20,10 @@ export interface User {
   CreatedAt: string
   UpdatedAt: string
   Role: string
+  // The company domain the user's login proves, '' if none.
+  JoinKey: string
+  // Non-zero while the user waits for a manager to approve them.
+  PendingApproval: number
 }
 
 // isPasskeyEmail reports whether email is the synthetic address a passkey
@@ -316,6 +320,7 @@ export interface Member {
   name: string
   email: string
   role: Role
+  pending: boolean
 }
 
 export interface MembersResponse {
@@ -336,6 +341,10 @@ export function updateMemberRole(id: string, role: Role) {
   })
 }
 
+export function approveMember(id: string) {
+  return request<{ ok: boolean }>(`/api/members/${id}/approve`, { method: 'POST' })
+}
+
 export function removeMember(id: string) {
   return request<{ ok: boolean }>(`/api/members/${id}`, { method: 'DELETE' })
 }
@@ -350,6 +359,36 @@ export function transferOwnership(memberId: string) {
     method: 'POST',
     body: JSON.stringify({ memberId }),
   })
+}
+
+// JoinRule lets anyone whose login proves domain through provider sign up
+// into the organization, pending approval.
+export interface JoinRule {
+  provider: string
+  domain: string
+  role?: Role
+  createdAt?: string
+}
+
+export interface JoinRulesResponse {
+  rules: JoinRule[]
+  // The rule the caller may add (only their own login's domain), if any.
+  claimable: JoinRule | null
+}
+
+export function listJoinRules(signal?: AbortSignal) {
+  return request<JoinRulesResponse>('/api/join-rules', { signal })
+}
+
+export function createJoinRule() {
+  return request<{ rule: JoinRule }>('/api/join-rules', { method: 'POST' })
+}
+
+export function deleteJoinRule(rule: JoinRule) {
+  return request<{ ok: boolean }>(
+    `/api/join-rules/${encodeURIComponent(rule.provider)}/${encodeURIComponent(rule.domain)}`,
+    { method: 'DELETE' },
+  )
 }
 
 export interface Invite {

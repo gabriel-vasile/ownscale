@@ -1,0 +1,328 @@
+package handlers
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/markbates/goth"
+	"github.com/markbates/goth/gothic"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/rs/xid"
+)
+
+func TestJoinKey(t *testing.T) {
+	tests := []struct {
+		name string
+		user goth.User
+		want string
+	}{
+		{
+			name: "google workspace",
+			user: goth.User{Provider: "google", Email: "a@acme.com", RawData: map[string]any{"hd": "Acme.com", "verified_email": true}},
+			want: "acme.com",
+		},
+		{
+			name: "google consumer account with a company address",
+			user: goth.User{Provider: "google", Email: "a@acme.com", RawData: map[string]any{"verified_email": true}},
+		},
+		{
+			name: "oidc verified",
+			user: goth.User{Provider: "oidc", Email: "a@Acme.com", RawData: map[string]any{"email_verified": true}},
+			want: "acme.com",
+		},
+		{
+			name: "oidc unverified",
+			user: goth.User{Provider: "oidc", Email: "a@acme.com", RawData: map[string]any{"email_verified": false}},
+		},
+		{
+			name: "oidc verified as a string",
+			user: goth.User{Provider: "oidc", Email: "a@acme.com", RawData: map[string]any{"email_verified": "true"}},
+		},
+		{
+			name: "oidc without email",
+			user: goth.User{Provider: "oidc", RawData: map[string]any{"email_verified": true}},
+		},
+		{
+			name: "github",
+			user: goth.User{Provider: "github", Email: "a@acme.com", RawData: map[string]any{}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := joinKey(tt.user); got != tt.want {
+				t.Errorf("joinKey() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAuthCallbackJoinRules verifies where a first login lands when the
+// organization has an auto-join rule for acme.com.
+func TestAuthCallbackJoinRules(t *testing.T) {
+	tests := []struct {
+		name        string
+		email       string
+		verified    bool
+		next        string
+		wantJoin    bool
+		wantRole    string
+		wantPending bool
+	}{
+		{name: "matching domain joins pending", email: "new@acme.com", verified: true, wantJoin: true, wantRole: RoleMember, wantPending: true},
+		{name: "other domain gets own org", email: "new@other.com", verified: true, wantRole: RoleOwner},
+		{name: "unverified email gets own org", email: "new@acme.com", wantRole: RoleOwner},
+		{name: "new-org intent skips rule", email: "new@acme.com", verified: true, next: newOrgNext, wantRole: RoleOwner},
+		{name: "invite wins over rule", email: "new@acme.com", verified: true, next: "/invite/testtoken", wantJoin: true, wantRole: RoleAdmin},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupSessions()
+			h, queries := newTestHandlers(t)
+			owner := createOwner(t, h)
+			if _, err := queries.CreateJoinRule(t.Context(), sqlcgen.CreateJoinRuleParams{
+				Provider:       "oidc",
+				MatchValue:     "acme.com",
+				OrganizationID: owner.OrganizationID,
+				Role:           RoleMember,
+			}); err != nil {
+				t.Fatalf("CreateJoinRule: %v", err)
+			}
+			if _, err := queries.CreateInvite(t.Context(), sqlcgen.CreateInviteParams{
+				ID:             "invite-1",
+				OrganizationID: owner.OrganizationID,
+				Role:           RoleAdmin,
+				Token:          "testtoken",
+				CreatedBy:      owner.ID,
+				ExpiresAt:      time.Now().Add(time.Hour),
+			}); err != nil {
+				t.Fatalf("CreateInvite: %v", err)
+			}
+
+			orig := gothic.CompleteUserAuth
+			t.Cleanup(func() { gothic.CompleteUserAuth = orig })
+			gothic.CompleteUserAuth = func(w http.ResponseWriter, r *http.Request) (goth.User, error) {
+				return goth.User{
+					Provider: "oidc",
+					UserID:   "new-user-id",
+					Email:    tt.email,
+					Name:     "New",
+					RawData:  map[string]any{"email_verified": tt.verified},
+				}, nil
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/auth/oidc/callback", nil)
+			if tt.next != "" {
+				req.AddCookie(&http.Cookie{Name: nextCookieName, Value: tt.next})
+			}
+			rec := httptest.NewRecorder()
+			h.AuthCallback(rec, req)
+			if rec.Code != http.StatusSeeOther {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusSeeOther, rec.Body)
+			}
+
+			user, err := queries.GetUserByProvider(t.Context(), sqlcgen.GetUserByProviderParams{
+				Provider:       "oidc",
+				ProviderUserID: "new-user-id",
+			})
+			if err != nil {
+				t.Fatalf("GetUserByProvider: %v", err)
+			}
+			if joined := user.OrganizationID == owner.OrganizationID; joined != tt.wantJoin {
+				t.Errorf("joined owner's organization = %v, want %v", joined, tt.wantJoin)
+			}
+			if user.Role != tt.wantRole {
+				t.Errorf("Role = %q, want %q", user.Role, tt.wantRole)
+			}
+			if pending := user.PendingApproval != 0; pending != tt.wantPending {
+				t.Errorf("pending = %v, want %v", pending, tt.wantPending)
+			}
+		})
+	}
+}
+
+func TestCreateJoinRule(t *testing.T) {
+	tests := []struct {
+		name       string
+		role       string
+		joinKey    string
+		takenByOrg bool
+		wantStatus int
+	}{
+		{name: "manager claims own domain", role: RoleAdmin, joinKey: "acme.com", wantStatus: http.StatusCreated},
+		{name: "member", role: RoleMember, joinKey: "acme.com", wantStatus: http.StatusForbidden},
+		{name: "login without company", role: RoleOwner, wantStatus: http.StatusBadRequest},
+		{name: "domain used by another org", role: RoleOwner, joinKey: "acme.com", takenByOrg: true, wantStatus: http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, org, users := newOrgTestHandlers(t, tt.role)
+			caller := users[0]
+			caller.JoinKey = tt.joinKey
+			if tt.takenByOrg {
+				other := insertOrg(t, h.queries, "other")
+				if _, err := h.queries.CreateJoinRule(t.Context(), sqlcgen.CreateJoinRuleParams{
+					Provider: caller.Provider, MatchValue: tt.joinKey, OrganizationID: other.ID, Role: RoleMember,
+				}); err != nil {
+					t.Fatalf("CreateJoinRule: %v", err)
+				}
+			}
+
+			rec := httptest.NewRecorder()
+			h.CreateJoinRule(rec, withTestUser(httptest.NewRequest(http.MethodPost, "/api/join-rules", nil), caller))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tt.wantStatus, rec.Body)
+			}
+
+			rules, err := h.queries.ListJoinRulesByOrganization(t.Context(), org.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wantRules := tt.wantStatus == http.StatusCreated; (len(rules) == 1) != wantRules {
+				t.Errorf("org has %d rules, want a rule: %v", len(rules), wantRules)
+			}
+		})
+	}
+}
+
+func TestDeleteJoinRule(t *testing.T) {
+	h, org, users := newOrgTestHandlers(t, RoleOwner)
+	other := insertOrg(t, h.queries, "other")
+	for _, orgID := range []string{org.ID, other.ID} {
+		if _, err := h.queries.CreateJoinRule(t.Context(), sqlcgen.CreateJoinRuleParams{
+			Provider: "oidc", MatchValue: "acme.com." + orgID, OrganizationID: orgID, Role: RoleMember,
+		}); err != nil {
+			t.Fatalf("CreateJoinRule: %v", err)
+		}
+	}
+	tests := []struct {
+		name       string
+		domain     string
+		wantStatus int
+	}{
+		{name: "own rule", domain: "acme.com." + org.ID, wantStatus: http.StatusOK},
+		{name: "other org's rule", domain: "acme.com." + other.ID, wantStatus: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodDelete, "/api/join-rules/oidc/"+tt.domain, nil)
+			req.SetPathValue("provider", "oidc")
+			req.SetPathValue("domain", tt.domain)
+			rec := httptest.NewRecorder()
+			h.DeleteJoinRule(rec, withTestUser(req, users[0]))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tt.wantStatus, rec.Body)
+			}
+		})
+	}
+	if _, err := h.queries.GetJoinRule(t.Context(), sqlcgen.GetJoinRuleParams{Provider: "oidc", MatchValue: "acme.com." + other.ID}); err != nil {
+		t.Errorf("other org's rule: %v, want it kept", err)
+	}
+}
+
+func TestApproveMember(t *testing.T) {
+	tests := []struct {
+		name        string
+		callerRole  string
+		wantStatus  int
+		wantPending bool
+	}{
+		{name: "admin approves", callerRole: RoleAdmin, wantStatus: http.StatusOK},
+		{name: "member can't", callerRole: RoleMember, wantStatus: http.StatusForbidden, wantPending: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, org, users := newOrgTestHandlers(t, tt.callerRole)
+			pending := insertPendingUser(t, h.queries.Queries, org.ID)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/members/"+pending.ID+"/approve", nil)
+			req.SetPathValue("id", pending.ID)
+			rec := httptest.NewRecorder()
+			h.ApproveMember(rec, withTestUser(req, users[0]))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			got, err := h.queries.GetUserByID(t.Context(), pending.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (got.PendingApproval != 0) != tt.wantPending {
+				t.Errorf("pending = %v, want %v", got.PendingApproval != 0, tt.wantPending)
+			}
+		})
+	}
+}
+
+func TestRequireApproved(t *testing.T) {
+	tests := []struct {
+		name       string
+		pending    int64
+		wantStatus int
+	}{
+		{name: "approved", wantStatus: http.StatusNoContent},
+		{name: "pending", pending: 1, wantStatus: http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _ := newTestHandlers(t)
+			next := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }
+			rec := httptest.NewRecorder()
+			h.RequireApproved(next)(rec, withTestUser(httptest.NewRequest(http.MethodGet, "/api/machines", nil), sqlcgen.User{PendingApproval: tt.pending}))
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
+	}
+}
+
+// TestFinishLoginRejectsPendingOIDCAuthRequest verifies that a member
+// waiting for approval can't sign in to the organization's headscale.
+func TestFinishLoginRejectsPendingOIDCAuthRequest(t *testing.T) {
+	setupSessions()
+	h, queries := newTestHandlers(t)
+	storage := newTestOIDCStorage(t, queries.Queries)
+	h.oidc = storage
+
+	org := insertOrg(t, queries, "acme")
+	member := insertPendingUser(t, queries.Queries, org.ID)
+	client := insertTestOIDCClient(t, queries.Queries, member.OrganizationID)
+	authReq, err := storage.CreateAuthRequest(t.Context(), &oidc.AuthRequest{
+		ClientID:     client.ClientID,
+		RedirectURI:  "https://acme.example.com/oidc/callback",
+		ResponseType: oidc.ResponseTypeCode,
+		Scopes:       []string{oidc.ScopeOpenID},
+	}, "")
+	if err != nil {
+		t.Fatalf("CreateAuthRequest: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.finishLogin(rec, httptest.NewRequest(http.MethodGet, "/auth/callback", nil), member, "/authorize/callback?id="+authReq.GetID())
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body)
+	}
+}
+
+// insertPendingUser inserts a member of orgID waiting for approval, as a
+// sign-up through a join rule creates.
+func insertPendingUser(t *testing.T, q *sqlcgen.Queries, orgID string) sqlcgen.User {
+	t.Helper()
+	id := xid.New().String()
+	user, err := q.CreateUser(t.Context(), sqlcgen.CreateUserParams{
+		ID:              id,
+		OrganizationID:  orgID,
+		Role:            RoleMember,
+		Provider:        "oidc",
+		ProviderUserID:  id,
+		Email:           id + "@acme.com",
+		HeadscaleUserID: "hs-" + id,
+		PendingApproval: 1,
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	return user
+}

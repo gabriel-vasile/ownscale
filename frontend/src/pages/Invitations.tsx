@@ -7,13 +7,18 @@ import { usePageTitle } from '../hooks/usePageTitle'
 import {
   ROLES,
   createInvite,
+  createJoinRule,
   deleteInvite,
+  deleteJoinRule,
   errorMessage,
   listInvites,
+  listJoinRules,
   listMembers,
   type Invite,
+  type JoinRule,
   type Role,
 } from '../api'
+import { useConfirm } from '../lib/confirm'
 import Modal from '../components/Modal'
 import CopyButton, { CopyIcon } from '../components/CopyButton'
 import { downloadCsv, toCsv } from '../lib/csv'
@@ -191,6 +196,8 @@ export default function Invitations() {
         </div>
       </div>
 
+      <AutoJoinCard />
+
       {inviting && (
         <InviteDialog
           onClose={() => setInviting(false)}
@@ -198,6 +205,91 @@ export default function Invitations() {
         />
       )}
     </>
+  )
+}
+
+// companyLabel describes who a join rule lets in, e.g. "Google Workspace
+// accounts at acme.com".
+function companyLabel(rule: JoinRule): string {
+  const accounts = rule.provider === 'google' ? 'Google Workspace accounts' : 'SSO accounts'
+  return `${accounts} at ${rule.domain}`
+}
+
+// AutoJoinCard manages join rules: people whose login proves the
+// organization's company domain can sign up into it without an invite,
+// pending approval on the Users page.
+function AutoJoinCard() {
+  const queryClient = useQueryClient()
+  const confirm = useConfirm()
+  const rulesQuery = useQuery({
+    queryKey: ['joinRules'],
+    queryFn: ({ signal }) => listJoinRules(signal),
+  })
+  const action = useMutation({
+    mutationFn: (fn: () => Promise<unknown>) => fn(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['joinRules'] }),
+  })
+  const rules = rulesQuery.data?.rules ?? []
+  const claimable = rulesQuery.data?.claimable ?? null
+  const claimed = rules.some(
+    (r) => r.provider === claimable?.provider && r.domain === claimable?.domain,
+  )
+  const error = action.error
+    ? errorMessage(action.error)
+    : rulesQuery.error
+      ? errorMessage(rulesQuery.error)
+      : null
+
+  return (
+    <div className="card bg-base-100 shadow mb-8">
+      <div className="card-body">
+        <h2 className="card-title text-base">Auto-join</h2>
+        <p className="text-sm text-base-content/70">
+          Let people from your company sign up into this organization without an invite. They appear
+          on the Users page and can&apos;t use the console or tailnet until an admin approves them.
+        </p>
+        <ErrorAlert error={error} />
+        {rules.map((r) => (
+          <div key={`${r.provider}/${r.domain}`} className="flex items-center gap-2">
+            <span className="flex-1 text-sm">{companyLabel(r)} can join.</span>
+            <button
+              type="button"
+              className="btn btn-xs btn-outline btn-error"
+              disabled={action.isPending}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: `Turn off auto-join for ${r.domain}?`,
+                  consequences: ['Members who already joined stay.'],
+                  confirmLabel: 'Turn off',
+                  tone: 'danger',
+                })
+                if (ok) action.mutate(() => deleteJoinRule(r))
+              }}
+            >
+              Turn off
+            </button>
+          </div>
+        ))}
+        {claimable && !claimed && (
+          <div>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              disabled={action.isPending}
+              onClick={() => action.mutate(() => createJoinRule())}
+            >
+              Let {companyLabel(claimable)} join
+            </button>
+          </div>
+        )}
+        {!claimable && rules.length === 0 && rulesQuery.isSuccess && (
+          <p className="text-sm text-base-content/70">
+            Available when you sign in with a Google Workspace account or with SSO using a verified
+            email address.
+          </p>
+        )}
+      </div>
+    </div>
   )
 }
 

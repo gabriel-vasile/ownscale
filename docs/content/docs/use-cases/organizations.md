@@ -12,14 +12,16 @@ on a server in a single organization.
 
 Organizations are isolated: devices in one can't reach devices in another,
 and each account belongs to exactly one organization. An account joins an
-organization in one of two ways:
+organization in one of three ways:
 
-- **Signing in without an invitation** creates a new organization, and the
-  account becomes its owner.
 - **Signing in through an invitation link** adds the account to the
   organization that issued the invitation, with the role chosen when it was
   created. Owners and admins create invitations on
   [Invitations](/console/invitations).
+- **Signing in with a company account** joins the organization that turned on
+  [auto-join](#auto-join) for that company, once an admin approves it.
+- **Signing in otherwise** creates a new organization, and the account
+  becomes its owner.
 
 Each organization has two URLs:
 
@@ -29,6 +31,28 @@ Each organization has two URLs:
 - **Content URL**: funnels are served from
   `https://<subdomain>-<org>.<CONTENT_DOMAIN>`. See
   [Content domain](/docs/self-hosting/content-domain/).
+
+## Auto-join
+
+Auto-join lets colleagues sign in without an invitation and land in your
+organization instead of creating their own. An owner or admin turns it on
+from [Invitations](/console/invitations), for the company of their own login:
+
+| Login | Company |
+| --- | --- |
+| Google | The Google Workspace domain. Personal Gmail accounts never match. |
+| SSO (OIDC) | The email domain, when the provider marks the email as verified. |
+
+Other logins (GitHub, Microsoft, passkeys) can't use auto-join; use
+invitations. Each company can auto-join only one organization.
+
+People who join this way start as members waiting for approval: they can't
+use the console or register devices until an owner or admin chooses
+**Approve** on [Users](/console/users). **Reject** deletes their account.
+
+A company domain isn't always one team. The sign-up page offers **Create a
+new organization**, which ignores auto-join, and someone waiting for approval
+can switch to their own organization from the waiting page.
 
 ## Host many organizations
 
@@ -58,8 +82,9 @@ so the server has to be limited to one organization.
 
 Set `OWNSCALE_MAX_ORGS=1` in `.env` and run `make up`. The first person to
 sign in creates the organization and becomes its owner. Everyone else must
-sign in through an invitation; signing in without one is refused with a
-message telling them to ask an admin for an invitation.
+sign in through an invitation or [auto-join](#auto-join); signing in
+otherwise is refused with a message telling them to ask an admin for an
+invitation.
 
 > [!WARNING]
 > Sign in yourself right after installing, before you share the console's
@@ -75,7 +100,8 @@ them in the organization with a pre-auth key; see
 ## Users in the wrong organization
 
 An account can't move between organizations. If someone signed in without
-an invitation and got their own organization:
+an invitation and got their own organization (turning on
+[auto-join](#auto-join) prevents this for company accounts):
 
 {{% steps %}}
 

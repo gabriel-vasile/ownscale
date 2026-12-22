@@ -1,9 +1,10 @@
-import { Crown, Trash2 } from 'lucide-react'
+import { Check, Crown, Trash2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../authContext'
 import { usePageTitle } from '../hooks/usePageTitle'
 import {
   ROLES,
+  approveMember,
   errorMessage,
   listMembers,
   removeMember,
@@ -146,6 +147,7 @@ function MemberRow({
           <CopyIcon text={m.name} label="name" />
         </span>
         {caller && <span className="badge badge-ghost badge-sm ml-2">You</span>}
+        {m.pending && <span className="badge badge-warning badge-sm ml-2">Pending approval</span>}
       </td>
       <td>
         <span className="inline-flex items-center gap-1">
@@ -177,7 +179,18 @@ function MemberRow({
       </td>
       {canManage && (
         <td className="text-right whitespace-nowrap">
-          {isOwner && !caller && (
+          {m.pending && (
+            <button
+              type="button"
+              className="btn btn-xs btn-outline btn-success mr-2"
+              disabled={busy}
+              onClick={() => run(() => approveMember(m.id))}
+            >
+              <Check className="size-3.5" aria-hidden="true" />
+              Approve
+            </button>
+          )}
+          {isOwner && !caller && !m.pending && (
             <button
               type="button"
               className="btn btn-xs btn-outline mr-2"
@@ -202,19 +215,23 @@ function MemberRow({
               disabled={busy}
               onClick={async () => {
                 const ok = await confirm({
-                  title: `Remove ${m.name} from this organization?`,
-                  consequences: [
-                    'Their devices will be removed from the tailnet.',
-                    'They lose access to this organization.',
-                  ],
-                  confirmLabel: 'Remove member',
+                  title: m.pending
+                    ? `Reject ${m.name}?`
+                    : `Remove ${m.name} from this organization?`,
+                  consequences: m.pending
+                    ? ['Their account is deleted.']
+                    : [
+                        'Their devices will be removed from the tailnet.',
+                        'They lose access to this organization.',
+                      ],
+                  confirmLabel: m.pending ? 'Reject' : 'Remove member',
                   tone: 'danger',
                 })
                 if (ok) run(() => removeMember(m.id))
               }}
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
-              Remove
+              {m.pending ? 'Reject' : 'Remove'}
             </button>
           )}
         </td>

@@ -1,6 +1,6 @@
 -- name: CreateUser :one
-INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id, join_key, pending_approval)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetUserByProvider :one
@@ -17,7 +17,7 @@ SELECT * FROM users WHERE id = ?;
 DELETE FROM users WHERE id = ?;
 
 -- name: UpdateUserProfile :exec
-UPDATE users SET email = ?, name = ?, avatar_url = ?, email_verified = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
+UPDATE users SET email = ?, name = ?, avatar_url = ?, email_verified = ?, join_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: TouchUserLastLogin :exec
 UPDATE users SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
@@ -39,3 +39,6 @@ SELECT COUNT(*) FROM users WHERE organization_id = ?;
 
 -- name: UpdateUserUpstreamGroups :exec
 UPDATE users SET upstream_groups = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
+
+-- name: ApproveUser :exec
+UPDATE users SET pending_approval = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?;

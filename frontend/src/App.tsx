@@ -17,6 +17,7 @@ import Funnel from './pages/Funnel'
 import PreAuthKeys from './pages/PreAuthKeys'
 import UserSettings from './pages/UserSettings'
 import AcceptInvite from './pages/AcceptInvite'
+import PendingApproval from './pages/PendingApproval'
 import { PageSpinner } from './components/ui'
 import NotFound from './pages/NotFound'
 
@@ -30,6 +31,9 @@ function RequireAuth({ children }: { children: React.ReactElement }) {
     const next = encodeURIComponent(location.pathname + location.search)
     return <Navigate to={`/login?next=${next}`} replace />
   }
+  if (user.PendingApproval) {
+    return <PendingApproval />
+  }
   return children
 }
 
@@ -39,6 +43,8 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />
+      {/* Where a sign-up that asked for its own organization lands. */}
+      <Route path="/new-org" element={<Navigate to="/" replace />} />
       <Route
         path="/"
         element={

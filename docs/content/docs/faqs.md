@@ -55,7 +55,8 @@ See [Resolve internal domains]({{< relref "use-cases/split-dns.md" >}}).
 Each account belongs to one organization. If your teammate signed in without
 an invite, they got their own organization. Create one on
 [Invitations](/console/invitations) and send them the link: signing in
-through it adds them to your organization.
+through it adds them to your organization. To avoid this for company
+accounts, turn on [auto-join]({{< relref "use-cases/organizations.md#auto-join" >}}).
 
 ## Why can't devices reach each other?
 

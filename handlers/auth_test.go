@@ -96,8 +96,8 @@ func TestBeginAuthSetsNextCookie(t *testing.T) {
 	}
 }
 
-// TestBeginAuthNoNextParam verifies no next cookie is set when the query
-// string doesn't include one, so we don't leak a stale empty cookie.
+// TestBeginAuthNoNextParam verifies a sign-in without next clears the next
+// cookie, so an abandoned earlier sign-in's next doesn't apply to it.
 func TestBeginAuthNoNextParam(t *testing.T) {
 	setupSessions()
 	registerTestOIDCProvider(t)
@@ -109,10 +109,14 @@ func TestBeginAuthNoNextParam(t *testing.T) {
 
 	h.BeginAuth(rec, req)
 
+	var found *http.Cookie
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == nextCookieName {
-			t.Errorf("did not expect a %q cookie without a next param, got %+v", nextCookieName, c)
+			found = c
 		}
+	}
+	if found == nil || found.MaxAge >= 0 {
+		t.Errorf("want %q cookie deleted, got %+v", nextCookieName, found)
 	}
 }
 

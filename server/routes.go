@@ -31,10 +31,17 @@ const maxConsoleBodyBytes = 1 << 20
 func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.HandlerFunc, logger *slog.Logger, static http.Handler, oidcHandler http.Handler) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/session", requireAuthAPI(h.Session))
+	// Users pending approval only get what the console needs to tell them
+	// so and let them leave.
+	anyUser := requireAuthAPI
+	requireAuthAPI = func(next http.HandlerFunc) http.HandlerFunc {
+		return anyUser(h.RequireApproved(next))
+	}
+
+	mux.HandleFunc("GET /api/session", anyUser(h.Session))
 	baseDomain, contentDomain := h.Domains()
 	mux.HandleFunc("GET /api/docs-context", docsCORS(baseDomain, requireAuthAPI(h.DocsContext)))
-	mux.HandleFunc("POST /api/logout", requireAuthAPI(h.APILogout))
+	mux.HandleFunc("POST /api/logout", anyUser(h.APILogout))
 
 	mux.HandleFunc("GET /api/machines", requireAuthAPI(h.RequireHeadscaleClient(h.ListMachines)))
 	mux.HandleFunc("GET /api/machines/by-ip/{ip}", requireAuthAPI(h.RequireHeadscaleClient(h.GetMachineByIP)))
@@ -53,13 +60,18 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux.HandleFunc("GET /api/members", requireAuthAPI(h.ListMembers))
 	mux.HandleFunc("POST /api/members/transfer-ownership", requireAuthAPI(h.TransferOwnership))
 	mux.HandleFunc("POST /api/members/{id}/role", requireAuthAPI(h.UpdateMemberRole))
+	mux.HandleFunc("POST /api/members/{id}/approve", requireAuthAPI(h.ApproveMember))
 	mux.HandleFunc("DELETE /api/members/{id}", requireAuthAPI(h.RequireHeadscaleClient(h.RemoveMember)))
-	mux.HandleFunc("DELETE /api/account", requireAuthAPI(h.RequireHeadscaleClient(h.DeleteAccount)))
+	mux.HandleFunc("DELETE /api/account", anyUser(h.RequireHeadscaleClient(h.DeleteAccount)))
 
 	mux.HandleFunc("GET /api/invites", requireAuthAPI(h.ListInvites))
 	mux.HandleFunc("POST /api/invites", requireAuthAPI(h.CreateInvite))
 	mux.HandleFunc("DELETE /api/invites/{id}", requireAuthAPI(h.DeleteInvite))
 	mux.HandleFunc("GET /api/invites/{token}", h.GetInvitePreview) // public: preview before login
+
+	mux.HandleFunc("GET /api/join-rules", requireAuthAPI(h.ListJoinRules))
+	mux.HandleFunc("POST /api/join-rules", requireAuthAPI(h.CreateJoinRule))
+	mux.HandleFunc("DELETE /api/join-rules/{provider}/{domain}", requireAuthAPI(h.DeleteJoinRule))
 
 	mux.HandleFunc("GET /api/auth/providers", h.AuthProviders) // public: which login buttons to show
 

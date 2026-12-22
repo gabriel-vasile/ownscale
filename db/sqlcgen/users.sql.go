@@ -11,6 +11,15 @@ import (
 	"time"
 )
 
+const approveUser = `-- name: ApproveUser :exec
+UPDATE users SET pending_approval = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+`
+
+func (q *Queries) ApproveUser(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, approveUser, id)
+	return err
+}
+
 const countOrgProviderEmail = `-- name: CountOrgProviderEmail :one
 SELECT COUNT(*) FROM users
 WHERE organization_id = ? AND provider = ? AND email = ?
@@ -41,9 +50,9 @@ func (q *Queries) CountOrgUsers(ctx context.Context, organizationID string) (int
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups
+INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id, join_key, pending_approval)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval
 `
 
 type CreateUserParams struct {
@@ -57,6 +66,8 @@ type CreateUserParams struct {
 	AvatarUrl       string
 	EmailVerified   int64
 	HeadscaleUserID string `json:"-"`
+	JoinKey         string
+	PendingApproval int64
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -71,6 +82,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.AvatarUrl,
 		arg.EmailVerified,
 		arg.HeadscaleUserID,
+		arg.JoinKey,
+		arg.PendingApproval,
 	)
 	var i User
 	err := row.Scan(
@@ -88,6 +101,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.HeadscaleUserID,
 		&i.UpstreamGroups,
+		&i.JoinKey,
+		&i.PendingApproval,
 	)
 	return i, err
 }
@@ -102,7 +117,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups FROM users WHERE id = ?
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -123,12 +138,14 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.Role,
 		&i.HeadscaleUserID,
 		&i.UpstreamGroups,
+		&i.JoinKey,
+		&i.PendingApproval,
 	)
 	return i, err
 }
 
 const getUserByProvider = `-- name: GetUserByProvider :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups FROM users WHERE provider = ? AND provider_user_id = ?
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval FROM users WHERE provider = ? AND provider_user_id = ?
 `
 
 type GetUserByProviderParams struct {
@@ -154,12 +171,14 @@ func (q *Queries) GetUserByProvider(ctx context.Context, arg GetUserByProviderPa
 		&i.Role,
 		&i.HeadscaleUserID,
 		&i.UpstreamGroups,
+		&i.JoinKey,
+		&i.PendingApproval,
 	)
 	return i, err
 }
 
 const listUsersByOrganization = `-- name: ListUsersByOrganization :many
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups FROM users WHERE organization_id = ? ORDER BY created_at
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval FROM users WHERE organization_id = ? ORDER BY created_at
 `
 
 func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID string) ([]User, error) {
@@ -186,6 +205,8 @@ func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID st
 			&i.Role,
 			&i.HeadscaleUserID,
 			&i.UpstreamGroups,
+			&i.JoinKey,
+			&i.PendingApproval,
 		); err != nil {
 			return nil, err
 		}
@@ -201,7 +222,7 @@ func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID st
 }
 
 const listUsersWithOrganization = `-- name: ListUsersWithOrganization :many
-SELECT users.id, users.organization_id, users.provider, users.provider_user_id, users.email, users.name, users.avatar_url, users.created_at, users.updated_at, users.email_verified, users.last_login_at, users.role, users.headscale_user_id, users.upstream_groups, organizations.subdomain AS org_subdomain
+SELECT users.id, users.organization_id, users.provider, users.provider_user_id, users.email, users.name, users.avatar_url, users.created_at, users.updated_at, users.email_verified, users.last_login_at, users.role, users.headscale_user_id, users.upstream_groups, users.join_key, users.pending_approval, organizations.subdomain AS org_subdomain
 FROM users
 LEFT JOIN organizations ON users.organization_id = organizations.id
 ORDER BY organizations.subdomain, users.email
@@ -222,6 +243,8 @@ type ListUsersWithOrganizationRow struct {
 	Role            string
 	HeadscaleUserID string `json:"-"`
 	UpstreamGroups  string
+	JoinKey         string
+	PendingApproval int64
 	OrgSubdomain    sql.NullString
 }
 
@@ -249,6 +272,8 @@ func (q *Queries) ListUsersWithOrganization(ctx context.Context) ([]ListUsersWit
 			&i.Role,
 			&i.HeadscaleUserID,
 			&i.UpstreamGroups,
+			&i.JoinKey,
+			&i.PendingApproval,
 			&i.OrgSubdomain,
 		); err != nil {
 			return nil, err
@@ -274,7 +299,7 @@ func (q *Queries) TouchUserLastLogin(ctx context.Context, id string) error {
 }
 
 const updateUserProfile = `-- name: UpdateUserProfile :exec
-UPDATE users SET email = ?, name = ?, avatar_url = ?, email_verified = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+UPDATE users SET email = ?, name = ?, avatar_url = ?, email_verified = ?, join_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
 `
 
 type UpdateUserProfileParams struct {
@@ -282,6 +307,7 @@ type UpdateUserProfileParams struct {
 	Name          string
 	AvatarUrl     string
 	EmailVerified int64
+	JoinKey       string
 	ID            string
 }
 
@@ -291,6 +317,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.Name,
 		arg.AvatarUrl,
 		arg.EmailVerified,
+		arg.JoinKey,
 		arg.ID,
 	)
 	return err

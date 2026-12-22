@@ -36,6 +36,10 @@ const nextCookieName = "__Host-ownscale_next"
 // the redirect to the upstream IdP and back.
 const nextCookieMaxAge = 10 * 60 // 10 minutes, in seconds
 
+// newOrgNext is the next path of a sign-up that wants its own organization
+// even if a join rule matches, e.g. another team at the same company.
+const newOrgNext = "/new-org"
+
 func isInviteAcceptPath(next string) bool {
 	return strings.HasPrefix(next, "/invite/")
 }
@@ -78,14 +82,27 @@ func subdomainHint(u sqlcgen.CreateUserParams) string {
 }
 
 // createNewUser creates a brand-new user row, always with a resolved
-// organization and role: either the invite's organization+role (when next
-// points at an invite-accept path, consuming the invite atomically with
-// user creation), or a freshly created organization with the owner role.
+// organization and role: the invite's organization+role (when next points
+// at an invite-accept path, consuming the invite atomically with user
+// creation), else a matching join rule's organization+role pending
+// approval, else a freshly created organization with the owner role.
 func (h *Handlers) createNewUser(ctx context.Context, params sqlcgen.CreateUserParams, next string) (_ sqlcgen.User, err error) {
 	defer derrors.Wrap(&err, "h.createNewUser(%q)", next)
 
 	token, isInvite := inviteTokenFromNext(next)
 	if !isInvite {
+		if next != newOrgNext && params.JoinKey != "" {
+			rule, err := h.queries.GetJoinRule(ctx, sqlcgen.GetJoinRuleParams{
+				Provider:   params.Provider,
+				MatchValue: params.JoinKey,
+			})
+			if err == nil {
+				return h.createJoiningUser(ctx, params, rule)
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return sqlcgen.User{}, err
+			}
+		}
 		subdomain, err := h.orgs.NextSubdomain(ctx, subdomainHint(params))
 		if err != nil {
 			return sqlcgen.User{}, err
@@ -145,7 +162,22 @@ func (h *Handlers) createNewUser(ctx context.Context, params sqlcgen.CreateUserP
 	})
 }
 
-// insertUsercreates the headscale user of the user
+// createJoiningUser creates a user in rule's organization, pending a
+// manager's approval.
+func (h *Handlers) createJoiningUser(ctx context.Context, params sqlcgen.CreateUserParams, rule sqlcgen.OrgJoinRule) (sqlcgen.User, error) {
+	org, err := h.queries.GetOrganization(ctx, rule.OrganizationID)
+	if err != nil {
+		return sqlcgen.User{}, err
+	}
+	params.OrganizationID = org.ID
+	params.Role = rule.Role
+	params.PendingApproval = 1
+	return h.insertUser(ctx, org.Subdomain, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
+		return q.CreateUser(ctx, params)
+	})
+}
+
+// insertUser creates the headscale user of the user
 // params describes in subdomain's organization, then runs insert in a
 // transaction with params.HeadscaleUserID set. The headscale user is
 // deleted again if insert fails.
@@ -220,17 +252,22 @@ func (h *Handlers) AuthProviders(w http.ResponseWriter, r *http.Request) {
 
 // BeginAuth kicks off the OAuth flow for the {provider} path segment.
 func (h *Handlers) BeginAuth(w http.ResponseWriter, r *http.Request) {
-	if next := r.URL.Query().Get("next"); next != "" {
-		http.SetCookie(w, &http.Cookie{
-			Name:     nextCookieName,
-			Value:    next,
-			Path:     "/",
-			MaxAge:   nextCookieMaxAge,
-			HttpOnly: true,
-			Secure:   true,
-			SameSite: http.SameSiteNoneMode,
-		})
+	next := r.URL.Query().Get("next")
+	// Always overwrite: an abandoned earlier sign-in may have left a next
+	// (e.g. /new-org or an invite) that must not apply to this one.
+	maxAge := nextCookieMaxAge
+	if next == "" {
+		maxAge = -1
 	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     nextCookieName,
+		Value:    next,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteNoneMode,
+	})
 	gothic.BeginAuthHandler(w, r)
 }
 
@@ -313,6 +350,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			Name:           gothUser.Name,
 			AvatarUrl:      gothUser.AvatarURL,
 			EmailVerified:  boolToInt64(emailVerified),
+			JoinKey:        joinKey(gothUser),
 		}, next)
 		if err != nil {
 			if invErr, ok := errors.AsType[*inviteInvalidError](err); ok {
@@ -345,6 +383,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			Name:          gothUser.Name,
 			AvatarUrl:     gothUser.AvatarURL,
 			EmailVerified: boolToInt64(emailVerified),
+			JoinKey:       joinKey(gothUser),
 			ID:            user.ID,
 		}); updErr != nil {
 			h.logger.Error("update user profile", "error", updErr)
@@ -398,6 +437,9 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, user sqlc
 	if nextID := oidcprovider.AuthRequestIDFromNext(next); nextID != "" && h.oidc != nil {
 		if err := h.oidc.AuthorizeAuthRequest(r.Context(), nextID, user.ID); errors.Is(err, oidcprovider.ErrNotMember) {
 			http.Error(w, "You aren't a member of this organization. Ask its owner for an invite.", http.StatusForbidden)
+			return
+		} else if errors.Is(err, oidcprovider.ErrPendingApproval) {
+			http.Error(w, "Your account is waiting for an admin of this organization to approve it.", http.StatusForbidden)
 			return
 		} else if err != nil {
 			h.serverError(w, r, err)

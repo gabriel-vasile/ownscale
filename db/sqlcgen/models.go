@@ -47,6 +47,14 @@ type OidcClient struct {
 	CreatedAt        time.Time
 }
 
+type OrgJoinRule struct {
+	Provider       string
+	MatchValue     string
+	OrganizationID string
+	Role           string
+	CreatedAt      time.Time
+}
+
 type Organization struct {
 	ID           string
 	Subdomain    string
@@ -79,6 +87,8 @@ type User struct {
 	Role            string
 	HeadscaleUserID string `json:"-"`
 	UpstreamGroups  string
+	JoinKey         string
+	PendingApproval int64
 }
 
 type WebauthnCredential struct {

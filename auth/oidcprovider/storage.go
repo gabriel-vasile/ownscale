@@ -76,9 +76,14 @@ func (s *Storage) SetLoginURL(loginURL func(string) string) {
 // an organization they don't belong to.
 var ErrNotMember = errors.New("user is not a member of the client's organization")
 
+// ErrPendingApproval is returned when a member who joined through a join
+// rule tries to sign in to headscale before a manager approved them.
+var ErrPendingApproval = errors.New("user is waiting for approval")
+
 // AuthorizeAuthRequest marks a pending auth request as completed for userID.
 // It returns ErrNotMember if userID doesn't belong to the organization that
-// owns the request's client.
+// owns the request's client, and ErrPendingApproval if they aren't approved
+// yet.
 func (s *Storage) AuthorizeAuthRequest(ctx context.Context, id, userID string) (err error) {
 	defer derrors.Wrap(&err, "s.AuthorizeAuthRequest(%q, %q)", id, userID)
 
@@ -121,6 +126,9 @@ func (s *Storage) checkMember(ctx context.Context, clientID, userID string) erro
 	}
 	if user.OrganizationID != client.OrganizationID {
 		return ErrNotMember
+	}
+	if user.PendingApproval != 0 {
+		return ErrPendingApproval
 	}
 	return nil
 }

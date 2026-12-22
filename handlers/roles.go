@@ -33,6 +33,18 @@ var validRoles = map[string]bool{
 	RoleMember:       true,
 }
 
+// RequireApproved responds 403 to users still waiting for a manager's
+// approval (see createJoiningUser). It runs after the auth middleware.
+func (h *Handlers) RequireApproved(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if user, ok := auth.UserFromContext(r.Context()); ok && user.PendingApproval != 0 {
+			h.writeError(w, http.StatusForbidden, "your account is waiting for an admin's approval")
+			return
+		}
+		next(w, r)
+	}
+}
+
 // isManager reports whether role can manage members and invites
 // (everything except transferring ownership, which is owner-only).
 func isManager(role string) bool {
