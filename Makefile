@@ -164,6 +164,7 @@ ci: ## Run .github/workflows/ci.yml locally, fixing formatting in place
 	npm --prefix frontend run format
 	npm --prefix e2e/frontend run format
 	cd frontend && npx tsc -b
+	cd e2e/frontend && npx tsc --noEmit
 	go fix ./...
 	go mod tidy
 	go run golang.org/x/tools/cmd/goimports@latest -w .

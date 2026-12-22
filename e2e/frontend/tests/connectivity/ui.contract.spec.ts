@@ -15,6 +15,8 @@ function session(identity: (typeof identities)[number]): Parameters<typeof valid
       AvatarUrl: '',
       CreatedAt: '',
       UpdatedAt: '',
+      JoinKey: '',
+      PendingApproval: 0,
     },
     organization: { Domain: `${identity.org}.${baseDomain}`, Status: 'active' },
   }
