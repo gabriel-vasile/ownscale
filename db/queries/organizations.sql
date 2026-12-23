@@ -12,6 +12,9 @@ SELECT * FROM organizations WHERE id = ?;
 -- name: ListOrganizations :many
 SELECT * FROM organizations ORDER BY subdomain;
 
+-- name: ListSubdomains :many
+SELECT subdomain FROM organizations ORDER BY subdomain;
+
 -- name: DeleteOrganization :exec
 DELETE FROM organizations WHERE id = ?;
 

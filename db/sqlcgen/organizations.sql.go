@@ -125,6 +125,33 @@ func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error)
 	return items, nil
 }
 
+const listSubdomains = `-- name: ListSubdomains :many
+SELECT subdomain FROM organizations ORDER BY subdomain
+`
+
+func (q *Queries) ListSubdomains(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSubdomains)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var subdomain string
+		if err := rows.Scan(&subdomain); err != nil {
+			return nil, err
+		}
+		items = append(items, subdomain)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renameOrganization = `-- name: RenameOrganization :execrows
 UPDATE organizations
 SET subdomain = ?1, subdomain_changes = subdomain_changes + 1

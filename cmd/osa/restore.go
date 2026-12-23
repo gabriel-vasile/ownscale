@@ -18,10 +18,11 @@ import (
 )
 
 // restoreOrganizations restores every organization's headscale database
-// that's missing locally, using queries (already pointed at a migrated
-// database) to discover which subdomains exist.
+// that's missing locally, using queries to discover which subdomains exist.
+// It runs before the server migrates the database, so it can't use queries
+// that read columns a pending migration adds.
 func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupConfig, dataDir string, queries *db.TxQueries) error {
-	organizations, err := queries.ListOrganizations(ctx)
+	subdomains, err := queries.ListSubdomains(ctx)
 	if err != nil {
 		return fmt.Errorf("list organizations: %w", err)
 	}
@@ -29,13 +30,13 @@ func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupC
 	// Each restore spends most of its time waiting on the replica, so a few at
 	// once cut boot time on a new instance roughly by restoreConcurrency.
 	out = &lockedWriter{w: out}
-	errs := make([]error, len(organizations))
+	errs := make([]error, len(subdomains))
 	var g errgroup.Group
 	g.SetLimit(restoreConcurrency)
-	for i, org := range organizations {
+	for i, subdomain := range subdomains {
 		g.Go(func() error {
-			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(org.Subdomain)); err != nil {
-				errs[i] = fmt.Errorf("organization %s: %w", org.Subdomain, err)
+			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(subdomain)); err != nil {
+				errs[i] = fmt.Errorf("organization %s: %w", subdomain, err)
 			}
 			return nil // keep restoring the others, like a serial loop would
 		})

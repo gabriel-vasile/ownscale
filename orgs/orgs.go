@@ -935,9 +935,9 @@ func (s *Service) restartHeadscale(ctx context.Context, subdomain string) (err e
 }
 
 // CheckStart starts subdomain's headscale from the stored config, as Ensure
-// would, and stops it again. osa runs it on a copy of the data, so an
-// upgrade's new version can prove every organization still starts before
-// the old one stops.
+// would but without OIDC, and stops it again. osa runs it on a copy of the
+// data, so an upgrade's new version can prove every organization still
+// starts before the old one stops.
 func (s *Service) CheckStart(ctx context.Context, subdomain string) (err error) {
 	defer derrors.Wrap(&err, "s.CheckStart(%q)", subdomain)
 
@@ -951,6 +951,9 @@ func (s *Service) CheckStart(ctx context.Context, subdomain string) (err error) 
 	if !s.hasDatabase(subdomain) {
 		return ErrDatabaseMissing
 	}
+	// The issuer is ownscale's own server, which may be stopped, e.g. when
+	// rolling back a release that didn't start.
+	hsCfg.OIDC.Issuer = ""
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	if err := s.startLocked(ctx, org.ID, subdomain, hsCfg); err != nil {
