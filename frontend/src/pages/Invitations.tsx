@@ -23,6 +23,7 @@ import Modal from '../components/Modal'
 import CopyButton, { CopyIcon } from '../components/CopyButton'
 import { downloadCsv, toCsv } from '../lib/csv'
 import { docPageURL } from '../lib/faq'
+import { useAuth } from '../authContext'
 import { EmptyRow, ErrorAlert, PageHeader, PageSpinner } from '../components/ui'
 
 function roleLabel(role: string): string {
@@ -219,6 +220,7 @@ function companyLabel(rule: JoinRule): string {
 // organization's company domain can sign up into it without an invite,
 // pending approval on the Users page.
 function AutoJoinCard() {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const rulesQuery = useQuery({
@@ -245,8 +247,17 @@ function AutoJoinCard() {
       <div className="card-body">
         <h2 className="card-title text-base">Auto-join</h2>
         <p className="text-sm text-base-content/70">
-          Let people from your company sign up into this organization without an invite. They appear
-          on the Users page and can&apos;t use the console or tailnet until an admin approves them.
+          Let people from your company sign up into this organization without an invite. Later an
+          admin can approve them and they will be able to login.{' '}
+          <a
+            className="link"
+            href={docPageURL('use-cases/organizations', 'auto-join')}
+            target="_blank"
+            rel="noreferrer"
+          >
+            How auto-join works
+          </a>
+          .
         </p>
         <ErrorAlert error={error} />
         {rules.map((r) => (
@@ -284,8 +295,9 @@ function AutoJoinCard() {
         )}
         {!claimable && rules.length === 0 && rulesQuery.isSuccess && (
           <p className="text-sm text-base-content/70">
-            Available when you sign in with a Google Workspace account or with SSO using a verified
-            email address.
+            {user?.Provider === 'passkey'
+              ? "Unavailable for passkey accounts: a passkey doesn't prove which company you belong to. An admin who signs in with a Google Workspace account or with SSO can turn it on."
+              : 'Available when you sign in with a Google Workspace account or with SSO using a verified email address.'}
           </p>
         )}
       </div>
