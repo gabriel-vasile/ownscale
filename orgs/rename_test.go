@@ -1,0 +1,173 @@
+package orgs
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
+)
+
+func TestValidateNewSubdomain(t *testing.T) {
+	tests := []struct {
+		sub     string
+		wantErr bool
+	}{
+		{sub: "acme", wantErr: false},
+		{sub: "gmail", wantErr: false},
+		{sub: "index", wantErr: false},
+		{sub: "team42", wantErr: false},
+		{sub: "abc", wantErr: true},
+		{sub: "abcdefghijklmnopqrstu", wantErr: true},
+		{sub: "Acme", wantErr: true},
+		{sub: "ac-me", wantErr: true},
+		{sub: "console", wantErr: true},
+		{sub: "netabc123", wantErr: true},
+		{sub: "myconsole", wantErr: true},
+		{sub: "c0ns0le", wantErr: true},
+		{sub: "adrnin", wantErr: true},
+		{sub: "l0gin", wantErr: true},
+		{sub: "1ogin", wantErr: true},
+		{sub: "s1gnin", wantErr: true},
+		{sub: "acmeownscale", wantErr: true},
+		{sub: "apiacme", wantErr: true},
+		{sub: "authacme", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.sub, func(t *testing.T) {
+			err := ValidateNewSubdomain(tt.sub)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ValidateNewSubdomain(%q) = %v, want error: %v", tt.sub, err, tt.wantErr)
+			}
+			if _, ok := errors.AsType[*InvalidSubdomainError](err); err != nil && !ok {
+				t.Errorf("error %v isn't an *InvalidSubdomainError", err)
+			}
+		})
+	}
+}
+
+func TestRename(t *testing.T) {
+	svc := newRealService(t)
+	org := createStarted(t, svc, "acme")
+	createStarted(t, svc, "taken")
+	ctx := t.Context()
+
+	for _, sub := range []string{"taken", "c0nsole"} {
+		if err := svc.ForOrg(org).Rename(ctx, sub); err == nil {
+			t.Errorf("Rename(%q) succeeded, want error", sub)
+		}
+	}
+
+	if err := svc.ForOrg(org).Rename(ctx, "acmeteam"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	t.Cleanup(func() {
+		if inst, ok := svc.running("acmeteam"); ok {
+			inst.cancel()
+			<-inst.exited
+		}
+	})
+	if _, err := svc.Ensure(ctx, "acme"); !errors.Is(err, ErrUnknownOrg) {
+		t.Errorf("Ensure(old) = %v, want ErrUnknownOrg", err)
+	}
+	if _, err := svc.Ensure(ctx, "acmeteam"); err != nil {
+		t.Errorf("Ensure(new): %v", err)
+	}
+	if svc.hasFiles("acme") || !svc.hasDatabase("acmeteam") {
+		t.Error("data directory wasn't moved to the new subdomain")
+	}
+	client, err := svc.queries.GetOIDCClientByOrganizationID(ctx, org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(client.RedirectUris, "https://acmeteam.example.com/oidc/callback") || strings.Contains(client.RedirectUris, "//acme.") {
+		t.Errorf("redirect URIs = %s, want the new subdomain's", client.RedirectUris)
+	}
+	org, err = svc.queries.GetOrganization(ctx, org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if org.Subdomain != "acmeteam" || org.SubdomainChanges != 1 {
+		t.Errorf("org = %q with %d changes, want acmeteam with 1", org.Subdomain, org.SubdomainChanges)
+	}
+}
+
+func TestRenameLimit(t *testing.T) {
+	svc := newRealService(t)
+	org := createStarted(t, svc, "acme")
+	subs := []string{"acmeone", "acmetwo", "acmethree"}
+	t.Cleanup(func() {
+		for _, sub := range subs {
+			if inst, ok := svc.running(sub); ok {
+				inst.cancel()
+				<-inst.exited
+			}
+		}
+	})
+	for _, sub := range subs {
+		if err := svc.ForOrg(org).Rename(t.Context(), sub); err != nil {
+			t.Fatalf("Rename(%q): %v", sub, err)
+		}
+		org.Subdomain = sub
+	}
+	if err := svc.ForOrg(org).Rename(t.Context(), "acmefour"); !errors.Is(err, ErrRenameLimit) {
+		t.Fatalf("Rename = %v, want ErrRenameLimit", err)
+	}
+}
+
+func TestRenameRefusesWithMachines(t *testing.T) {
+	svc := newRealService(t)
+	org := createStarted(t, svc, "acme")
+	client, err := svc.Client("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := client.CreateUser(t.Context(), hscl.CreateUserParams{Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := SocketPath(svc.cfg.DataDir, "acme")
+	if _, err := client.RegisterNode(t.Context(), user.ID, hstest.PendingNode(t, sock, "laptop")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.ForOrg(org).Rename(t.Context(), "acmeteam"); !errors.Is(err, ErrHasMachines) {
+		t.Fatalf("Rename = %v, want ErrHasMachines", err)
+	}
+	if _, err := os.Stat(filepath.Join(svc.cfg.DataDir, "acme")); err != nil {
+		t.Errorf("data directory: %v", err)
+	}
+	if _, err := svc.Ensure(t.Context(), "acme"); err != nil {
+		t.Errorf("Ensure: %v", err)
+	}
+}
+
+func TestRenameFailureKeepsOldSubdomain(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	svc := newRealService(t)
+	org := createStarted(t, svc, "acme")
+	// The data directory can't be renamed in a read-only parent.
+	if err := os.Chmod(svc.cfg.DataDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(svc.cfg.DataDir, 0o755) })
+
+	if err := svc.ForOrg(org).Rename(t.Context(), "acmeteam"); err == nil {
+		t.Fatal("Rename succeeded, want error")
+	}
+	got, err := svc.queries.GetOrganization(t.Context(), org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subdomain != "acme" || got.SubdomainChanges != 0 {
+		t.Errorf("org = %q with %d changes, want acme with 0", got.Subdomain, got.SubdomainChanges)
+	}
+	if _, err := svc.Ensure(t.Context(), "acme"); err != nil {
+		t.Errorf("Ensure(old): %v", err)
+	}
+}

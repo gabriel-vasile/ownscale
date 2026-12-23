@@ -56,11 +56,12 @@ type OrgJoinRule struct {
 }
 
 type Organization struct {
-	ID           string
-	Subdomain    string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	TailnetLabel string
+	ID               string
+	Subdomain        string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	TailnetLabel     string
+	SubdomainChanges int64
 }
 
 type Orgconfig struct {

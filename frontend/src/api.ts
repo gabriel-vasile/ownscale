@@ -361,6 +361,29 @@ export function transferOwnership(memberId: string) {
   })
 }
 
+export interface LoginServerInfo {
+  loginServer: string
+  subdomain: string
+  baseDomain: string
+  changesLeft: number
+  hasMachines: boolean
+  // Why the login server can't change now; empty if it can.
+  reason: string
+  // Usable pre-auth keys, which keep working after a change.
+  preAuthKeys: number
+}
+
+export function getLoginServer(signal?: AbortSignal) {
+  return request<LoginServerInfo>('/api/login-server', { signal })
+}
+
+export function updateLoginServer(subdomain: string) {
+  return request<{ loginServer: string }>('/api/login-server', {
+    method: 'PUT',
+    body: JSON.stringify({ subdomain }),
+  })
+}
+
 // JoinRule lets anyone whose login proves domain through provider sign up
 // into the organization, pending approval.
 export interface JoinRule {

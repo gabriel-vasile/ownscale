@@ -57,6 +57,9 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux.HandleFunc("POST /api/auth-keys", requireAuthAPI(h.RequireHeadscaleClient(h.CreateAuthKey)))
 	mux.HandleFunc("DELETE /api/auth-keys/{id}", requireAuthAPI(h.RequireHeadscaleClient(h.RevokeAuthKey)))
 
+	mux.HandleFunc("GET /api/login-server", requireAuthAPI(h.RequireHeadscaleClient(h.GetLoginServer)))
+	mux.HandleFunc("PUT /api/login-server", requireAuthAPI(h.UpdateLoginServer))
+
 	mux.HandleFunc("GET /api/members", requireAuthAPI(h.ListMembers))
 	mux.HandleFunc("POST /api/members/transfer-ownership", requireAuthAPI(h.TransferOwnership))
 	mux.HandleFunc("POST /api/members/{id}/role", requireAuthAPI(h.UpdateMemberRole))

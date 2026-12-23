@@ -78,3 +78,17 @@ func (q *Queries) GetOIDCClientByOrganizationID(ctx context.Context, organizatio
 	)
 	return i, err
 }
+
+const updateOIDCClientRedirectURIs = `-- name: UpdateOIDCClientRedirectURIs :exec
+UPDATE oidc_clients SET redirect_uris = ? WHERE organization_id = ?
+`
+
+type UpdateOIDCClientRedirectURIsParams struct {
+	RedirectUris   string
+	OrganizationID string
+}
+
+func (q *Queries) UpdateOIDCClientRedirectURIs(ctx context.Context, arg UpdateOIDCClientRedirectURIsParams) error {
+	_, err := q.db.ExecContext(ctx, updateOIDCClientRedirectURIs, arg.RedirectUris, arg.OrganizationID)
+	return err
+}

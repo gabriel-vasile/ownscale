@@ -105,6 +105,10 @@ Other useful commands (from `e2e/frontend/`):
 - `passkey.spec.ts` signs up a throwaway `e2e-<random>` passkey user, signs
   back in with the same passkey, then deletes the account, which deletes its
   organization too.
+- `login-server.spec.ts` renames a throwaway passkey user's organization
+  (which has no devices) from Devices, checks the new login server answers
+  and the old one is gone, then deletes the account. It also registers a
+  device in the worker's organization and checks the rename is refused.
 - `settings-apply.spec.ts` checks that saved settings take effect inside the
   organization's headscale (which restarts on every save). DNS changes are
   read back from a real enrolled device's netmap (via `tscl-bridge`'s `dns`

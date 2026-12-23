@@ -37,6 +37,7 @@ import {
 } from '../api'
 import ClientDeviceDialog from '../components/ClientDeviceDialog'
 import CreateAuthKeyDialog from '../components/CreateAuthKeyDialog'
+import LoginServerCard from '../components/LoginServerCard'
 import WaitingDeviceDialog from '../components/WaitingDeviceDialog'
 import {
   AgentBadge,
@@ -364,6 +365,8 @@ export default function Machines() {
               )}
             </div>
           </div>
+
+          <LoginServerCard deviceCount={total} />
         </>
       )}
     </>

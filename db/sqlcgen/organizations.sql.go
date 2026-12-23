@@ -23,7 +23,7 @@ func (q *Queries) CountOrganizations(ctx context.Context) (int64, error) {
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations (id, subdomain, tailnet_label)
 VALUES (?, ?, ?)
-RETURNING id, subdomain, created_at, updated_at, tailnet_label
+RETURNING id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes
 `
 
 type CreateOrganizationParams struct {
@@ -41,6 +41,7 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TailnetLabel,
+		&i.SubdomainChanges,
 	)
 	return i, err
 }
@@ -55,7 +56,7 @@ func (q *Queries) DeleteOrganization(ctx context.Context, id string) error {
 }
 
 const getOrganization = `-- name: GetOrganization :one
-SELECT id, subdomain, created_at, updated_at, tailnet_label FROM organizations WHERE id = ?
+SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes FROM organizations WHERE id = ?
 `
 
 func (q *Queries) GetOrganization(ctx context.Context, id string) (Organization, error) {
@@ -67,12 +68,13 @@ func (q *Queries) GetOrganization(ctx context.Context, id string) (Organization,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TailnetLabel,
+		&i.SubdomainChanges,
 	)
 	return i, err
 }
 
 const getOrganizationBySubdomain = `-- name: GetOrganizationBySubdomain :one
-SELECT id, subdomain, created_at, updated_at, tailnet_label FROM organizations WHERE subdomain = ?
+SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes FROM organizations WHERE subdomain = ?
 `
 
 func (q *Queries) GetOrganizationBySubdomain(ctx context.Context, subdomain string) (Organization, error) {
@@ -84,12 +86,13 @@ func (q *Queries) GetOrganizationBySubdomain(ctx context.Context, subdomain stri
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TailnetLabel,
+		&i.SubdomainChanges,
 	)
 	return i, err
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, subdomain, created_at, updated_at, tailnet_label FROM organizations ORDER BY subdomain
+SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes FROM organizations ORDER BY subdomain
 `
 
 func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error) {
@@ -107,6 +110,7 @@ func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TailnetLabel,
+			&i.SubdomainChanges,
 		); err != nil {
 			return nil, err
 		}
@@ -119,4 +123,30 @@ func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error)
 		return nil, err
 	}
 	return items, nil
+}
+
+const renameOrganization = `-- name: RenameOrganization :execrows
+UPDATE organizations
+SET subdomain = ?1, subdomain_changes = subdomain_changes + 1
+WHERE id = ?2 AND subdomain = ?3 AND subdomain_changes < ?4
+`
+
+type RenameOrganizationParams struct {
+	NewSubdomain string
+	ID           string
+	OldSubdomain string
+	MaxChanges   int64
+}
+
+func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganizationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameOrganization,
+		arg.NewSubdomain,
+		arg.ID,
+		arg.OldSubdomain,
+		arg.MaxChanges,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

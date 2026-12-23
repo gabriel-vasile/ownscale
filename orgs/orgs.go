@@ -245,6 +245,9 @@ func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 		del: func(ctx context.Context) error {
 			return s.deleteOrg(ctx, org.ID, sub)
 		},
+		rename: func(ctx context.Context, new string) error {
+			return s.rename(ctx, org.ID, sub, new)
+		},
 		pushDERP: func(ctx context.Context, d DERPSettings) error {
 			return s.pushDERPMap(ctx, sub, &d)
 		},
@@ -535,7 +538,7 @@ func (s *Service) NextSubdomain(ctx context.Context, hint string) (_ string, err
 		if err != nil {
 			return "", err
 		}
-		if slices.Contains(s.cfg.FixedSubdomains, subdomain) {
+		if slices.Contains(s.cfg.FixedSubdomains, subdomain) || lookAlike(subdomain) != "" {
 			continue
 		}
 		free, err := s.subdomainFree(ctx, subdomain)
@@ -597,10 +600,7 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 	if err != nil {
 		return sqlcgen.Organization{}, err
 	}
-	redirectURIsJSON, err := json.Marshal([]string{
-		"https://" + subdomain + "." + s.cfg.BaseDomain + "/oidc/callback",
-		"https://" + subdomain + "." + s.cfg.BaseDomain + "/admin/oidc/callback",
-	})
+	redirectURIsJSON, err := redirectURIs(subdomain, s.cfg.BaseDomain)
 	if err != nil {
 		return sqlcgen.Organization{}, err
 	}
@@ -628,7 +628,7 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 		if !errors.Is(err, sql.ErrNoRows) {
 			return sqlcgen.Organization{}, err
 		}
-		org, err = s.insertOrganization(ctx, subdomain, label, clientID, string(clientSecretHash), string(redirectURIsJSON), hsConfig)
+		org, err = s.insertOrganization(ctx, subdomain, label, clientID, string(clientSecretHash), redirectURIsJSON, hsConfig)
 		if err != nil && strings.Contains(err.Error(), "organizations.tailnet_label") && attempt < maxLabelAttempts {
 			continue
 		}

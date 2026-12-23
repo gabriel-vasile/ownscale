@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs'
-import { lookup } from 'node:dns/promises'
-import { request } from 'node:https'
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/account'
-import { baseURL, caFile } from './connectivity/environment'
+import { getHost } from './support/hostRequest'
 import { confirmDialog } from './support/confirm'
 import { registerRealMachine, teardownRealMachine, type RealMachine } from './support/realMachine'
 
@@ -61,37 +58,6 @@ test('creating and deleting a funnel route', async ({ page, account }) => {
   }
 })
 
-// getFunnel GETs a public funnel URL. It connects to the console's address
-// with the funnel's name as SNI and Host, so the per-org funnel hostnames
-// don't need /etc/hosts entries. The certificate is validated against the
-// local dev CA, or the system store on public stacks (no caFile).
-async function getFunnel(hostname: string): Promise<{ status: number; body: string }> {
-  const consoleURL = new URL(baseURL)
-  const { address } = await lookup(consoleURL.hostname)
-  return new Promise((resolve, reject) => {
-    const req = request(
-      {
-        host: address,
-        port: consoleURL.port || 443,
-        path: '/',
-        servername: hostname,
-        headers: { Host: hostname },
-        ca: caFile ? readFileSync(caFile) : undefined,
-        timeout: 15_000,
-      },
-      (res) => {
-        let body = ''
-        res.setEncoding('utf8')
-        res.on('data', (chunk: string) => (body += chunk))
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }))
-      },
-    )
-    req.on('timeout', () => req.destroy(new Error(`GET https://${hostname}/ timed out`)))
-    req.on('error', reject)
-    req.end()
-  })
-}
-
 // createFunnel creates a funnel route through the Funnel page and returns
 // its public hostname.
 async function createFunnel(
@@ -129,7 +95,7 @@ test('a funnel works again after its internal funnel device is deleted', async (
       await expect
         .poll(
           async () => {
-            const res = await getFunnel(hostname)
+            const res = await getHost(hostname)
             return res.status === 200
               ? (JSON.parse(res.body) as { identity?: string }).identity
               : `HTTP ${res.status}: ${res.body.trim()}`
@@ -150,7 +116,7 @@ test('a funnel works again after its internal funnel device is deleted', async (
     await confirmDialog(page, 'Delete device and funnels')
     // The deletion waits for the funnel's tsnet server to close.
     await expect(funnelRow).toBeHidden({ timeout: 30_000 })
-    expect((await getFunnel(first)).status).toBe(404)
+    expect((await getHost(first)).status).toBe(404)
 
     // A new funnel registers a new internal machine and reaches the target.
     const second = await createFunnel(page, `rc${Date.now()}`, target.hostname, service.port)

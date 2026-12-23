@@ -154,6 +154,66 @@ func ValidateSubdomain(s string) (err error) {
 	return nil
 }
 
+// newSubdomainRe bounds chosen subdomains to 20 characters, as funnel hosts
+// put "<label>-<subdomain>" in one 63-character DNS label.
+var newSubdomainRe = regexp.MustCompile(`^[a-z0-9]{4,20}$`)
+
+// protectedWords can't appear in a chosen subdomain, so an organization's
+// login server can't pass for ownscale's own hosts or a login page.
+var protectedWords = []string{
+	"account", "admin", "api", "auth", "billing", "console", "derp", "dex",
+	"docs", "headscale", "login", "logout", "mail", "oauth", "oidc",
+	"ownscale", "password", "security", "signin", "signup", "sso", "status",
+	"support", "tailscale", "verify", "www",
+}
+
+// lookAlikeReplacer undoes common character substitutions, like "c0nsole".
+// 1 can stand for both l and i, so lookAlike tries both.
+var lookAlikeReplacer = strings.NewReplacer(
+	"0", "o", "3", "e", "4", "a", "5", "s", "7", "t", "rn", "m", "vv", "w",
+)
+
+// lookAlike returns the protected word s resembles, or "". Words of up to
+// four letters only count as a prefix, as they're inside too many unrelated
+// names (e.g. "index").
+func lookAlike(s string) string {
+	base := lookAlikeReplacer.Replace(s)
+	for _, v := range []string{s, strings.ReplaceAll(base, "1", "l"), strings.ReplaceAll(base, "1", "i")} {
+		for _, w := range protectedWords {
+			if strings.HasPrefix(v, w) || len(w) > 4 && strings.Contains(v, w) {
+				return w
+			}
+		}
+	}
+	return ""
+}
+
+// InvalidSubdomainError tells why a subdomain can't be chosen. Reason is
+// meant for the user.
+type InvalidSubdomainError struct {
+	Reason string
+}
+
+func (e *InvalidSubdomainError) Error() string { return e.Reason }
+
+// ValidateNewSubdomain reports whether an organization may switch to
+// subdomain s, with an *InvalidSubdomainError if not. It's stricter than
+// ValidateSubdomain, which older subdomains only had to pass.
+func ValidateNewSubdomain(s string) (err error) {
+	defer derrors.Wrap(&err, "orgs.ValidateNewSubdomain(%q)", s)
+
+	if !newSubdomainRe.MatchString(s) {
+		return &InvalidSubdomainError{"Use 4 to 20 lowercase letters and digits."}
+	}
+	if ValidateSubdomain(s) != nil {
+		return &InvalidSubdomainError{fmt.Sprintf("%q is reserved.", s)}
+	}
+	if w := lookAlike(s); w != "" {
+		return &InvalidSubdomainError{fmt.Sprintf("%q looks too much like %q.", s, w)}
+	}
+	return nil
+}
+
 // newHeadscaleConfig returns the initial config for an organization:
 // MagicDNS on, and the OIDC client credentials.
 func newHeadscaleConfig(oidc OIDCConfig) *HeadscaleConfig {

@@ -37,6 +37,8 @@ type OrgService struct {
 	sleep func(ctx context.Context) error
 	// del deletes the org; see Delete.
 	del func(ctx context.Context) error
+	// rename changes the org's subdomain; see Rename.
+	rename func(ctx context.Context, subdomain string) error
 	// pushDERP switches the org's running headscale to the DERP map of
 	// the given settings.
 	pushDERP func(ctx context.Context, d DERPSettings) error
@@ -47,6 +49,15 @@ type OrgService struct {
 func (o *OrgService) Delete(ctx context.Context) (err error) {
 	defer derrors.Wrap(&err, "o.Delete(%q)", o.subdomain)
 	return o.del(ctx)
+}
+
+// Rename changes o's subdomain, and so its login server, to subdomain. It
+// fails with ErrHasMachines once the tailnet has machines, ErrRenameLimit
+// after MaxSubdomainChanges, ErrSubdomainTaken, or an
+// *InvalidSubdomainError.
+func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
+	defer derrors.Wrap(&err, "o.Rename(%q, %q)", o.subdomain, subdomain)
+	return o.rename(ctx, subdomain)
 }
 
 // Sleep stops o's headscale to free its resources, closing its device

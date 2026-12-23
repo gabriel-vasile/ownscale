@@ -26,11 +26,29 @@ organization in one of three ways:
 Each organization has two URLs:
 
 - **Login server**: `https://<org>.<BASE_DOMAIN>`. Tailscale clients use it
-  to sign in. Its subdomain is generated when the organization is created.
+  to sign in. Its subdomain is generated when the organization is created,
+  and can be [changed](#login-server) until the first device joins.
   The [User Settings](/console/user-settings) page shows it.
 - **Content URL**: funnels are served from
   `https://<subdomain>-<org>.<CONTENT_DOMAIN>`. See
   [Content domain](/docs/self-hosting/content-domain/).
+
+## Login server
+
+An owner or admin can replace the generated login server with a friendlier
+name from [Devices](/console/devices), while the tailnet has no devices.
+Devices remember the URL they joined with and can't learn a new one, so the
+login server is fixed once the first device joins.
+
+- The old URL stops working right away, and another organization can take it.
+- Pre-auth keys keep working, but commands and scripts that pass the old
+  `--login-server` must be updated.
+- The tailnet name and all settings stay the same.
+
+Names are 4 to 20 lowercase letters and digits, and can change at most 3
+times. Names that resemble ownscale's own pages are refused, so a login
+server can't pass for a sign-in page: for example `console`, `myconsole`,
+`c0nsole`, `login…` or `auth…`.
 
 ## Auto-join
 
@@ -43,9 +61,6 @@ from [Invitations](/console/invitations), for the company of their own login:
 | Google | The Google Workspace domain. Personal Gmail accounts never match. |
 | SSO (OIDC) | The email domain, when the provider marks the email as verified. |
 
-Other logins (GitHub, Microsoft, passkeys) can't use auto-join; use
-invitations. Each company can auto-join only one organization.
-
 People who join this way start as members waiting for approval: they can't
 use the console or register devices until an owner or admin chooses
 **Approve** on [Users](/console/users). **Reject** deletes their account.
@@ -53,6 +68,24 @@ use the console or register devices until an owner or admin chooses
 A company domain isn't always one team. The sign-up page offers **Create a
 new organization**, which ignores auto-join, and someone waiting for approval
 can switch to their own organization from the waiting page.
+
+### Limitations
+
+- **Only Google Workspace and SSO logins.** GitHub, Microsoft and passkey
+  accounts can't turn auto-join on or join through it; invite them instead.
+  A passkey doesn't prove which company someone belongs to, so an owner who
+  signed up with a passkey needs an admin with a Google Workspace or SSO
+  login to turn it on.
+- **Your own company only.** An admin can turn it on only for the company of
+  the login they're signed in with, and each company can auto-join only one
+  organization.
+- **Sign in again after upgrading.** Admins who signed in before auto-join
+  existed must sign in once more before the option appears.
+- **One account per login.** Someone who signs in with Google and then with
+  SSO gets two separate accounts.
+- **A domain isn't a team.** Everyone at the company lands in the same
+  organization. Use invitations, or **Create a new organization**, for teams
+  that need their own tailnet.
 
 ## Host many organizations
 
