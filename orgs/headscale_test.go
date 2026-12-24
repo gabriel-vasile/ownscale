@@ -64,13 +64,12 @@ func TestBuildTailcfgDNS(t *testing.T) {
 			},
 		},
 		{
-			name: "records headscale rejects",
+			name: "records are normalized",
 			dns: DNSConfig{
 				MagicDNS:   true,
 				BaseDomain: "acme.ownscale",
 				ExtraRecords: []DNSRecord{
 					{Name: " a.example.com ", Type: "a", Value: "10.0.0.1"},
-					{Name: "alias.example.com", Type: "CNAME", Value: "a.example.com"},
 					{Name: "b.example.com", Type: "AAAA", Value: "fd00::1"},
 				},
 			},

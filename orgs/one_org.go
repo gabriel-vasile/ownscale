@@ -331,9 +331,6 @@ func validRecordValue(typ, value string) bool {
 	case "AAAA":
 		addr, err := netip.ParseAddr(value)
 		return err == nil && addr.Is6() && !addr.Is4In6()
-	case "CNAME":
-		_, ok := parseDomain(value)
-		return ok
 	}
 	return false
 }

@@ -285,12 +285,11 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 func ownscaleDNSToTypes(dns DNSConfig) types.DNSConfig {
 	records := make([]tailcfg.DNSRecord, 0, len(dns.ExtraRecords))
 	for _, r := range dns.ExtraRecords {
-		typ := strings.ToUpper(r.Type)
-		// Clients ignore CNAMEs, and headscale doesn't start with one.
-		if typ == "CNAME" {
-			continue
-		}
-		records = append(records, tailcfg.DNSRecord{Name: strings.TrimSpace(r.Name), Type: typ, Value: r.Value})
+		records = append(records, tailcfg.DNSRecord{
+			Name:  strings.TrimSpace(r.Name),
+			Type:  strings.ToUpper(r.Type),
+			Value: r.Value,
+		})
 	}
 	return types.DNSConfig{
 		MagicDNS:      dns.MagicDNS,

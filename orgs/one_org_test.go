@@ -115,7 +115,6 @@ func TestSetDNSSettingsPersistsAndMarksActive(t *testing.T) {
 		ExtraRecords: []DNSRecord{
 			{Name: "server.acme.headscale.internal", Type: "A", Value: "10.0.0.1"},
 			{Name: "server6.acme.headscale.internal", Type: "AAAA", Value: "fd7a:115c:a1e0::1"},
-			{Name: "alias.acme.headscale.internal", Type: "CNAME", Value: "server.acme.headscale.internal"},
 		},
 	}
 	// Split domains are stored in canonical form; the base domain is fixed.
@@ -156,7 +155,6 @@ func TestSetDNSSettingsRejectsInvalidInput(t *testing.T) {
 		{"A record with text", withRecord(DNSRecord{Name: "a.example.com", Type: "A", Value: "notanip"})},
 		{"A record with IPv6", withRecord(DNSRecord{Name: "a.example.com", Type: "A", Value: "::1"})},
 		{"AAAA record with IPv4", withRecord(DNSRecord{Name: "a.example.com", Type: "AAAA", Value: "1.2.3.4"})},
-		{"CNAME with IP", withRecord(DNSRecord{Name: "a.example.com", Type: "CNAME", Value: "bad target!"})},
 		{"unknown record type", withRecord(DNSRecord{Name: "a.example.com", Type: "MX", Value: "mail.example.com"})},
 		{"empty search domain", DNSConfig{SearchDomains: []string{""}}},
 		{"search domain with space", DNSConfig{SearchDomains: []string{"bad domain!"}}},

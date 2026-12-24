@@ -18,7 +18,7 @@ import { CopyIcon } from '../components/CopyButton'
 import { rawTextProps } from '../lib/inputProps'
 import { docPageURL } from '../lib/faq'
 
-const RECORD_TYPES = ['A', 'AAAA', 'CNAME']
+const RECORD_TYPES = ['A', 'AAAA']
 
 // ListEditor renders a simple list of chips with per-item remove buttons
 // plus an inline add form, reused for nameservers and search domains
