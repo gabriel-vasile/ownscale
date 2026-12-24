@@ -17,7 +17,7 @@
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@headlessui/react": "^2.2.10",
     "@simplewebauthn/browser": "^14.2.0",
-    "@tailscale/connect": "1.105.194-ta967b7d81-ged5f6de49",
+    "@tailscale/connect": "1.107.198-t833ca5098-gff28f835a",
     "@tanstack/react-query": "^5.108.9",
     "diff": "^9.0.0",
     "lucide-react": "^1.94.0",

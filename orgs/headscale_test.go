@@ -63,6 +63,27 @@ func TestBuildTailcfgDNS(t *testing.T) {
 				ExtraRecords: []tailcfg.DNSRecord{},
 			},
 		},
+		{
+			name: "records headscale rejects",
+			dns: DNSConfig{
+				MagicDNS:   true,
+				BaseDomain: "acme.ownscale",
+				ExtraRecords: []DNSRecord{
+					{Name: " a.example.com ", Type: "a", Value: "10.0.0.1"},
+					{Name: "alias.example.com", Type: "CNAME", Value: "a.example.com"},
+					{Name: "b.example.com", Type: "AAAA", Value: "fd00::1"},
+				},
+			},
+			want: &tailcfg.DNSConfig{
+				Proxied: true,
+				Routes:  map[string][]*dnstype.Resolver{},
+				Domains: []string{"acme.ownscale"},
+				ExtraRecords: []tailcfg.DNSRecord{
+					{Name: "a.example.com", Type: "A", Value: "10.0.0.1"},
+					{Name: "b.example.com", Type: "AAAA", Value: "fd00::1"},
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

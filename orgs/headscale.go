@@ -283,9 +283,14 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 // ownscaleDNSToTypes converts the ownscale DNS config representation to
 // headscale's types.DNSConfig so it can be passed to buildTailcfgDNS.
 func ownscaleDNSToTypes(dns DNSConfig) types.DNSConfig {
-	records := make([]tailcfg.DNSRecord, len(dns.ExtraRecords))
-	for i, r := range dns.ExtraRecords {
-		records[i] = tailcfg.DNSRecord{Name: r.Name, Type: r.Type, Value: r.Value}
+	records := make([]tailcfg.DNSRecord, 0, len(dns.ExtraRecords))
+	for _, r := range dns.ExtraRecords {
+		typ := strings.ToUpper(r.Type)
+		// Clients ignore CNAMEs, and headscale doesn't start with one.
+		if typ == "CNAME" {
+			continue
+		}
+		records = append(records, tailcfg.DNSRecord{Name: strings.TrimSpace(r.Name), Type: typ, Value: r.Value})
 	}
 	return types.DNSConfig{
 		MagicDNS:      dns.MagicDNS,
