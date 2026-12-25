@@ -105,10 +105,10 @@ test('a colleague sees whose organization it is, asks to join and is approved', 
   expect(await orgDomain(colleaguePage)).toBe(org)
 })
 
-test('a colleague withdraws their request and creates their own organization', async () => {
+test('a colleague deletes their pending account and creates their own organization', async () => {
   await colleaguePage.getByRole('button', { name: 'Request to join' }).click()
-  await colleaguePage.getByRole('button', { name: 'Withdraw request' }).click()
-  await confirmDialog(colleaguePage, 'Withdraw request')
+  await colleaguePage.getByRole('button', { name: 'Delete my account' }).click()
+  await confirmDialog(colleaguePage, 'Delete my account')
   await expect(colleaguePage).toHaveURL(/\/login$/)
   expect((await members(ownerPage)).map((m) => m.email)).toEqual([owner])
 

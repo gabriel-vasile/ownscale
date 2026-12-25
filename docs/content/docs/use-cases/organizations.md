@@ -69,8 +69,9 @@ People who ask to join start as members waiting for approval: they can't use
 the console or register devices until an owner or admin chooses
 **Approve** on [Users](/console/users). **Reject** deletes their account.
 
-Someone waiting for approval can change their mind with **Withdraw request**,
-which deletes their account. They get the same choice when they next sign in.
+Someone waiting for approval can change their mind with **Delete my account**,
+which also withdraws their request. They get the same choice when they next
+sign in.
 
 ### Limitations
 

@@ -35,13 +35,13 @@ export default function PendingApproval() {
     }
   }
 
-  const handleWithdraw = async () => {
+  const handleDeleteAccount = async () => {
     const ok = await confirm({
-      title: 'Withdraw your request to join?',
+      title: 'Delete your account?',
       consequences: [
-        'This account is deleted. Sign in again to create your own organization or ask again.',
+        'Your request to join is withdrawn. Sign in again to create your own organization or ask again.',
       ],
-      confirmLabel: 'Withdraw request',
+      confirmLabel: 'Delete my account',
     })
     if (!ok) return
     await run(async () => {
@@ -84,9 +84,9 @@ export default function PendingApproval() {
               type="button"
               className="btn btn-ghost btn-sm"
               disabled={busy}
-              onClick={() => void handleWithdraw()}
+              onClick={() => void handleDeleteAccount()}
             >
-              Withdraw request
+              Delete my account
             </button>
           </div>
         </div>
