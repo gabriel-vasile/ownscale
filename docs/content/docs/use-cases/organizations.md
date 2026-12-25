@@ -61,13 +61,16 @@ from [Invitations](/console/invitations), for the company of their own login:
 | Google | The Google Workspace domain. Personal Gmail accounts never match. |
 | SSO (OIDC) | The email domain, when the provider marks the email as verified. |
 
-People who join this way start as members waiting for approval: they can't
-use the console or register devices until an owner or admin chooses
+The first time a colleague signs in, Ownscale shows them your organization's
+login server and its owner's name and email address. They choose **Request to
+join** or **Create my own organization**; no account exists until they do.
+
+People who ask to join start as members waiting for approval: they can't use
+the console or register devices until an owner or admin chooses
 **Approve** on [Users](/console/users). **Reject** deletes their account.
 
-A company domain isn't always one team. The sign-up page offers **Create a
-new organization**, which ignores auto-join, and someone waiting for approval
-can switch to their own organization from the waiting page.
+Someone waiting for approval can change their mind with **Withdraw request**,
+which deletes their account. They get the same choice when they next sign in.
 
 ### Limitations
 
@@ -83,8 +86,8 @@ can switch to their own organization from the waiting page.
   existed must sign in once more before the option appears.
 - **One account per login.** Someone who signs in with Google and then with
   SSO gets two separate accounts.
-- **A domain isn't a team.** Everyone at the company lands in the same
-  organization. Use invitations, or **Create a new organization**, for teams
+- **A domain isn't a team.** Everyone at the company is offered the same
+  organization. Use invitations, or **Create my own organization**, for teams
   that need their own tailnet.
 
 ## Host many organizations

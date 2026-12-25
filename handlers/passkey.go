@@ -16,7 +16,6 @@ import (
 	"github.com/gabriel-vasile/ownscale/auth/passkey"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/funnelproxy"
-	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 const passkeyProvider = "passkey"
@@ -81,7 +80,7 @@ func (h *Handlers) saveCeremony(w http.ResponseWriter, r *http.Request, c passke
 		return false
 	}
 	tok, err := h.passkeySessions.save(c)
-	if errors.Is(err, errTooManyCeremonies) {
+	if errors.Is(err, errStoreFull) {
 		h.logger.Warn("passkey ceremony store full")
 		h.writeError(w, http.StatusServiceUnavailable, "too many sign-ins in progress, try again in a moment")
 		return false
@@ -103,7 +102,7 @@ func (h *Handlers) takePasskeyCeremony(w http.ResponseWriter, r *http.Request) (
 		h.writeError(w, http.StatusBadRequest, "no passkey ceremony in progress")
 		return passkeyCeremony{}, false
 	}
-	ceremony, ok := h.passkeySessions.take(c.Value)
+	ceremony, _, ok := h.passkeySessions.take(c.Value)
 	if !ok {
 		h.writeError(w, http.StatusBadRequest, "passkey ceremony expired, please try again")
 		return passkeyCeremony{}, false
@@ -232,28 +231,7 @@ func (h *Handlers) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request)
 		EmailVerified:  0,
 	}, ceremony.Next)
 	if err != nil {
-		if invErr, ok := errors.AsType[*inviteInvalidError](err); ok {
-			h.writeError(w, http.StatusGone, invErr.Error())
-			return
-		}
-		if errors.Is(err, orgs.ErrMaxOrgs) {
-			h.writeError(w, http.StatusForbidden, errMaxOrgsMessage)
-			return
-		}
-		if errors.Is(err, orgs.ErrClientLimit) {
-			h.writeError(w, http.StatusTooManyRequests, err.Error())
-			return
-		}
-		if errors.Is(err, errHeadscaleUnavailable) || errors.Is(err, orgs.ErrNotRunning) {
-			h.logger.Warn("sign-up: create headscale user", "error", err)
-			h.writeError(w, http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
-			return
-		}
-		if errors.Is(err, errUsernameTaken) {
-			h.writeError(w, http.StatusConflict, "that username is already taken in this organization")
-			return
-		}
-		h.serverError(w, r, err)
+		h.writeSignUpError(w, r, err)
 		return
 	}
 	if _, err := h.queries.CreateWebauthnCredential(ctx, passkey.CredentialParams(xid.New().String(), user.ID, ceremony.Name, *cred)); err != nil {

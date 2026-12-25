@@ -116,3 +116,12 @@ staticPasswords:
     hash: "$2b$12$393bqrQ./sduEOViwHyF7.1JBDkXUkUfFze/dj2P0GP7/Cgx4R3WW"
     username: "free9"
     userID: "5e3c1a7d-2b9f-4c61-8a0e-000000000009"
+  # Their own domain, as an auto-join rule catches every new login at one.
+  - email: "owner@autojoin.test"
+    hash: "$2b$12$393bqrQ./sduEOViwHyF7.1JBDkXUkUfFze/dj2P0GP7/Cgx4R3WW"
+    username: "owner"
+    userID: "b7d2f0c4-6a15-4e3b-9f28-000000000001"
+  - email: "colleague@autojoin.test"
+    hash: "$2b$12$393bqrQ./sduEOViwHyF7.1JBDkXUkUfFze/dj2P0GP7/Cgx4R3WW"
+    username: "colleague"
+    userID: "b7d2f0c4-6a15-4e3b-9f28-000000000002"

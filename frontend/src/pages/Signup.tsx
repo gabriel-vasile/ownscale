@@ -22,9 +22,6 @@ export default function Signup() {
   const alreadyAuthed = !loading && !!user
   // Invites only apply to new accounts, so signing in can't accept one.
   const isInvite = !!next && next.startsWith('/invite/')
-  // Skips auto-join, for another team at a company that already has an
-  // organization. Must match newOrgNext in handlers/auth.go.
-  const isNewOrg = next === '/new-org'
 
   const [passkeySupported] = useState(() => browserSupportsWebAuthn())
   const [passkeyBusy, setPasskeyBusy] = useState(false)
@@ -79,11 +76,7 @@ export default function Signup() {
               Ownscale
             </a>
           </h1>
-          <p className="mb-6 text-base-content/70">
-            {isNewOrg
-              ? "Your account will get its own new organization, even if your company's already has one."
-              : 'Create an account to continue.'}
-          </p>
+          <p className="mb-6 text-base-content/70">Create an account to continue.</p>
 
           <ErrorAlert error={passkeyError} />
 
@@ -128,18 +121,10 @@ export default function Signup() {
             <SSOButtons verb="Sign up" next={next} />
           </div>
 
-          {!isInvite && !isNewOrg && (
-            <p className="mt-6 text-sm">
-              Setting up for a different team than your company&apos;s organization?{' '}
-              <Link to="/signup?next=%2Fnew-org" className="link link-primary">
-                Create a new organization
-              </Link>
-            </p>
-          )}
           {!isInvite && (
             <p className="mt-6 text-sm">
               Already have an account?{' '}
-              <Link to={`/login${nextQuery(isNewOrg ? null : next)}`} className="link link-primary">
+              <Link to={`/login${nextQuery(next)}`} className="link link-primary">
                 Sign in
               </Link>
             </p>

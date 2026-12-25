@@ -17,14 +17,20 @@ export interface Account {
   invitee: string
 }
 
-// signIn signs page in through Dex as email, starting from /login.
+// signIn signs page in through Dex as email, starting from /login, and
+// waits for the console.
 export async function signIn(page: Page, email: string): Promise<void> {
+  await submitSignIn(page, email)
+  await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 30_000 })
+}
+
+// submitSignIn is signIn for a login that may end somewhere else.
+export async function submitSignIn(page: Page, email: string): Promise<void> {
   await page.goto('/login')
   await page.getByRole('link', { name: 'Sign in with SSO' }).click()
   await page.locator('#login').fill(email)
   await page.locator('#password').fill(dexPassword)
   await page.locator('#submit-login').click()
-  await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 30_000 })
 }
 
 // defaultAuthRestrictions is the empty OIDC login allowlist (orgs.go's

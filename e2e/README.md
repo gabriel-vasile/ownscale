@@ -43,6 +43,7 @@ or `E2E_DEX_PASSWORD`):
 | frontend workers 0-2 | eeee, ffff, gggg (invite invitee0-2@ownscale.test) |
 | ssh suite | hhhh |
 | spare, for manual use | iiii, jjjj |
+| `auto-join.spec.ts` | owner@autojoin.test, colleague@autojoin.test (random organizations) |
 
 A new user whose email local-part is in `OWNSCALE_FIXED_SUBDOMAINS` gets that
 subdomain, so `aaaa@ownscale.test` always lands on `aaaa`, whatever order
@@ -105,6 +106,12 @@ Other useful commands (from `e2e/frontend/`):
 - `passkey.spec.ts` signs up a throwaway `e2e-<random>` passkey user, signs
   back in with the same passkey, then deletes the account, which deletes its
   organization too.
+- `auto-join.spec.ts` turns on auto-join for `autojoin.test` and signs up a
+  colleague, who asks to join or creates their own organization. The domain is
+  only used there, because a rule applies to every new login at its domain.
+  Both accounts are deleted afterwards. Deployed stacks' Dex needs both users
+  too. After pulling a change to `etc/dex/config.yaml`, run
+  `docker compose restart dex`.
 - `login-server.spec.ts` renames a throwaway passkey user's organization
   (which has no devices) from Devices, checks the new login server answers
   and the old one is gone, then deletes the account. It also registers a

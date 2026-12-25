@@ -384,6 +384,35 @@ export function updateLoginServer(subdomain: string) {
   })
 }
 
+export interface PendingSignUpOwner {
+  name: string
+  email: string
+  // Whether the owner's login provider vouched for email.
+  emailVerified: boolean
+}
+
+// PendingSignUp is a first login that matched a join rule and has no account
+// until the person makes a SignUpChoice.
+export interface PendingSignUp {
+  email: string
+  domain: string
+  organizationDomain: string
+  owners: PendingSignUpOwner[]
+}
+
+export type SignUpChoice = 'join' | 'new-org'
+
+export function getPendingSignUp(signal?: AbortSignal) {
+  return request<PendingSignUp>('/api/pending-signup', { signal })
+}
+
+export function completePendingSignUp(choice: SignUpChoice) {
+  return request<{ ok: boolean }>('/api/pending-signup', {
+    method: 'POST',
+    body: JSON.stringify({ choice }),
+  })
+}
+
 // JoinRule lets anyone whose login proves domain through provider sign up
 // into the organization, pending approval.
 export interface JoinRule {

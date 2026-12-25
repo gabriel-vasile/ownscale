@@ -36,10 +36,6 @@ const nextCookieName = "__Host-ownscale_next"
 // the redirect to the upstream IdP and back.
 const nextCookieMaxAge = 10 * 60 // 10 minutes, in seconds
 
-// newOrgNext is the next path of a sign-up that wants its own organization
-// even if a join rule matches, e.g. another team at the same company.
-const newOrgNext = "/new-org"
-
 func isInviteAcceptPath(next string) bool {
 	return strings.HasPrefix(next, "/invite/")
 }
@@ -84,25 +80,12 @@ func subdomainHint(u sqlcgen.CreateUserParams) string {
 // createNewUser creates a brand-new user row, always with a resolved
 // organization and role: the invite's organization+role (when next points
 // at an invite-accept path, consuming the invite atomically with user
-// creation), else a matching join rule's organization+role pending
-// approval, else a freshly created organization with the owner role.
+// creation), else a freshly created organization with the owner role.
 func (h *Handlers) createNewUser(ctx context.Context, params sqlcgen.CreateUserParams, next string) (_ sqlcgen.User, err error) {
 	defer derrors.Wrap(&err, "h.createNewUser(%q)", next)
 
 	token, isInvite := inviteTokenFromNext(next)
 	if !isInvite {
-		if next != newOrgNext && params.JoinKey != "" {
-			rule, err := h.queries.GetJoinRule(ctx, sqlcgen.GetJoinRuleParams{
-				Provider:   params.Provider,
-				MatchValue: params.JoinKey,
-			})
-			if err == nil {
-				return h.createJoiningUser(ctx, params, rule)
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return sqlcgen.User{}, err
-			}
-		}
 		subdomain, err := h.orgs.NextSubdomain(ctx, subdomainHint(params))
 		if err != nil {
 			return sqlcgen.User{}, err
@@ -236,6 +219,27 @@ func (h *Handlers) checkPasskeyUsername(ctx context.Context, q *sqlcgen.Queries,
 	return nil
 }
 
+// writeSignUpError responds to a failure to create a user.
+func (h *Handlers) writeSignUpError(w http.ResponseWriter, r *http.Request, err error) {
+	if invErr, ok := errors.AsType[*inviteInvalidError](err); ok {
+		h.writeError(w, http.StatusGone, invErr.Error())
+		return
+	}
+	switch {
+	case errors.Is(err, orgs.ErrMaxOrgs):
+		h.writeError(w, http.StatusForbidden, errMaxOrgsMessage)
+	case errors.Is(err, orgs.ErrClientLimit):
+		h.writeError(w, http.StatusTooManyRequests, err.Error())
+	case errors.Is(err, errHeadscaleUnavailable), errors.Is(err, orgs.ErrNotRunning):
+		h.logger.Warn("sign-up: create headscale user", "error", err)
+		h.writeError(w, http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
+	case errors.Is(err, errUsernameTaken):
+		h.writeError(w, http.StatusConflict, "that username is already taken in this organization")
+	default:
+		h.serverError(w, r, err)
+	}
+}
+
 // AuthProviders reports which upstream login providers are configured, so
 // the login page can render each button accordingly (greyed out with an
 // explanatory tooltip when disabled, rather than a dead link). Public:
@@ -254,7 +258,7 @@ func (h *Handlers) AuthProviders(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) BeginAuth(w http.ResponseWriter, r *http.Request) {
 	next := r.URL.Query().Get("next")
 	// Always overwrite: an abandoned earlier sign-in may have left a next
-	// (e.g. /new-org or an invite) that must not apply to this one.
+	// (e.g. an invite) that must not apply to this one.
 	maxAge := nextCookieMaxAge
 	if next == "" {
 		maxAge = -1
@@ -342,7 +346,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		user, err = h.createNewUser(ctx, sqlcgen.CreateUserParams{
+		params := sqlcgen.CreateUserParams{
 			ID:             xid.New().String(),
 			Provider:       gothUser.Provider,
 			ProviderUserID: gothUser.UserID,
@@ -351,26 +355,25 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			AvatarUrl:      gothUser.AvatarURL,
 			EmailVerified:  boolToInt64(emailVerified),
 			JoinKey:        joinKey(gothUser),
-		}, next)
+		}
+		if _, isInvite := inviteTokenFromNext(next); !isInvite {
+			rule, ok, err := h.matchingJoinRule(ctx, params)
+			if err != nil {
+				h.serverError(w, r, err)
+				return
+			}
+			if ok {
+				h.askToJoin(w, r, pendingSignUp{
+					params:         params,
+					groups:         groupsFromGothUser(gothUser),
+					organizationID: rule.OrganizationID,
+				})
+				return
+			}
+		}
+		user, err = h.createNewUser(ctx, params, next)
 		if err != nil {
-			if invErr, ok := errors.AsType[*inviteInvalidError](err); ok {
-				h.writeError(w, http.StatusGone, invErr.Error())
-				return
-			}
-			if errors.Is(err, orgs.ErrMaxOrgs) {
-				h.writeError(w, http.StatusForbidden, errMaxOrgsMessage)
-				return
-			}
-			if errors.Is(err, orgs.ErrClientLimit) {
-				h.writeError(w, http.StatusTooManyRequests, err.Error())
-				return
-			}
-			if errors.Is(err, errHeadscaleUnavailable) || errors.Is(err, orgs.ErrNotRunning) {
-				h.logger.Warn("sign-up: create headscale user", "error", err)
-				h.writeError(w, http.StatusServiceUnavailable, "headscale is unavailable right now, try again in a moment")
-				return
-			}
-			h.serverError(w, r, err)
+			h.writeSignUpError(w, r, err)
 			return
 		}
 	case err != nil:
@@ -392,24 +395,31 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 
 	// Failing the login keeps a user removed from a group from passing
 	// headscale's allowed_groups check with stale groups.
-	groups, err := json.Marshal(groupsFromGothUser(gothUser))
-	if err != nil {
+	if err := h.recordOAuthLogin(ctx, user.ID, groupsFromGothUser(gothUser)); err != nil {
 		h.serverError(w, r, err)
 		return
-	}
-	if err := h.queries.UpdateUserUpstreamGroups(ctx, sqlcgen.UpdateUserUpstreamGroupsParams{
-		UpstreamGroups: string(groups),
-		ID:             user.ID,
-	}); err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-
-	if err := h.queries.TouchUserLastLogin(ctx, user.ID); err != nil {
-		h.logger.Error("touch user last login", "error", err)
 	}
 
 	h.finishLogin(w, r, user, next)
+}
+
+// recordOAuthLogin saves the groups userID's login reported and when it
+// happened.
+func (h *Handlers) recordOAuthLogin(ctx context.Context, userID string, groups []string) error {
+	groupsJSON, err := json.Marshal(groups)
+	if err != nil {
+		return err
+	}
+	if err := h.queries.UpdateUserUpstreamGroups(ctx, sqlcgen.UpdateUserUpstreamGroupsParams{
+		UpstreamGroups: string(groupsJSON),
+		ID:             userID,
+	}); err != nil {
+		return err
+	}
+	if err := h.queries.TouchUserLastLogin(ctx, userID); err != nil {
+		h.logger.Error("touch user last login", "error", err)
+	}
+	return nil
 }
 
 // isSafeNext reports whether next is a same-origin path that is safe to

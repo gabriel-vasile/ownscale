@@ -17,6 +17,7 @@ import Funnel from './pages/Funnel'
 import PreAuthKeys from './pages/PreAuthKeys'
 import UserSettings from './pages/UserSettings'
 import AcceptInvite from './pages/AcceptInvite'
+import JoinOrganization from './pages/JoinOrganization'
 import PendingApproval from './pages/PendingApproval'
 import { PageSpinner } from './components/ui'
 import NotFound from './pages/NotFound'
@@ -43,8 +44,7 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />
-      {/* Where a sign-up that asked for its own organization lands. */}
-      <Route path="/new-org" element={<Navigate to="/" replace />} />
+      <Route path="/join" element={<JoinOrganization />} />
       <Route
         path="/"
         element={

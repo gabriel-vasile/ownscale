@@ -45,7 +45,8 @@ type Handlers struct {
 	docs            http.Handler
 	landing         http.Handler
 	webauthn        *webauthn.WebAuthn
-	passkeySessions *passkeyCeremonyStore
+	passkeySessions *onetimeStore[passkeyCeremony]
+	pendingSignUps  *onetimeStore[pendingSignUp]
 	authProviders   authProvidersStatus
 }
 
@@ -116,7 +117,8 @@ func New(
 		docs:            docsite.Handler(baseDomain, cfg.Development),
 		landing:         docsite.LandingHandler(baseDomain, cfg.ContentDomain),
 		webauthn:        wa,
-		passkeySessions: newPasskeyCeremonyStore(),
+		passkeySessions: newOnetimeStore[passkeyCeremony](passkeyCeremonyTTL, maxPasskeyCeremonies),
+		pendingSignUps:  newOnetimeStore[pendingSignUp](pendingSignUpTTL, maxPendingSignUps),
 		authProviders: authProvidersStatus{
 			OIDC:      cfg.Auth.UpstreamOIDC.Enabled(),
 			Google:    cfg.Auth.Google.Enabled(),

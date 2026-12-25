@@ -60,22 +60,20 @@ func TestJoinKey(t *testing.T) {
 	}
 }
 
-// TestAuthCallbackJoinRules verifies where a first login lands when the
-// organization has an auto-join rule for acme.com.
+// TestAuthCallbackJoinRules verifies where a first login that isn't asked
+// whether to join lands when the organization has an auto-join rule for
+// acme.com.
 func TestAuthCallbackJoinRules(t *testing.T) {
 	tests := []struct {
-		name        string
-		email       string
-		verified    bool
-		next        string
-		wantJoin    bool
-		wantRole    string
-		wantPending bool
+		name     string
+		email    string
+		verified bool
+		next     string
+		wantJoin bool
+		wantRole string
 	}{
-		{name: "matching domain joins pending", email: "new@acme.com", verified: true, wantJoin: true, wantRole: RoleMember, wantPending: true},
 		{name: "other domain gets own org", email: "new@other.com", verified: true, wantRole: RoleOwner},
 		{name: "unverified email gets own org", email: "new@acme.com", wantRole: RoleOwner},
-		{name: "new-org intent skips rule", email: "new@acme.com", verified: true, next: newOrgNext, wantRole: RoleOwner},
 		{name: "invite wins over rule", email: "new@acme.com", verified: true, next: "/invite/testtoken", wantJoin: true, wantRole: RoleAdmin},
 	}
 	for _, tt := range tests {
@@ -137,8 +135,8 @@ func TestAuthCallbackJoinRules(t *testing.T) {
 			if user.Role != tt.wantRole {
 				t.Errorf("Role = %q, want %q", user.Role, tt.wantRole)
 			}
-			if pending := user.PendingApproval != 0; pending != tt.wantPending {
-				t.Errorf("pending = %v, want %v", pending, tt.wantPending)
+			if user.PendingApproval != 0 {
+				t.Error("user is pending approval, want approved")
 			}
 		})
 	}

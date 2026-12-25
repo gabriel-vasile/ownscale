@@ -14,7 +14,7 @@ const approvalPollMs = 10_000
 // auto-join and waits for an admin's approval.
 export default function PendingApproval() {
   usePageTitle('Waiting for approval')
-  const { user, refresh } = useAuth()
+  const { user, organization, refresh } = useAuth()
   const confirm = useConfirm()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,16 +35,18 @@ export default function PendingApproval() {
     }
   }
 
-  const handleNewOrg = async () => {
+  const handleWithdraw = async () => {
     const ok = await confirm({
-      title: 'Create your own organization instead?',
-      consequences: ['This account is deleted; sign up again to get a new organization.'],
-      confirmLabel: 'Continue',
+      title: 'Withdraw your request to join?',
+      consequences: [
+        'This account is deleted. Sign in again to create your own organization or ask again.',
+      ],
+      confirmLabel: 'Withdraw request',
     })
     if (!ok) return
     await run(async () => {
       await deleteAccount()
-      window.location.assign('/signup?next=%2Fnew-org')
+      window.location.assign('/login')
     })
   }
 
@@ -57,8 +59,11 @@ export default function PendingApproval() {
             Ownscale
           </h1>
           <p className="mb-6 text-base-content/70">
-            You signed in as {user?.Email} and joined the organization for{' '}
-            {user?.JoinKey || 'your company'}. An admin needs to approve you before you can use it.
+            You signed in as {user?.Email} and asked to join{' '}
+            <span className="inline-block max-w-full break-words">
+              <span className="font-mono">{organization?.Domain}</span>.
+            </span>{' '}
+            An admin needs to approve you before you can use it.
           </p>
           <ErrorAlert error={error} />
           <div className="flex flex-col gap-2">
@@ -79,9 +84,9 @@ export default function PendingApproval() {
               type="button"
               className="btn btn-ghost btn-sm"
               disabled={busy}
-              onClick={() => void handleNewOrg()}
+              onClick={() => void handleWithdraw()}
             >
-              Not your team? Create your own organization
+              Withdraw request
             </button>
           </div>
         </div>

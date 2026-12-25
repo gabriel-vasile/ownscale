@@ -7,76 +7,67 @@ import (
 	"time"
 )
 
-func TestPasskeyCeremonyStoreSaveAndTake(t *testing.T) {
-	s := newPasskeyCeremonyStore()
-	tok, err := s.save(passkeyCeremony{Email: "a@example.com"})
+func TestOnetimeStoreTake(t *testing.T) {
+	s := newOnetimeStore[string](time.Minute, 10)
+	tok, err := s.save("a")
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	got, ok := s.take(tok)
-	if !ok {
-		t.Fatal("take: want ok=true")
+	if got, ok := s.peek(tok); !ok || got != "a" {
+		t.Fatalf("peek = %q, %v, want a, true", got, ok)
 	}
-	if got.Email != "a@example.com" {
-		t.Errorf("Email = %q, want %q", got.Email, "a@example.com")
+	got, restore, ok := s.take(tok)
+	if !ok || got != "a" {
+		t.Fatalf("take = %q, %v, want a, true", got, ok)
 	}
-
-	// A ceremony can only be completed once.
-	if _, ok := s.take(tok); ok {
-		t.Error("take again: want ok=false, ceremonies are single-use")
+	if _, _, ok := s.take(tok); ok {
+		t.Error("take again: want ok=false, entries are single-use")
 	}
-}
-
-func TestPasskeyCeremonyStoreUnknownToken(t *testing.T) {
-	s := newPasskeyCeremonyStore()
-	if _, ok := s.take("does-not-exist"); ok {
-		t.Error("take unknown token: want ok=false")
+	restore()
+	if _, _, ok := s.take(tok); !ok {
+		t.Error("take after restore: want ok=true")
 	}
 }
 
-// TestPasskeyCeremonyStoreFull verifies a full store makes room by dropping
-// expired ceremonies, and refuses new ones otherwise.
-func TestPasskeyCeremonyStoreFull(t *testing.T) {
-	tests := []struct {
-		name    string
-		age     time.Duration
-		wantErr error
-	}{
-		{"all live", 0, errTooManyCeremonies},
-		{"all expired", 2 * passkeyCeremonyTTL, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := newPasskeyCeremonyStore()
-			created := time.Now().Add(-tt.age)
-			for i := range maxPasskeyCeremonies {
-				s.byTok[strconv.Itoa(i)] = passkeyCeremony{CreatedAt: created}
+func TestOnetimeStoreMissing(t *testing.T) {
+	s := newOnetimeStore[string](time.Minute, 10)
+	s.byTok["expired"] = onetimeEntry[string]{value: "a", createdAt: time.Now().Add(-2 * time.Minute)}
+	for _, tok := range []string{"unknown", "expired"} {
+		t.Run(tok, func(t *testing.T) {
+			if _, ok := s.peek(tok); ok {
+				t.Error("peek: want ok=false")
 			}
-			_, err := s.save(passkeyCeremony{})
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("save: err = %v, want %v", err, tt.wantErr)
-			}
-			if len(s.byTok) > maxPasskeyCeremonies {
-				t.Errorf("store holds %d ceremonies, want at most %d", len(s.byTok), maxPasskeyCeremonies)
+			if _, _, ok := s.take(tok); ok {
+				t.Error("take: want ok=false")
 			}
 		})
 	}
 }
 
-func TestPasskeyCeremonyStoreExpiry(t *testing.T) {
-	s := newPasskeyCeremonyStore()
-	tok, err := s.save(passkeyCeremony{Email: "old@example.com"})
-	if err != nil {
-		t.Fatalf("save: %v", err)
+// TestOnetimeStoreFull verifies a full store makes room by dropping expired
+// entries, and refuses new ones otherwise.
+func TestOnetimeStoreFull(t *testing.T) {
+	const maxEntries = 10
+	tests := []struct {
+		name    string
+		age     time.Duration
+		wantErr error
+	}{
+		{"all live", 0, errStoreFull},
+		{"all expired", 2 * time.Minute, nil},
 	}
-	// Simulate the ceremony having been created well before the TTL.
-	s.mu.Lock()
-	c := s.byTok[tok]
-	c.CreatedAt = time.Now().Add(-2 * passkeyCeremonyTTL)
-	s.byTok[tok] = c
-	s.mu.Unlock()
-
-	if _, ok := s.take(tok); ok {
-		t.Error("take expired token: want ok=false")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newOnetimeStore[string](time.Minute, maxEntries)
+			for i := range maxEntries {
+				s.byTok[strconv.Itoa(i)] = onetimeEntry[string]{createdAt: time.Now().Add(-tt.age)}
+			}
+			if _, err := s.save(""); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("save: err = %v, want %v", err, tt.wantErr)
+			}
+			if len(s.byTok) > maxEntries {
+				t.Errorf("store holds %d entries, want at most %d", len(s.byTok), maxEntries)
+			}
+		})
 	}
 }
