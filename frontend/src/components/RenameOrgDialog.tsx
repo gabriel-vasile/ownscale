@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { errorMessage, getLoginServer, updateLoginServer } from '../api'
 import { useAuth } from '../authContext'
-import { useConfirm } from '../lib/confirm'
 import { docPageURL } from '../lib/faq'
 import { rawTextProps } from '../lib/inputProps'
 import { dismissRename } from '../lib/renameDismissal'
@@ -14,9 +13,8 @@ import { ErrorAlert } from './ui'
 // fixed after. It stays closed while blocked, e.g. by another dialog.
 export default function RenameOrgDialog({ userID, blocked }: { userID: string; blocked: boolean }) {
   const { refresh } = useAuth()
-  const confirm = useConfirm()
   const [subdomain, setSubdomain] = useState('')
-  const [dismissal, setDismissal] = useState<'none' | 'confirming' | 'done'>('none')
+  const [closed, setClosed] = useState(false)
   const query = useQuery({
     queryKey: ['loginServer'],
     queryFn: ({ signal }) => getLoginServer(signal),
@@ -27,17 +25,12 @@ export default function RenameOrgDialog({ userID, blocked }: { userID: string; b
   const info = query.data
   if (!info || info.reason || info.renamed || rename.isSuccess) return null
 
-  const dismiss = async () => {
-    if (rename.isPending) return
-    setDismissal('confirming')
-    const ok = await confirm({
-      title: 'Rename later?',
-      message:
-        'To see this again, log out and log back in. You can rename your organization until its first device joins.',
-      confirmLabel: 'Dismiss',
-    })
-    if (ok) dismissRename(userID)
-    setDismissal(ok ? 'done' : 'none')
+  const close = () => {
+    if (!rename.isPending) setClosed(true)
+  }
+  const dismiss = () => {
+    dismissRename(userID)
+    setClosed(true)
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -45,11 +38,7 @@ export default function RenameOrgDialog({ userID, blocked }: { userID: string; b
   }
 
   return (
-    <Modal
-      open={!blocked && dismissal === 'none'}
-      onClose={() => void dismiss()}
-      title="Rename your organization"
-    >
+    <Modal open={!blocked && !closed} onClose={close} title="Rename your organization">
       <p className="text-sm">
         Your organization is called{' '}
         <span className="inline-block max-w-full break-words font-bold">
@@ -104,7 +93,7 @@ export default function RenameOrgDialog({ userID, blocked }: { userID: string; b
               type="button"
               className="btn btn-ghost"
               disabled={rename.isPending}
-              onClick={() => void dismiss()}
+              onClick={dismiss}
             >
               Dismiss
             </button>

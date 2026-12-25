@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './support/account'
 import { baseDomain } from './connectivity/environment'
-import { confirmDialog } from './support/confirm'
 import { getHost } from './support/hostRequest'
 import { registerRealMachine, teardownRealMachine } from './support/realMachine'
 import { addVirtualAuthenticator } from './support/webauthn'
@@ -56,30 +55,19 @@ test.describe('without devices', () => {
 
   test('dismissing the rename dialog lasts until the next login', async ({ page }) => {
     const dialog = renameDialog(page)
-    const explanation = page.getByRole('dialog', { name: 'Rename later?' })
     await expect(dialog).toBeVisible()
 
-    // Leaving the page isn't a dismissal.
+    // Neither closing the dialog nor leaving the page is a dismissal.
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await page.getByRole('link', { name: 'User settings' }).click()
+    await page.getByRole('link', { name: 'Devices' }).click()
+    await expect(dialog).toBeVisible()
     await page.goto('/user-settings')
     await page.getByRole('link', { name: 'Devices' }).click()
     await expect(dialog).toBeVisible()
 
-    const input = dialog.getByRole('textbox', { name: 'New organization name' })
-    await input.fill('acmeteam')
     await dialog.getByRole('button', { name: 'Dismiss' }).click()
-    await expect(explanation).toContainText('log out and log back in')
-    await expect(dialog).toBeHidden()
-    await explanation.getByRole('button', { name: 'Cancel' }).click()
-    await expect(input).toHaveValue('acmeteam')
-
-    await page.keyboard.press('Escape')
-    await expect(explanation).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(explanation).toBeHidden()
-    await expect(input).toHaveValue('acmeteam')
-
-    await dialog.getByRole('button', { name: 'Dismiss' }).click()
-    await confirmDialog(page, 'Dismiss')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.reload()
     await expect(page.getByText('No devices registered yet.')).toBeVisible()
