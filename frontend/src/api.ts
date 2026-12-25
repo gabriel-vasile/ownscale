@@ -365,8 +365,9 @@ export interface LoginServerInfo {
   loginServer: string
   subdomain: string
   baseDomain: string
-  changesLeft: number
   hasMachines: boolean
+  // Whether the login server was ever changed.
+  renamed: boolean
   // Why the login server can't change now; empty if it can.
   reason: string
   // Usable pre-auth keys, which keep working after a change.

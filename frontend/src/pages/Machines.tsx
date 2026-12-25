@@ -23,6 +23,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { docPageURL } from '../lib/faq'
 import { useConfirm } from '../lib/confirm'
+import { renameDismissed } from '../lib/renameDismissal'
+import { useAuth } from '../authContext'
 import Modal from '../components/Modal'
 import { CopyIcon } from '../components/CopyButton'
 import {
@@ -37,7 +39,7 @@ import {
 } from '../api'
 import ClientDeviceDialog from '../components/ClientDeviceDialog'
 import CreateAuthKeyDialog from '../components/CreateAuthKeyDialog'
-import LoginServerCard from '../components/LoginServerCard'
+import RenameOrgDialog from '../components/RenameOrgDialog'
 import WaitingDeviceDialog from '../components/WaitingDeviceDialog'
 import {
   AgentBadge,
@@ -127,6 +129,8 @@ export default function Machines() {
   }
   const [dialog, setDialog] = useState<MachineDialog | null>(null)
   const closeDialog = () => setDialog(null)
+  const { user } = useAuth()
+  const offerRename = user != null && query.data?.total === 0 && !renameDismissed(user.ID)
 
   // Filters replace the history entry, so Back leaves the page instead of
   // stepping through every filter change.
@@ -159,6 +163,7 @@ export default function Machines() {
 
   return (
     <>
+      {offerRename && <RenameOrgDialog userID={user.ID} blocked={dialog !== null} />}
       <PageHeader
         title="Devices"
         subtitle={
@@ -365,8 +370,6 @@ export default function Machines() {
               )}
             </div>
           </div>
-
-          <LoginServerCard deviceCount={total} />
         </>
       )}
     </>

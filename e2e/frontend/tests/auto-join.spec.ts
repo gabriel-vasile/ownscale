@@ -1,6 +1,6 @@
 import type { Browser, Page } from '@playwright/test'
 import { baseURL, localTLS } from './connectivity/environment'
-import { expect, signIn, submitSignIn, test } from './support/account'
+import { dismissRename, expect, signIn, submitSignIn, test } from './support/account'
 import { confirmDialog } from './support/confirm'
 
 const owner = 'owner@autojoin.test'
@@ -115,9 +115,7 @@ test('a colleague deletes their pending account and creates their own organizati
   await submitSignIn(colleaguePage, colleague)
   await expect(colleaguePage).toHaveURL(/\/join$/, { timeout: 30_000 })
   await colleaguePage.getByRole('button', { name: 'Create my own organization' }).click()
-  await expect(colleaguePage.getByRole('link', { name: 'Devices' })).toBeVisible({
-    timeout: 30_000,
-  })
+  await dismissRename(colleaguePage)
   expect(await orgDomain(colleaguePage)).not.toBe(await orgDomain(ownerPage))
   expect((await members(ownerPage)).map((m) => m.email)).toEqual([owner])
 })
@@ -132,7 +130,5 @@ test('a colleague is refused once auto-join is off, but can still create an orga
   expect((await members(ownerPage)).map((m) => m.email)).toEqual([owner])
 
   await colleaguePage.getByRole('button', { name: 'Create my own organization' }).click()
-  await expect(colleaguePage.getByRole('link', { name: 'Devices' })).toBeVisible({
-    timeout: 30_000,
-  })
+  await dismissRename(colleaguePage)
 })

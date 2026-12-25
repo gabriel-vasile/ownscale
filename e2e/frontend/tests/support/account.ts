@@ -17,11 +17,27 @@ export interface Account {
   invitee: string
 }
 
+// dismissRename waits for the console and keeps its rename dialog closed until
+// the next logout. The open dialog hides the page from role locators.
+export async function dismissRename(page: Page, timeout = 30_000): Promise<void> {
+  const logout = { name: 'Logout' }
+  await expect(page.getByRole('button', { ...logout, includeHidden: true })).toBeVisible({
+    timeout,
+  })
+  const session = await page.request.get('/api/session').then((r) => r.json())
+  await page.evaluate(
+    (id) => localStorage.setItem('rename-org-dismissed', id),
+    String(session.user.ID),
+  )
+  await page.reload()
+  await expect(page.getByRole('button', logout)).toBeVisible()
+}
+
 // signIn signs page in through Dex as email, starting from /login, and
 // waits for the console.
 export async function signIn(page: Page, email: string): Promise<void> {
   await submitSignIn(page, email)
-  await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 30_000 })
+  await dismissRename(page)
 }
 
 // submitSignIn is signIn for a login that may end somewhere else.

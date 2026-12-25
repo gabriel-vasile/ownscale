@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './support/account'
 import { baseDomain } from './connectivity/environment'
 import { confirmDialog } from './support/confirm'
@@ -13,41 +13,82 @@ test.describe('without devices', () => {
   // test.use at file scope would also log out the worker's test below.
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test('a new organization can change its login server from Devices', async ({ page }) => {
+  let deleteAccount = false
+
+  test.beforeEach(async ({ page }) => {
     test.setTimeout(120_000)
     await signUpWithPasskey(page, `e2e-${randomBytes(4).toString('hex')}`)
-    try {
-      await page.goto('/devices')
-      const card = page
-        .locator('.card')
-        .filter({ has: page.getByRole('heading', { name: 'Login server' }) })
-      await expect(card).toBeVisible({ timeout: 30_000 })
-      const before = await page.request.get('/api/login-server').then((r) => r.json())
-      const oldHost = new URL(before.loginServer).hostname
-      expect((await getHost(oldHost, '/health')).status).toBe(200)
+    deleteAccount = true
+  })
 
-      const input = card.getByRole('textbox', { name: 'New login server name' })
-      await input.fill('c0nsole')
-      await card.getByRole('button', { name: 'Change' }).click()
-      await confirmDialog(page, 'Change')
-      await expect(card).toContainText('looks too much like "console"')
+  test.afterEach(async ({ page }) => {
+    if (!deleteAccount) return
+    deleteAccount = false
+    const deleted = await page.request.delete('/api/account')
+    expect(deleted.ok(), `DELETE /api/account: HTTP ${deleted.status()}`).toBeTruthy()
+  })
 
-      const subdomain = `e2e${randomBytes(4).toString('hex')}`
-      const newURL = `https://${subdomain}.${baseDomain}`
-      await input.fill(subdomain)
-      await card.getByRole('button', { name: 'Change' }).click()
-      await confirmDialog(page, 'Change')
-      await expect(card.locator('code')).toHaveText(newURL, { timeout: 60_000 })
-      await expect(card).toContainText('2 changes left')
+  test('a new organization can be renamed from the dialog on Devices', async ({ page }) => {
+    const dialog = renameDialog(page)
+    await expect(dialog).toBeVisible()
+    const before = await page.request.get('/api/login-server').then((r) => r.json())
+    const oldHost = new URL(before.loginServer).hostname
+    expect((await getHost(oldHost, '/health')).status).toBe(200)
 
-      expect((await getHost(`${subdomain}.${baseDomain}`, '/health')).status).toBe(200)
-      expect((await getHost(oldHost, '/health')).status).toBe(404)
-      const session = await page.request.get('/api/session').then((r) => r.json())
-      expect(session.organization?.Domain).toBe(`${subdomain}.${baseDomain}`)
-    } finally {
-      const deleted = await page.request.delete('/api/account')
-      expect(deleted.ok(), `DELETE /api/account: HTTP ${deleted.status()}`).toBeTruthy()
-    }
+    const input = dialog.getByRole('textbox', { name: 'New organization name' })
+    await input.fill('c0nsole')
+    await dialog.getByRole('button', { name: 'Rename' }).click()
+    await expect(dialog).toContainText('looks too much like "console"')
+
+    const subdomain = `e2e${randomBytes(4).toString('hex')}`
+    await input.fill(subdomain)
+    await dialog.getByRole('button', { name: 'Rename' }).click()
+    await expect(dialog).toBeHidden({ timeout: 60_000 })
+
+    expect((await getHost(`${subdomain}.${baseDomain}`, '/health')).status).toBe(200)
+    expect((await getHost(oldHost, '/health')).status).toBe(404)
+    const session = await page.request.get('/api/session').then((r) => r.json())
+    expect(session.organization?.Domain).toBe(`${subdomain}.${baseDomain}`)
+
+    await reloadDevices(page)
+    await expect(dialog).toBeHidden()
+  })
+
+  test('dismissing the rename dialog lasts until the next login', async ({ page }) => {
+    const dialog = renameDialog(page)
+    const explanation = page.getByRole('dialog', { name: 'Rename later?' })
+    await expect(dialog).toBeVisible()
+
+    // Leaving the page isn't a dismissal.
+    await page.goto('/user-settings')
+    await page.getByRole('link', { name: 'Devices' }).click()
+    await expect(dialog).toBeVisible()
+
+    const input = dialog.getByRole('textbox', { name: 'New organization name' })
+    await input.fill('acmeteam')
+    await dialog.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(explanation).toContainText('log out and log back in')
+    await expect(dialog).toBeHidden()
+    await explanation.getByRole('button', { name: 'Cancel' }).click()
+    await expect(input).toHaveValue('acmeteam')
+
+    await page.keyboard.press('Escape')
+    await expect(explanation).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(explanation).toBeHidden()
+    await expect(input).toHaveValue('acmeteam')
+
+    await dialog.getByRole('button', { name: 'Dismiss' }).click()
+    await confirmDialog(page, 'Dismiss')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByText('No devices registered yet.')).toBeVisible()
+    await expect(dialog).toBeHidden()
+
+    await page.getByRole('button', { name: 'Logout' }).click()
+    await expect(page).toHaveURL(/\/login/)
+    await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
+    await expect(dialog).toBeVisible({ timeout: 15_000 })
   })
 })
 
@@ -60,11 +101,9 @@ test('the login server is fixed once a device joined', async ({ page, account })
     expect(info.hasMachines).toBe(true)
     expect(info.loginServer).toBe(`https://${account.org}.${baseDomain}`)
 
-    const loaded = page.waitForResponse('**/api/login-server')
     await page.goto('/devices')
-    await loaded
     await expect(page.getByRole('row').filter({ hasText: machine.hostname })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Login server' })).toBeHidden()
+    await expect(renameDialog(page)).toBeHidden()
 
     const res = await page.request.put('/api/login-server', {
       data: { subdomain: `e2e${randomBytes(4).toString('hex')}` },
@@ -83,5 +122,17 @@ async function signUpWithPasskey(page: Page, username: string): Promise<void> {
   await page.goto('/signup')
   await page.locator('#passkey-username').fill(username)
   await page.getByRole('button', { name: 'Continue with passkey' }).click()
-  await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 60_000 })
+  await expect(renameDialog(page)).toBeVisible({ timeout: 60_000 })
+}
+
+function renameDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Rename your organization' })
+}
+
+// reloadDevices reloads Devices and waits for what decides on the dialog.
+async function reloadDevices(page: Page): Promise<void> {
+  const loaded = page.waitForResponse('**/api/login-server')
+  await page.goto('/devices')
+  await loaded
+  await expect(page.getByText('No devices registered yet.')).toBeVisible()
 }

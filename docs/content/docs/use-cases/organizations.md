@@ -36,7 +36,10 @@ Each organization has two URLs:
 ## Login server
 
 An owner or admin can replace the generated login server with a friendlier
-name from [Devices](/console/devices), while the tailnet has no devices.
+name. While the tailnet has no devices, [Devices](/console/devices) opens a
+dialog that offers it on every visit. **Dismiss** hides the dialog in that
+browser until you log out and log back in.
+
 Devices remember the URL they joined with and can't learn a new one, so the
 login server is fixed once the first device joins.
 
@@ -45,8 +48,8 @@ login server is fixed once the first device joins.
   `--login-server` must be updated.
 - The tailnet name and all settings stay the same.
 
-Names are 4 to 20 lowercase letters and digits, and can change at most 3
-times. Names that resemble ownscale's own pages are refused, so a login
+The console offers the rename once. Names are 4 to 20 lowercase letters and
+digits. Names that resemble ownscale's own pages are refused, so a login
 server can't pass for a sign-in page: for example `console`, `myconsole`,
 `c0nsole`, `login…` or `auth…`.
 

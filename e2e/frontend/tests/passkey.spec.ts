@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { expect, test } from './support/account'
+import { dismissRename, expect, test } from './support/account'
 import { confirmDialog } from './support/confirm'
 import { addVirtualAuthenticator } from './support/webauthn'
 
@@ -31,7 +31,7 @@ test('adding a passkey in User settings and signing in with it', async ({ page }
   await expect(page).toHaveURL(/\/login/)
 
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
-  await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 15_000 })
+  await dismissRename(page, 15_000)
 
   // Clean up: remove the passkey this test added so repeat runs start fresh.
   await page.goto('/user-settings')
@@ -57,12 +57,12 @@ test.describe('signing up with a passkey', () => {
     await page.locator('#passkey-username').fill(username)
     await page.getByRole('button', { name: 'Continue with passkey' }).click()
     const logout = page.getByRole('button', { name: 'Logout' })
-    await expect(logout).toBeVisible({ timeout: 60_000 })
+    await dismissRename(page, 60_000)
     try {
       await logout.click()
       await expect(page).toHaveURL(/\/login/)
       await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
-      await expect(logout).toBeVisible({ timeout: 15_000 })
+      await dismissRename(page, 15_000)
       const session = await page.request.get('/api/session').then((r) => r.json())
       expect(session.user?.Name).toBe(username)
     } finally {

@@ -1,4 +1,4 @@
-import { dexPassword, emailOf, expect, test } from './support/account'
+import { dexPassword, dismissRename, emailOf, expect, test } from './support/account'
 
 // Signs in as a connectivity account, which no frontend worker uses.
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -15,6 +15,7 @@ test('a new user is provisioned an organization and lands on /devices', async ({
   await page.locator('#password').fill(dexPassword)
   await page.locator('#submit-login').click()
 
-  await expect(page.getByRole('link', { name: 'Devices' })).toBeVisible({ timeout: 5_000 })
+  await dismissRename(page, 5_000)
+  await expect(page.getByRole('link', { name: 'Devices' })).toBeVisible()
   await expect(page).toHaveURL(/\/devices$/)
 })

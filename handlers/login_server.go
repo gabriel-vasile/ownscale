@@ -15,8 +15,9 @@ type loginServerResponse struct {
 	LoginServer string `json:"loginServer"`
 	Subdomain   string `json:"subdomain"`
 	BaseDomain  string `json:"baseDomain"`
-	ChangesLeft int    `json:"changesLeft"`
 	HasMachines bool   `json:"hasMachines"`
+	// Renamed tells whether the login server was ever changed.
+	Renamed bool `json:"renamed"`
 	// Reason tells why the login server can't change, "" if it can.
 	Reason string `json:"reason"`
 	// PreAuthKeys counts usable pre-auth keys, which work with either login
@@ -47,14 +48,14 @@ func (h *Handlers) GetLoginServer(w http.ResponseWriter, r *http.Request) {
 		LoginServer: "https://" + org.Subdomain + "." + h.baseDomain,
 		Subdomain:   org.Subdomain,
 		BaseDomain:  h.baseDomain,
-		ChangesLeft: max(0, orgs.MaxSubdomainChanges-int(org.SubdomainChanges)),
 		PreAuthKeys: countUsableKeys(keys),
 		HasMachines: len(nodes) > 0,
+		Renamed:     org.SubdomainChanges > 0,
 	}
 	switch {
 	case resp.HasMachines:
 		resp.Reason = orgs.ErrHasMachines.Error()
-	case resp.ChangesLeft == 0:
+	case org.SubdomainChanges >= orgs.MaxSubdomainChanges:
 		resp.Reason = orgs.ErrRenameLimit.Error()
 	case !isManager(caller.Role):
 		resp.Reason = "only owners and admins can change the login server"

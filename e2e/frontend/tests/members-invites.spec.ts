@@ -1,4 +1,4 @@
-import { dexPassword, expect, test } from './support/account'
+import { dexPassword, dismissRename, expect, test } from './support/account'
 import { localTLS } from './connectivity/environment'
 import { confirmDialog } from './support/confirm'
 import { addVirtualAuthenticator } from './support/webauthn'
@@ -91,9 +91,7 @@ test('accepting an invite adds a member, whose role can be changed and who can b
     await inviteePage.locator('#password').fill(dexPassword)
     await inviteePage.locator('#submit-login').click()
 
-    await expect(inviteePage.getByRole('link', { name: 'Devices' })).toBeVisible({
-      timeout: 15_000,
-    })
+    await dismissRename(inviteePage, 15_000)
   } finally {
     await inviteeContext.close()
   }

@@ -113,9 +113,10 @@ Other useful commands (from `e2e/frontend/`):
   too. After pulling a change to `etc/dex/config.yaml`, run
   `docker compose restart dex`.
 - `login-server.spec.ts` renames a throwaway passkey user's organization
-  (which has no devices) from Devices, checks the new login server answers
-  and the old one is gone, then deletes the account. It also registers a
-  device in the worker's organization and checks the rename is refused.
+  (which has no devices) from the dialog on Devices, checks the new login
+  server answers and the old one is gone, then deletes the account. It also
+  covers dismissing the dialog, and checks that an organization with a device
+  isn't offered the rename and is refused it.
 - `settings-apply.spec.ts` checks that saved settings take effect inside the
   organization's headscale (which restarts on every save). DNS changes are
   read back from a real enrolled device's netmap (via `tscl-bridge`'s `dns`

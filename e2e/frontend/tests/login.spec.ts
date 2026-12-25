@@ -1,4 +1,4 @@
-import { dexPassword, expect, test } from './support/account'
+import { dexPassword, dismissRename, expect, test } from './support/account'
 
 // This spec drives the real SSO login/logout flow itself, so it can't
 // reuse the "chromium" project's cached storageState (see
@@ -21,10 +21,9 @@ test('signing in via SSO reaches the app, and logout returns to /login', async (
   await page.locator('#password').fill(dexPassword)
   await page.locator('#submit-login').click()
 
-  const logout = page.getByRole('button', { name: 'Logout' })
-  await expect(logout).toBeVisible({ timeout: 5_000 })
+  await dismissRename(page, 5_000)
 
-  await logout.click()
+  await page.getByRole('button', { name: 'Logout' }).click()
   await expect(page).toHaveURL(/\/login/)
 })
 

@@ -8,6 +8,7 @@ import {
   type Organization,
   type User,
 } from './api'
+import { clearRenameDismissal } from './lib/renameDismissal'
 
 // pendingPollMs is how often the session is re-read while the organization
 // isn't active, so its status doesn't stay stale.
@@ -31,6 +32,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOrganization(organization)
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
+        // A rename dismissal lasts until the next login.
+        clearRenameDismissal()
         setUser(null)
         setOrganization(null)
       } else {
@@ -63,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // kicks in, instead of leaving stale user state around.
   useEffect(() => {
     const onUnauthorized = () => {
+      clearRenameDismissal()
       setUser(null)
       setOrganization(null)
     }

@@ -66,11 +66,28 @@ func TestGetLoginServer(t *testing.T) {
 		return resp
 	}
 
-	if resp := get(); resp.Reason != "" || resp.LoginServer != "https://acme."+testBaseDomain {
-		t.Errorf("before machines: %+v, want changeable https://acme.%s", resp, testBaseDomain)
+	if resp := get(); resp.Reason != "" || resp.Renamed || resp.LoginServer != "https://acme."+testBaseDomain {
+		t.Errorf("before machines: %+v, want changeable, never renamed https://acme.%s", resp, testBaseDomain)
 	}
 	o.registerMachine(t, owner, "laptop")
 	if resp := get(); resp.Reason == "" {
 		t.Errorf("with a machine: %+v, want a reason it can't change", resp)
+	}
+
+	h, o = newRealOrgTestHandlers(t)
+	owner = o.createMember(t, h, RoleOwner, "github", "alice@acme.com", true)
+	if err := h.orgs.ForOrg(o.org).Rename(t.Context(), "acmeteam"); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if o.org, err = h.queries.GetOrganization(t.Context(), o.org.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Renaming restarts the organization's headscale.
+	if o.client, err = h.orgs.Ensure(t.Context(), o.org.Subdomain); err != nil {
+		t.Fatal(err)
+	}
+	if resp := get(); resp.Reason != "" || !resp.Renamed {
+		t.Errorf("after a rename: %+v, want changeable and renamed", resp)
 	}
 }
