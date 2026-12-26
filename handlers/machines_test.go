@@ -808,6 +808,29 @@ func TestMissingDeviceIsNotFound(t *testing.T) {
 	}
 }
 
+func TestRenameMachineNameTaken(t *testing.T) {
+	h, o := newRealOrgTestHandlers(t)
+	owner := o.createMember(t, h, RoleOwner, "oidc", "owner@example.com", true)
+	o.registerMachine(t, owner, "laptop")
+	node := o.registerMachine(t, owner, "phone")
+
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"laptop"}`))
+	req = withPathValue(withHeadscaleClient(withTestUser(req, owner), o.client), "id", node.ID)
+	rec := httptest.NewRecorder()
+	h.RenameMachine(rec, req)
+
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "already has this name") {
+		t.Errorf("response = %d %s, want 409 saying the name is taken", rec.Code, rec.Body)
+	}
+	got, err := o.client.GetNode(t.Context(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GivenName != "phone" {
+		t.Errorf("name = %q, want phone", got.GivenName)
+	}
+}
+
 func TestWithoutFunnelUser(t *testing.T) {
 	users := []hscl.User{
 		{ID: "1", Name: "alice"},

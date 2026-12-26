@@ -124,9 +124,13 @@ var ErrNotFound = errors.New("not found")
 // ErrEmailTaken is returned for a user whose email another user already has.
 var ErrEmailTaken = errors.New("email taken")
 
+// ErrNameTaken is returned for a name another object of the same kind already
+// has.
+var ErrNameTaken = errors.New("name taken")
+
 // headscaleError turns the error of a v0 call into one carrying headscale's
-// explanation, wrapping ErrNotFound for a missing object and ErrEmailTaken
-// for a taken email.
+// explanation, wrapping ErrNotFound for a missing object, ErrEmailTaken for a
+// taken email and ErrNameTaken for a taken name.
 func headscaleError(err error) error {
 	var re *clientv0.ResponseError
 	if !errors.As(err, &re) {
@@ -141,6 +145,8 @@ func headscaleError(err error) error {
 		return fmt.Errorf("%s: %w", msg, ErrNotFound)
 	case re.Problem != nil && re.Problem.Code == clientv0.ProblemCodeEmailTaken:
 		return fmt.Errorf("%s: %w", msg, ErrEmailTaken)
+	case re.Problem != nil && re.Problem.Code == clientv0.ProblemCodeNameTaken:
+		return fmt.Errorf("%s: %w", msg, ErrNameTaken)
 	}
 	return errors.New(msg)
 }

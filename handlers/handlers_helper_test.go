@@ -225,12 +225,14 @@ func (o realOrg) createMember(t *testing.T, h *Handlers, role, provider, email s
 }
 
 // registerMachine registers a machine named machine for member's headscale user.
-func (o realOrg) registerMachine(t *testing.T, member sqlcgen.User, machine string) {
+func (o realOrg) registerMachine(t *testing.T, member sqlcgen.User, machine string) hscl.Node {
 	t.Helper()
 	hsUser := o.headscaleUser(t, member.HeadscaleUserID)
-	if _, err := o.client.RegisterNode(t.Context(), hsUser.ID, hstest.PendingNode(t, o.sock, machine)); err != nil {
+	node, err := o.client.RegisterNode(t.Context(), hsUser.ID, hstest.PendingNode(t, o.sock, machine))
+	if err != nil {
 		t.Fatalf("RegisterNode(%q): %v", machine, err)
 	}
+	return node
 }
 
 // headscaleUser returns o's headscale user id.

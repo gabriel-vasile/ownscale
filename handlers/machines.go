@@ -223,11 +223,14 @@ func (h *Handlers) decodeJSONBodyOptional(r *http.Request, v any) error {
 
 // deviceError writes the response for a failed operation on a device.
 func (h *Handlers) deviceError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, hscl.ErrNotFound) {
+	switch {
+	case errors.Is(err, hscl.ErrNotFound):
 		h.writeError(w, http.StatusNotFound, "device not found")
-		return
+	case errors.Is(err, hscl.ErrNameTaken):
+		h.writeError(w, http.StatusConflict, "another device already has this name")
+	default:
+		h.serverError(w, r, err)
 	}
-	h.serverError(w, r, err)
 }
 
 // RenameMachine handles POST /api/machines/{id}/rename.
