@@ -115,8 +115,8 @@ export default function AuthRestrictions() {
                 )}
               </div>
               <p className="text-sm text-base-content/70 mb-4">
-                A user may join if they match <em>any</em> domain, group, or user entry below.
-                Leave all three empty to let every member of this organization sign in.{' '}
+                To sign in, a user must match at least one entry in <em>every</em>
+                section that isn't empty. Empty sections don't restrict anyone.{' '}
                 <a
                   className="link"
                   href={docPageURL('reference/terminology', 'authentication-restrictions')}
@@ -140,9 +140,13 @@ export default function AuthRestrictions() {
 
               <div className="mb-4">
                 <h3 className="font-semibold text-sm mb-2">Allowed IdP-provided groups</h3>
+                <p className="text-xs text-base-content/60 mb-2">
+                  Must match a group name exactly as your identity provider reports it in the
+                  &quot;groups&quot; claim, case-sensitive.
+                </p>
                 <ListEditor
                   items={current.groups}
-                  placeholder="group:eng"
+                  placeholder="engineering"
                   disabled={!canManage}
                   onChange={(groups) => update({ groups })}
                 />
@@ -172,8 +176,8 @@ export default function AuthRestrictions() {
             <div className="card-body">
               <h2 className="card-title">Notes</h2>
               <p className="text-sm text-base-content/70 mb-2">
-                Free-form notes about this organization&apos;s authentication restrictions,
-                visible only to owners and admins.
+                Free-form notes about this organization&apos;s authentication restrictions, visible
+                only to owners and admins.
               </p>
               <textarea
                 className="textarea textarea-bordered w-full h-64"

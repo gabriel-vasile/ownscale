@@ -84,6 +84,25 @@ func TestSetAuthRestrictions(t *testing.T) {
 	}
 }
 
+// TestSetAuthRestrictionsNormalizesCase verifies domains and users are
+// lowercased before being stored, since headscale matches them against the
+// OIDC email claim with a case-sensitive comparison.
+func TestSetAuthRestrictionsNormalizesCase(t *testing.T) {
+	_, o := newTestOrgService(t)
+	if err := o.SetAuthRestrictions(t.Context(), `{"domains":["Example.COM"],"groups":["Group:Eng"],"users":["Alice@Example.com"]}`); err != nil {
+		t.Fatalf("SetAuthRestrictions: %v", err)
+	}
+
+	got, err := o.GetAuthRestrictions(t.Context())
+	if err != nil {
+		t.Fatalf("GetAuthRestrictions: %v", err)
+	}
+	want := `{"domains":["example.com"],"groups":["Group:Eng"],"users":["alice@example.com"]}`
+	if got != want {
+		t.Errorf("GetAuthRestrictions = %q, want %q", got, want)
+	}
+}
+
 func TestSetAuthRestrictionsRejectsInvalidEntries(t *testing.T) {
 	_, o := newTestOrgService(t)
 	original, err := o.GetAuthRestrictions(t.Context())

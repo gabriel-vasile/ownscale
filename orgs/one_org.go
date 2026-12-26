@@ -205,7 +205,8 @@ func (o *OrgService) SetAuthRestrictions(ctx context.Context, content string) (e
 	if err := json.Unmarshal(val.Pack(), &r); err != nil {
 		return err
 	}
-	if err := validateAuthRestrictions(r); err != nil {
+	r, err = validateAuthRestrictions(r)
+	if err != nil {
 		return err
 	}
 
@@ -217,6 +218,11 @@ func (o *OrgService) SetAuthRestrictions(ctx context.Context, content string) (e
 	cfg.OIDC.AllowedGroups = r.Groups
 	cfg.OIDC.AllowedUsers = r.Users
 
+	normalized, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+
 	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyHeadscaleConfigTimeout)
 	defer cancel()
 
@@ -225,7 +231,7 @@ func (o *OrgService) SetAuthRestrictions(ctx context.Context, content string) (e
 			ID:             xid.New().String(),
 			OrganizationID: o.orgID,
 			Path:           authRestrictionsConfigKey,
-			Content:        content,
+			Content:        string(normalized),
 		})
 		return err
 	})
@@ -314,57 +320,65 @@ func (o *OrgService) SetDNSSettings(ctx context.Context, dns DNSConfig) (err err
 // the OIDC login allowlist.
 const maxAuthRestrictionsEntryLen = 256
 
-// validateAuthRestrictions rejects malformed or duplicate entries in r:
-// domains must be valid domain names, users must be valid email
-// addresses, and groups must be non-empty strings headscale can match
-// against the IdP's groups claim.
-func validateAuthRestrictions(r authRestrictions) error {
+// validateAuthRestrictions rejects malformed or duplicate entries in r and
+// returns a normalized copy: domains must be valid domain names and users
+// must be valid email addresses, both lowercased since headscale matches
+// them against the OIDC email claim with a case-sensitive comparison.
+// Groups are left as-is (trimmed only), since IdP group names are
+// case-sensitive by convention and headscale matches them verbatim.
+func validateAuthRestrictions(r authRestrictions) (authRestrictions, error) {
+	domains := make([]string, len(r.Domains))
 	seenDomains := make(map[string]bool, len(r.Domains))
-	for _, d := range r.Domains {
+	for i, d := range r.Domains {
 		fqdn, ok := parseDomain(d)
 		if !ok {
-			return NewInvalidConfigError(fmt.Sprintf("invalid email domain %q", d))
+			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("invalid email domain %q", d))
 		}
 		key := fqdn.WithoutTrailingDot()
 		if seenDomains[key] {
-			return NewInvalidConfigError(fmt.Sprintf("duplicate email domain %q", d))
+			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("duplicate email domain %q", d))
 		}
 		seenDomains[key] = true
+		domains[i] = key
 	}
 
+	groups := make([]string, len(r.Groups))
 	seenGroups := make(map[string]bool, len(r.Groups))
-	for _, g := range r.Groups {
+	for i, g := range r.Groups {
 		g = strings.TrimSpace(g)
 		if g == "" {
-			return NewInvalidConfigError("group must not be empty")
+			return authRestrictions{}, NewInvalidConfigError("group must not be empty")
 		}
 		if len(g) > maxAuthRestrictionsEntryLen {
-			return NewInvalidConfigError(fmt.Sprintf("group %q is too long", g))
+			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("group %q is too long", g))
 		}
 		if seenGroups[g] {
-			return NewInvalidConfigError(fmt.Sprintf("duplicate group %q", g))
+			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("duplicate group %q", g))
 		}
 		seenGroups[g] = true
+		groups[i] = g
 	}
 
+	users := make([]string, len(r.Users))
 	seenUsers := make(map[string]bool, len(r.Users))
-	for _, u := range r.Users {
+	for i, u := range r.Users {
 		trimmed := strings.TrimSpace(u)
 		addr, err := mail.ParseAddress(trimmed)
 		if err != nil || addr.Address != trimmed || addr.Name != "" {
-			return NewInvalidConfigError(fmt.Sprintf("invalid email address %q", u))
+			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("invalid email address %q", u))
 		}
 		if len(u) > maxAuthRestrictionsEntryLen {
-			return NewInvalidConfigError(fmt.Sprintf("email address %q is too long", u))
+			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("email address %q is too long", u))
 		}
 		key := strings.ToLower(addr.Address)
 		if seenUsers[key] {
-			return NewInvalidConfigError(fmt.Sprintf("duplicate email address %q", u))
+			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("duplicate email address %q", u))
 		}
 		seenUsers[key] = true
+		users[i] = key
 	}
 
-	return nil
+	return authRestrictions{Domains: domains, Groups: groups, Users: users}, nil
 }
 
 // validateDNSSettings rejects an empty base domain, invalid nameservers and
