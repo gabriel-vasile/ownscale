@@ -197,8 +197,8 @@ test('login restrictions are enforced by headscale', async ({ page, account }) =
 
   await page.goto('/auth-restrictions')
   await expect(page.getByRole('heading', { name: 'Authentication Restrictions' })).toBeVisible()
-  const editor = page.locator('textarea')
-  const original = await editor.inputValue()
+  const domainsInput = page.getByPlaceholder('example.com', { exact: true })
+  const saveButton = page.getByRole('button', { name: 'Save' })
 
   // Headscale creates a user for an OIDC login it doesn't already know; the
   // logins below must reuse the person's existing headscale user instead.
@@ -208,15 +208,29 @@ test('login restrictions are enforced by headscale', async ({ page, account }) =
     return body.users.map((u) => u.name).sort()
   }
 
-  const save = async (content: string, marker: string) => {
+  const addDomain = async (domain: string) => {
     await page.goto('/auth-restrictions')
     await retryUntil(
       page,
       async () => {
-        await editor.fill(content)
-        await page.getByRole('button', { name: 'Save' }).click()
+        await domainsInput.fill(domain)
+        await domainsInput.press('Enter')
+        await saveButton.click()
       },
-      async () => expect(editor).toHaveValue(new RegExp(marker), { timeout: 8_000 }),
+      async () => expect(page.getByText(domain)).toBeVisible({ timeout: 8_000 }),
+    )
+  }
+
+  const removeDomain = async (domain: string) => {
+    await page.goto('/auth-restrictions')
+    await retryUntil(
+      page,
+      async () => {
+        await page.getByRole('button', { name: `Remove ${domain}` }).click()
+        await saveButton.click()
+      },
+      async () =>
+        expect(page.getByText(domain)).not.toBeVisible({ timeout: 8_000 }),
     )
   }
 
@@ -231,18 +245,10 @@ test('login restrictions are enforced by headscale', async ({ page, account }) =
     const usersBefore = await headscaleUsers()
 
     try {
-      await save('{"domains": ["example.org"], "groups": [], "users": []}', 'example\\.org')
+      await addDomain('example.org')
       await expect.poll(status, converge).toBe(401)
     } finally {
-      await page.goto('/auth-restrictions')
-      await retryUntil(
-        page,
-        async () => {
-          await editor.fill(original)
-          await page.getByRole('button', { name: 'Save' }).click()
-        },
-        async () => expect(editor).not.toHaveValue(/example\.org/, { timeout: 8_000 }),
-      )
+      await removeDomain('example.org')
     }
     await expect.poll(status, converge).toBe(303)
 

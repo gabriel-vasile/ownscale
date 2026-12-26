@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -153,6 +154,10 @@ func (o *OrgService) persistConfig(
 // OIDC login allowlist is stored as the user wrote it.
 const authRestrictionsConfigKey = "oidc_restrictions"
 
+// authRestrictionsNotesConfigKey is the orgconfigs key under which
+// free-form notes about the OIDC login allowlist are stored.
+const authRestrictionsNotesConfigKey = "oidc_restrictions_notes"
+
 const defaultAuthRestrictions = `{
 	// Start a line with // to leave a comment.
 	"domains": [],
@@ -200,6 +205,9 @@ func (o *OrgService) SetAuthRestrictions(ctx context.Context, content string) (e
 	if err := json.Unmarshal(val.Pack(), &r); err != nil {
 		return err
 	}
+	if err := validateAuthRestrictions(r); err != nil {
+		return err
+	}
 
 	cfg, err := o.getHeadscaleConfig(ctx)
 	if err != nil {
@@ -221,6 +229,40 @@ func (o *OrgService) SetAuthRestrictions(ctx context.Context, content string) (e
 		})
 		return err
 	})
+}
+
+// GetAuthRestrictionsNotes returns o's stored free-form notes about its
+// OIDC login allowlist, or "" if none are stored yet.
+func (o *OrgService) GetAuthRestrictionsNotes(ctx context.Context) (_ string, err error) {
+	defer derrors.Wrap(&err, "o.GetAuthRestrictionsNotes(%q)", o.orgID)
+
+	cfg, err := o.queries.GetOrgConfig(ctx, sqlcgen.GetOrgConfigParams{
+		OrganizationID: o.orgID,
+		Path:           authRestrictionsNotesConfigKey,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
+	}
+	return cfg.Content, nil
+}
+
+// SetAuthRestrictionsNotes persists notes as o's free-form notes about
+// its OIDC login allowlist. Unlike SetAuthRestrictions, this doesn't
+// affect headscale's config, so it's a plain orgconfigs write with no
+// restart.
+func (o *OrgService) SetAuthRestrictionsNotes(ctx context.Context, notes string) (err error) {
+	defer derrors.Wrap(&err, "o.SetAuthRestrictionsNotes(%q)", o.orgID)
+
+	_, err = o.queries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
+		ID:             xid.New().String(),
+		OrganizationID: o.orgID,
+		Path:           authRestrictionsNotesConfigKey,
+		Content:        notes,
+	})
+	return err
 }
 
 // GetDNSSettings returns o's stored DNS settings.
@@ -266,6 +308,63 @@ func (o *OrgService) SetDNSSettings(ctx context.Context, dns DNSConfig) (err err
 	defer cancel()
 
 	return o.applyHeadscaleConfig(applyCtx, cfg, nil)
+}
+
+// maxAuthRestrictionsEntryLen bounds a single domain/group/user entry in
+// the OIDC login allowlist.
+const maxAuthRestrictionsEntryLen = 256
+
+// validateAuthRestrictions rejects malformed or duplicate entries in r:
+// domains must be valid domain names, users must be valid email
+// addresses, and groups must be non-empty strings headscale can match
+// against the IdP's groups claim.
+func validateAuthRestrictions(r authRestrictions) error {
+	seenDomains := make(map[string]bool, len(r.Domains))
+	for _, d := range r.Domains {
+		fqdn, ok := parseDomain(d)
+		if !ok {
+			return NewInvalidConfigError(fmt.Sprintf("invalid email domain %q", d))
+		}
+		key := fqdn.WithoutTrailingDot()
+		if seenDomains[key] {
+			return NewInvalidConfigError(fmt.Sprintf("duplicate email domain %q", d))
+		}
+		seenDomains[key] = true
+	}
+
+	seenGroups := make(map[string]bool, len(r.Groups))
+	for _, g := range r.Groups {
+		g = strings.TrimSpace(g)
+		if g == "" {
+			return NewInvalidConfigError("group must not be empty")
+		}
+		if len(g) > maxAuthRestrictionsEntryLen {
+			return NewInvalidConfigError(fmt.Sprintf("group %q is too long", g))
+		}
+		if seenGroups[g] {
+			return NewInvalidConfigError(fmt.Sprintf("duplicate group %q", g))
+		}
+		seenGroups[g] = true
+	}
+
+	seenUsers := make(map[string]bool, len(r.Users))
+	for _, u := range r.Users {
+		trimmed := strings.TrimSpace(u)
+		addr, err := mail.ParseAddress(trimmed)
+		if err != nil || addr.Address != trimmed || addr.Name != "" {
+			return NewInvalidConfigError(fmt.Sprintf("invalid email address %q", u))
+		}
+		if len(u) > maxAuthRestrictionsEntryLen {
+			return NewInvalidConfigError(fmt.Sprintf("email address %q is too long", u))
+		}
+		key := strings.ToLower(addr.Address)
+		if seenUsers[key] {
+			return NewInvalidConfigError(fmt.Sprintf("duplicate email address %q", u))
+		}
+		seenUsers[key] = true
+	}
+
+	return nil
 }
 
 // validateDNSSettings rejects an empty base domain, invalid nameservers and

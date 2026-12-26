@@ -6,8 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/tailscale/hujson"
 )
 
 func TestGetAuthRestrictionsDefaultsToEmpty(t *testing.T) {
@@ -22,8 +20,11 @@ func TestGetAuthRestrictionsDefaultsToEmpty(t *testing.T) {
 		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 	var resp struct {
-		Content   string `json:"content"`
-		CanManage bool   `json:"canManage"`
+		Domains   []string `json:"domains"`
+		Groups    []string `json:"groups"`
+		Users     []string `json:"users"`
+		Notes     string   `json:"notes"`
+		CanManage bool     `json:"canManage"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -31,8 +32,11 @@ func TestGetAuthRestrictionsDefaultsToEmpty(t *testing.T) {
 	if resp.CanManage {
 		t.Error("canManage = true for a plain member, want false")
 	}
-	if _, err := hujson.Parse([]byte(resp.Content)); err != nil {
-		t.Errorf("default content isn't HuJSON: %v", err)
+	if len(resp.Domains) != 0 || len(resp.Groups) != 0 || len(resp.Users) != 0 {
+		t.Errorf("default allowlist isn't empty: %+v", resp)
+	}
+	if resp.Notes != "" {
+		t.Errorf("notes = %q, want empty", resp.Notes)
 	}
 }
 
@@ -40,7 +44,7 @@ func TestUpdateAuthRestrictionsRequiresManager(t *testing.T) {
 	h, _, users := newOrgTestHandlers(t, RoleMember)
 	member := users[0]
 
-	body := `{"content":"{\"domains\":[\"example.com\"]}"}`
+	body := `{"domains":["example.com"]}`
 	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/auth-restrictions", strings.NewReader(body)), member)
 	rec := httptest.NewRecorder()
 	h.UpdateAuthRestrictions(rec, req)
@@ -50,12 +54,20 @@ func TestUpdateAuthRestrictionsRequiresManager(t *testing.T) {
 	}
 }
 
-func TestUpdateAuthRestrictionsRejectsInvalidHuJSON(t *testing.T) {
+func TestUpdateAuthRestrictionsRejectsOversizedNotes(t *testing.T) {
 	h, _, users := newOrgTestHandlers(t, RoleOwner)
 	owner := users[0]
 
-	body := `{"content":"not valid hujson {{{"}`
-	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/auth-restrictions", strings.NewReader(body)), owner)
+	body, err := json.Marshal(map[string]any{
+		"domains": []string{},
+		"groups":  []string{},
+		"users":   []string{},
+		"notes":   strings.Repeat("a", maxAuthRestrictionsNotesLen+1),
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/auth-restrictions", strings.NewReader(string(body))), owner)
 	rec := httptest.NewRecorder()
 	h.UpdateAuthRestrictions(rec, req)
 
@@ -64,13 +76,60 @@ func TestUpdateAuthRestrictionsRejectsInvalidHuJSON(t *testing.T) {
 	}
 }
 
+func TestUpdateAuthRestrictionsRejectsInvalidEntries(t *testing.T) {
+	tests := []struct {
+		name    string
+		domains []string
+		groups  []string
+		users   []string
+	}{
+		{"invalid domain", []string{"not a domain!"}, nil, nil},
+		{"duplicate domain", []string{"example.com", "EXAMPLE.com"}, nil, nil},
+		{"blank group", nil, []string{"  "}, nil},
+		{"duplicate group", nil, []string{"group:eng", "group:eng"}, nil},
+		{"invalid user", nil, nil, []string{"not-an-email"}},
+		{"user with display name", nil, nil, []string{"Alice <alice@example.com>"}},
+		{"duplicate user", nil, nil, []string{"alice@example.com", "ALICE@example.com"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _, users := newOrgTestHandlers(t, RoleOwner)
+			owner := users[0]
+
+			body, err := json.Marshal(map[string]any{
+				"domains": tt.domains,
+				"groups":  tt.groups,
+				"users":   tt.users,
+				"notes":   "",
+			})
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/auth-restrictions", strings.NewReader(string(body))), owner)
+			rec := httptest.NewRecorder()
+			h.UpdateAuthRestrictions(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d, body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestUpdateAuthRestrictionsPersistsAndReturnsOK(t *testing.T) {
 	h, _, users := newOrgTestHandlers(t, RoleOwner)
 	owner := users[0]
 
-	newContent := `{"domains":["example.com"],"groups":["group:eng"],"users":["alice@example.com"]}`
-	body := `{"content":` + jsonQuote(newContent) + `}`
-	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/auth-restrictions", strings.NewReader(body)), owner)
+	body, err := json.Marshal(map[string]any{
+		"domains": []string{"example.com"},
+		"groups":  []string{"group:eng"},
+		"users":   []string{"alice@example.com"},
+		"notes":   "remember to review this quarterly",
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	req := withTestUser(httptest.NewRequest(http.MethodPut, "/api/auth-restrictions", strings.NewReader(string(body))), owner)
 	rec := httptest.NewRecorder()
 	h.UpdateAuthRestrictions(rec, req)
 
@@ -83,16 +142,40 @@ func TestUpdateAuthRestrictionsPersistsAndReturnsOK(t *testing.T) {
 	h.GetAuthRestrictions(getRec, getReq)
 
 	var resp struct {
-		Content   string `json:"content"`
-		CanManage bool   `json:"canManage"`
+		Domains   []string `json:"domains"`
+		Groups    []string `json:"groups"`
+		Users     []string `json:"users"`
+		Notes     string   `json:"notes"`
+		CanManage bool     `json:"canManage"`
 	}
 	if err := json.Unmarshal(getRec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if resp.Content != newContent {
-		t.Errorf("content = %q, want %q", resp.Content, newContent)
+	if !equalStrings(resp.Domains, []string{"example.com"}) {
+		t.Errorf("domains = %v, want [example.com]", resp.Domains)
+	}
+	if !equalStrings(resp.Groups, []string{"group:eng"}) {
+		t.Errorf("groups = %v, want [group:eng]", resp.Groups)
+	}
+	if !equalStrings(resp.Users, []string{"alice@example.com"}) {
+		t.Errorf("users = %v, want [alice@example.com]", resp.Users)
+	}
+	if resp.Notes != "remember to review this quarterly" {
+		t.Errorf("notes = %q, want %q", resp.Notes, "remember to review this quarterly")
 	}
 	if !resp.CanManage {
 		t.Error("canManage = false for an owner, want true")
 	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

@@ -1,46 +1,75 @@
 import { expect, test } from './support/account'
 import { retryUntil } from './support/retry'
 
-test('editing and saving the OIDC allowlist round-trips through Format and Save', async ({
-  page,
-}) => {
+test('editing and saving the OIDC allowlist and notes round-trips', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/auth-restrictions')
   await expect(page.getByRole('heading', { name: 'Authentication Restrictions' })).toBeVisible()
 
-  const editor = page.locator('textarea')
-  const original = await editor.inputValue()
-  const marker = `// e2e-${Date.now()}`
-  const withMarker = `${original}\n${marker}\n`
+  const domainsInput = page.getByPlaceholder('example.com', { exact: true })
+  const notes = page.getByPlaceholder(/why these restrictions were chosen/)
+  const saveButton = page.getByRole('button', { name: 'Save' })
+  const marker = `e2e-${Date.now()}`
+  const domain = `${marker}.example`
+  const originalNotes = await notes.inputValue()
 
-  await editor.fill(withMarker)
-  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Format' }).click()
-  await expect(editor).toContainText(marker)
+  await domainsInput.fill(domain)
+  await domainsInput.press('Enter')
+  await notes.fill(`${originalNotes}\n${marker}\n`)
+  await expect(saveButton).toBeEnabled()
 
   // The save is verified against the persisted content after a reload
   // (not the transient "saved" banner) -- see support/retry.ts for why.
   await retryUntil(
     page,
     async () => {
-      await editor.fill(withMarker)
-      await page.getByRole('button', { name: 'Save' }).click()
+      await saveButton.click()
     },
     async () => {
-      await expect(editor).toContainText(marker, { timeout: 8_000 })
+      await page.reload()
+      await expect(page.getByText(domain)).toBeVisible({ timeout: 8_000 })
+      await expect(notes).toContainText(marker, { timeout: 8_000 })
     },
   )
 
-  // Restore the original allowlist so repeat local runs (and other specs)
-  // aren't left with an ever-growing pile of e2e markers.
+  // Restore the original allowlist and notes so repeat local runs (and
+  // other specs) aren't left with an ever-growing pile of e2e markers.
   await retryUntil(
     page,
     async () => {
-      await editor.fill(original)
-      await page.getByRole('button', { name: 'Save' }).click()
+      await page.getByRole('button', { name: `Remove ${domain}` }).click()
+      await notes.fill(originalNotes)
+      await saveButton.click()
     },
     async () => {
-      await expect(editor).not.toContainText(marker, { timeout: 8_000 })
+      await page.reload()
+      await expect(page.getByText(domain)).not.toBeVisible({ timeout: 8_000 })
+      await expect(notes).not.toContainText(marker, { timeout: 8_000 })
     },
   )
+})
+
+test('invalid domains and users are rejected with a message', async ({ page }) => {
+  await page.goto('/auth-restrictions')
+  await expect(page.getByRole('heading', { name: 'Authentication Restrictions' })).toBeVisible()
+
+  const domainsInput = page.getByPlaceholder('example.com', { exact: true })
+  const usersInput = page.getByPlaceholder('alice@example.com')
+  const saveButton = page.getByRole('button', { name: 'Save' })
+  const before = await (await page.request.get('/api/auth-restrictions')).json()
+
+  await domainsInput.fill('not a domain!')
+  await domainsInput.press('Enter')
+  await saveButton.click()
+  await expect(page.getByText('invalid email domain "not a domain!"')).toBeVisible()
+  await page.getByRole('button', { name: 'Remove not a domain!' }).click()
+
+  await usersInput.fill('not-an-email')
+  await usersInput.press('Enter')
+  await saveButton.click()
+  await expect(page.getByText('invalid email address "not-an-email"')).toBeVisible()
+  await page.getByRole('button', { name: 'Remove not-an-email' }).click()
+
+  const after = await (await page.request.get('/api/auth-restrictions')).json()
+  expect(after).toEqual(before)
 })

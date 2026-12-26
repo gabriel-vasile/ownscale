@@ -1,14 +1,30 @@
 package handlers
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/tailscale/hujson"
+
+	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
+// maxAuthRestrictionsNotesLen bounds the stored auth restrictions notes,
+// which are free text with no other structural validation.
+const maxAuthRestrictionsNotesLen = 10_000
+
+// authRestrictions is the OIDC login allowlist, as decoded from or
+// encoded to orgs.OrgService's stored HuJSON representation.
+type authRestrictions struct {
+	Domains []string `json:"domains"`
+	Groups  []string `json:"groups"`
+	Users   []string `json:"users"`
+}
+
 // GetAuthRestrictions handles GET /api/auth-restrictions. It returns the
-// caller's organization's stored OIDC login allowlist (HuJSON), plus
-// whether the caller can edit it (owner/admin, mirroring
+// caller's organization's stored OIDC login allowlist and notes, plus
+// whether the caller can edit them (owner/admin, mirroring
 // GetAccessControlPolicy's canManage).
 func (h *Handlers) GetAuthRestrictions(w http.ResponseWriter, r *http.Request) {
 	caller, org, r, ok := h.callerAndOrg(w, r)
@@ -21,16 +37,35 @@ func (h *Handlers) GetAuthRestrictions(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	val, err := hujson.Parse([]byte(content))
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	val.Standardize()
+	var restrictions authRestrictions
+	if err := json.Unmarshal(val.Pack(), &restrictions); err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+
+	notes, err := h.orgs.ForOrg(org).GetAuthRestrictionsNotes(r.Context())
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+
 	h.writeJSON(w, http.StatusOK, map[string]any{
-		"content":   content,
+		"domains":   restrictions.Domains,
+		"groups":    restrictions.Groups,
+		"users":     restrictions.Users,
+		"notes":     notes,
 		"canManage": isManager(caller.Role),
 	})
 }
 
 // UpdateAuthRestrictions handles PUT /api/auth-restrictions. Only an
-// owner/admin may edit the OIDC login allowlist. content is validated as
-// HuJSON before anything is persisted, mirroring
-// UpdateAccessControlPolicy's validate-then-persist semantics.
+// owner/admin may edit the OIDC login allowlist and its notes.
 func (h *Handlers) UpdateAuthRestrictions(w http.ResponseWriter, r *http.Request) {
 	caller, org, r, ok := h.callerAndOrg(w, r)
 	if !ok {
@@ -42,20 +77,36 @@ func (h *Handlers) UpdateAuthRestrictions(w http.ResponseWriter, r *http.Request
 	}
 
 	var req struct {
-		Content string `json:"content"`
+		authRestrictions
+		Notes string `json:"notes"`
 	}
 	if !h.decodeJSONBody(w, r, &req) {
 		return
 	}
-	if _, err := hujson.Parse([]byte(req.Content)); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid HuJSON: "+err.Error())
+	if len(req.Notes) > maxAuthRestrictionsNotesLen {
+		h.writeError(w, http.StatusBadRequest, "notes are too long")
 		return
 	}
 
-	err := h.orgs.ForOrg(org).SetAuthRestrictions(r.Context(), req.Content)
+	content, err := json.Marshal(req.authRestrictions)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+
+	orgService := h.orgs.ForOrg(org)
+	err = orgService.SetAuthRestrictions(r.Context(), string(content))
 	// Because headscale got restarted, funnel machine keeps connections to the old one.
 	h.funnel.Evict(org.Subdomain)
 	if err != nil {
+		if invalid, ok := errors.AsType[*orgs.InvalidConfigError](err); ok {
+			h.writeError(w, http.StatusBadRequest, invalid.Error())
+			return
+		}
+		h.serverError(w, r, err)
+		return
+	}
+	if err := orgService.SetAuthRestrictionsNotes(r.Context(), req.Notes); err != nil {
 		h.serverError(w, r, err)
 		return
 	}

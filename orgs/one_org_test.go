@@ -84,6 +84,42 @@ func TestSetAuthRestrictions(t *testing.T) {
 	}
 }
 
+func TestSetAuthRestrictionsRejectsInvalidEntries(t *testing.T) {
+	_, o := newTestOrgService(t)
+	original, err := o.GetAuthRestrictions(t.Context())
+	if err != nil {
+		t.Fatalf("GetAuthRestrictions: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{"invalid domain", `{"domains":["not a domain!"]}`},
+		{"duplicate domain case-insensitive", `{"domains":["example.com","EXAMPLE.com"]}`},
+		{"blank group", `{"groups":["  "]}`},
+		{"duplicate group", `{"groups":["group:eng","group:eng"]}`},
+		{"invalid user", `{"users":["not-an-email"]}`},
+		{"user with display name", `{"users":["Alice <alice@example.com>"]}`},
+		{"duplicate user case-insensitive", `{"users":["alice@example.com","ALICE@example.com"]}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := o.SetAuthRestrictions(t.Context(), tt.content)
+			if _, ok := errors.AsType[*InvalidConfigError](err); !ok {
+				t.Fatalf("SetAuthRestrictions(%q) error = %v, want *InvalidConfigError", tt.content, err)
+			}
+			got, err := o.GetAuthRestrictions(t.Context())
+			if err != nil {
+				t.Fatalf("GetAuthRestrictions: %v", err)
+			}
+			if got != original {
+				t.Errorf("GetAuthRestrictions after rejected update = %q, want unchanged %q", got, original)
+			}
+		})
+	}
+}
+
 func TestGetDNSSettingsReflectsProvisionedDefaults(t *testing.T) {
 	_, o := newTestOrgService(t)
 

@@ -49,9 +49,9 @@ export async function submitSignIn(page: Page, email: string): Promise<void> {
   await page.locator('#submit-login').click()
 }
 
-// defaultAuthRestrictions is the empty OIDC login allowlist (orgs.go's
+// defaultAuthRestrictionsPayload is the empty OIDC login allowlist (orgs.go's
 // defaultAuthRestrictions), admitting any upstream login.
-const defaultAuthRestrictions = '{"domains": [], "groups": [], "users": []}'
+const defaultAuthRestrictionsPayload = { domains: [], groups: [], users: [], notes: '' }
 
 // resetAuthRestrictions resets page's signed-in org's OIDC login allowlist
 // back to the default (empty) policy. Runs unconditionally during setup, so
@@ -62,7 +62,7 @@ export async function resetAuthRestrictions(page: Page): Promise<void> {
   let lastStatus = 0
   for (let attempt = 1; attempt <= 3; attempt++) {
     const response = await page.request.put('/api/auth-restrictions', {
-      data: { content: defaultAuthRestrictions },
+      data: defaultAuthRestrictionsPayload,
     })
     if (response.ok()) return
     lastStatus = response.status()
