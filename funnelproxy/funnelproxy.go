@@ -311,6 +311,7 @@ func (p *Pool) ServeHTTP(w http.ResponseWriter, r *http.Request, label, subdomai
 			// target app listening on a fixed port has no reason to
 			// expect anything else.
 			pr.Out.Host = pr.In.Host
+			removeTailscaleHeaders(pr.Out.Header)
 		},
 		Transport: tun.transport,
 		// Same as the default ErrorHandler, except it uses our logger.
@@ -324,6 +325,17 @@ func (p *Pool) ServeHTTP(w http.ResponseWriter, r *http.Request, label, subdomai
 		},
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+// removeTailscaleHeaders deletes the headers tailscale serve identifies tailnet
+// users with. Apps trust them, but a funnel's visitors could send anything.
+func removeTailscaleHeaders(h http.Header) {
+	for name := range h {
+		// CGI-style apps can't tell "_" from "-".
+		if strings.HasPrefix(strings.ToLower(strings.ReplaceAll(name, "_", "-")), "tailscale-") {
+			delete(h, name)
+		}
+	}
 }
 
 // funnelDialTimeout limits connecting to a funnel's target machine.

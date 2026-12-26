@@ -256,6 +256,42 @@ func TestServeHTTP(t *testing.T) {
 	}
 }
 
+// TestServeHTTPRemovesTailscaleHeaders checks that a visitor can't pass for a
+// tailnet user, and that other headers reach the target.
+func TestServeHTTPRemovesTailscaleHeaders(t *testing.T) {
+	var got http.Header
+	backend := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+	}))
+	t.Cleanup(backend.Close)
+	queries := &fakeQueries{routes: map[string]sqlcgen.FunnelRoute{
+		"acme/web": {ID: "1", Label: "web", TargetNodeID: "1", TargetPort: 8080},
+	}}
+	pool := NewPool(queries, &fakeOrgs{}, testConfig(t, 1024), slog.New(slog.DiscardHandler))
+	pool.servers["acme"] = fakeTunnel(backend)
+
+	forged := []string{"Tailscale-User-Login", "tailscale-user-name", "Tailscale-User-Profile-Pic", "Tailscale-App-Capabilities", "Tailscale_User_Login"}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	for _, name := range forged {
+		req.Header.Set(name, "forged")
+	}
+	req.Header.Set("Authorization", "Bearer token")
+	rec := httptest.NewRecorder()
+	pool.ServeHTTP(rec, req, "web", "acme")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
+	}
+	for name, values := range got {
+		if slices.Contains(values, "forged") {
+			t.Errorf("target received %s", name)
+		}
+	}
+	if v := got.Get("Authorization"); v != "Bearer token" {
+		t.Errorf("Authorization = %q, want it unchanged", v)
+	}
+}
+
 // testConfig returns a config whose funnel limits only restrict the body size.
 func testConfig(t *testing.T, maxBody int64) *config.Config {
 	return &config.Config{
