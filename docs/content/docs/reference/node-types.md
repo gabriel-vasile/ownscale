@@ -58,11 +58,11 @@ short-lived containers.
 
 A device with tags such as `tag:server`, shown as outlined badges. Tags give
 it an identity separate from the user who added it, policies can target
-them, and tagged devices never expire.
+them, and devices that log in with a tag never expire.
 
 ### Expired and No expiry
 
 **Expired** means the device's node key has expired and it must log in
 again; see [the FAQ]({{< relref "/docs/faqs.md#why-does-a-device-show-expired" >}}).
 **No expiry** means key expiry is disabled for the device, with its
-**Disable key expiry** action or because it is tagged.
+**Disable key expiry** action or because it logged in with a tag.

@@ -111,7 +111,10 @@ doesn't email invitations, so share the link yourself.
 ### Key expiry
 
 How long a device's node key stays valid before the device has to log in
-again. It can be disabled per device, and tagged devices never expire.
+again: 180 days. It can be disabled per device, and is disabled for devices
+that log in with a tag. Tagging a device in the console doesn't change its
+expiry until it logs in again. Devices that joined before Ownscale set this
+limit don't expire until they log in again either.
 [Tailscale docs](https://tailscale.com/docs/features/access-control/key-expiry)
 
 ### Login server
@@ -168,7 +171,8 @@ devices use them.
 ### Tags
 
 Labels such as `tag:server` that give a device an identity separate from the
-user who added it. Policies can target tags, and tagged devices don't expire.
+user who added it. Policies can target tags, and devices that log in with a
+tag don't expire.
 [Tailscale docs](https://tailscale.com/docs/features/tags)
 
 ### Taildrop

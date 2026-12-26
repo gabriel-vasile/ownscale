@@ -466,8 +466,8 @@ func (p *Pool) getOrCreateServer(ctx context.Context, subdomain string, client *
 				return nil, fmt.Errorf("tsnet server up: %w", err)
 			}
 
-			if err := removeStaleFunnelNodes(upCtx, client, subdomain, string(st.Self.ID)); err != nil {
-				p.logger.Warn("funnel: remove stale funnel machines", "subdomain", subdomain, "error", err)
+			if err := prepareFunnelNode(upCtx, client, subdomain, string(st.Self.ID)); err != nil {
+				p.logger.Warn("funnel: prepare funnel machine", "subdomain", subdomain, "error", err)
 			}
 
 			// Wait for DERP to be established before declaring the server
@@ -501,12 +501,13 @@ func (p *Pool) getOrCreateServer(ctx context.Context, subdomain string, client *
 // disk and persists after a rename.
 const agentHostname = "ownscale-agent"
 
-// removeStaleFunnelNodes deletes subdomain's funnel machines other than
-// selfID, then names selfID after the funnel again. Those machines are left
-// behind when a funnel server lost its state, e.g. after restoring an org
-// from backup, and nothing can reconnect as them.
-func removeStaleFunnelNodes(ctx context.Context, client *hscl.Client, subdomain, selfID string) (err error) {
-	defer derrors.Wrap(&err, "removeStaleFunnelNodes(%q, %q)", subdomain, selfID)
+// prepareFunnelNode deletes subdomain's funnel machines other than
+// selfID, then names selfID after the funnel again and stops its key from
+// expiring. Those machines are left behind when a funnel server lost its
+// state, e.g. after restoring an org from backup, and nothing can reconnect
+// as them.
+func prepareFunnelNode(ctx context.Context, client *hscl.Client, subdomain, selfID string) (err error) {
+	defer derrors.Wrap(&err, "prepareFunnelNode(%q, %q)", subdomain, selfID)
 
 	nodes, err := client.ListNodes(ctx)
 	if err != nil {
@@ -525,6 +526,10 @@ func removeStaleFunnelNodes(ctx context.Context, client *hscl.Client, subdomain,
 		case n.GivenName == name:
 			nameTaken = true // by a member's machine
 		}
+	}
+	// Nobody can sign in again on the funnel machine.
+	if self != nil && self.Expiry != nil {
+		errs = append(errs, client.DisableNodeExpiry(ctx, selfID))
 	}
 	// Renamed last: a deleted machine may have held the name.
 	if self != nil && self.GivenName != name && !nameTaken {

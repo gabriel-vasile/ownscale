@@ -28,16 +28,16 @@ test('a device page opens from the list by IPv4 and shows its details', async ({
       /\/devices\/\d+\/ssh$/,
     )
 
-    // The test machine registers without an expiry.
+    // Devices register with an expiry.
+    await expect(page.getByText('Never expires')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Disable key expiry' }).click()
+    await page.getByRole('button', { name: 'Disable expiry' }).click()
     await expect(page.getByText('Never expires')).toBeVisible()
+
     await page.getByRole('button', { name: 'Enable key expiry' }).click()
     await page.getByRole('button', { name: 'Enable expiry' }).click()
     await expect(page.getByRole('button', { name: 'Disable key expiry' })).toBeVisible()
     await expect(page.getByText('Never expires')).toHaveCount(0)
-
-    await page.getByRole('button', { name: 'Disable key expiry' }).click()
-    await page.getByRole('button', { name: 'Disable expiry' }).click()
-    await expect(page.getByText('Never expires')).toBeVisible()
 
     // Headscale only takes DNS labels; its refusal is shown, not a server error.
     await page.getByRole('button', { name: 'Edit device name' }).click()

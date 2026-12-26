@@ -70,7 +70,8 @@ Check, in order:
 
 ## Why does a device show "Expired"?
 
-Its node key expired, and someone has to sign in on it again with
+Its node key expired, which happens 180 days after signing in unless key
+expiry is disabled. Someone has to sign in on it again with
 `tailscale up --login-server=https://<org>.<BASE_DOMAIN>`. For servers,
 disable key expiry from the device's menu.
 

@@ -572,9 +572,10 @@ func TestServeHTTPReusesConnections(t *testing.T) {
 	}
 }
 
-// TestRemoveStaleFunnelNodes runs against a real headscale: after cleanup,
-// the org's only funnel machine is the running one, named after the funnel.
-func TestRemoveStaleFunnelNodes(t *testing.T) {
+// TestPrepareFunnelNode runs against a real headscale: afterwards, the org's
+// only funnel machine is the running one, named after the funnel and with a
+// key that doesn't expire.
+func TestPrepareFunnelNode(t *testing.T) {
 	type node struct {
 		user, name string
 		self       bool
@@ -627,13 +628,16 @@ func TestRemoveStaleFunnelNodes(t *testing.T) {
 				if err != nil {
 					t.Fatalf("RegisterNode(%q): %v", n.name, err)
 				}
+				if err := client.SetNodeExpiry(ctx, registered.ID, time.Now().Add(time.Hour)); err != nil {
+					t.Fatal(err)
+				}
 				if n.self {
 					selfID = registered.ID
 				}
 			}
 
-			if err := removeStaleFunnelNodes(ctx, client, "aaaa", selfID); err != nil {
-				t.Fatalf("removeStaleFunnelNodes: %v", err)
+			if err := prepareFunnelNode(ctx, client, "aaaa", selfID); err != nil {
+				t.Fatalf("prepareFunnelNode: %v", err)
 			}
 
 			nodes, err := client.ListNodes(ctx)
@@ -643,6 +647,9 @@ func TestRemoveStaleFunnelNodes(t *testing.T) {
 			var got []string
 			for _, n := range nodes {
 				got = append(got, n.User.Name+"/"+n.GivenName)
+				if expires := n.Expiry != nil; expires == (n.ID == selfID) {
+					t.Errorf("%s: key expires = %v, want only members' keys to", n.GivenName, expires)
+				}
 			}
 			slices.Sort(got)
 			if !slices.Equal(got, tt.want) {
@@ -652,9 +659,9 @@ func TestRemoveStaleFunnelNodes(t *testing.T) {
 	}
 }
 
-func TestRemoveStaleFunnelNodesListError(t *testing.T) {
+func TestPrepareFunnelNodeListError(t *testing.T) {
 	client := hscl.NewUnix(filepath.Join(t.TempDir(), "missing.sock"))
-	if err := removeStaleFunnelNodes(t.Context(), client, "aaaa", "1"); err == nil {
-		t.Error("removeStaleFunnelNodes with an unreachable headscale: want error")
+	if err := prepareFunnelNode(t.Context(), client, "aaaa", "1"); err == nil {
+		t.Error("prepareFunnelNode with an unreachable headscale: want error")
 	}
 }

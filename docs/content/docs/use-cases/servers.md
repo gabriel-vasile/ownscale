@@ -18,9 +18,9 @@ signing in.
    tailscale up --login-server=https://<org>.<BASE_DOMAIN> --authkey=<key>
    ```
 
-Servers' node keys expire like any device's, and they then need to sign in
-again. To avoid that, choose **Disable key expiry** in the device's menu on
-**Devices**. Tagged devices' keys don't expire.
+Servers' node keys expire after 180 days like any device's, and they then
+need to sign in again. To avoid that, choose **Disable key expiry** in the
+device's menu on **Devices**. Devices that sign in with a tag don't expire.
 
 ## GitHub Actions
 

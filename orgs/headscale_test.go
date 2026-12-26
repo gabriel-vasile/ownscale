@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/xid"
 	"tailscale.com/tailcfg"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/gabriel-vasile/ownscale/db/dbtest"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
+	"github.com/gabriel-vasile/ownscale/hscl"
+	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 	"github.com/juanfont/headscale/hscontrol/types"
 )
 
@@ -195,5 +198,35 @@ func TestNoiseKeySurvivesLostFile(t *testing.T) {
 	second, _ := svc.running("acme")
 	if got := second.app.NoisePublicKey(); got != want {
 		t.Errorf("noise key after restart = %v, want %v", got, want)
+	}
+}
+
+// TestDeviceKeyExpiry checks that keys expire after the documented 180 days.
+func TestDeviceKeyExpiry(t *testing.T) {
+	svc := newRealService(t)
+	createStarted(t, svc, "acme")
+	client, err := svc.Client("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := client.CreateUser(t.Context(), hscl.CreateUserParams{Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := SocketPath(svc.cfg.DataDir, "acme")
+	node, err := client.RegisterNode(t.Context(), user.ID, hstest.PendingNode(t, sock, "laptop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Expiry == nil {
+		t.Fatal("device registered without a key expiry")
+	}
+	got, err := time.Parse(time.RFC3339, *node.Expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Now().Add(180 * 24 * time.Hour)
+	if diff := got.Sub(want).Abs(); diff > time.Minute {
+		t.Errorf("expiry = %s, want about %s", got, want)
 	}
 }

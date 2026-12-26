@@ -181,6 +181,10 @@ func createHeadscale(ctx context.Context, p headscaleParams) (_ *hscontrol.Heads
 	return hscontrol.NewHeadscale(ctx, cfg)
 }
 
+// deviceKeyExpiry is how long a device stays connected before its user must
+// sign in again, unless it's tagged. It's Tailscale's default.
+const deviceKeyExpiry = 180 * 24 * time.Hour
+
 // headscaleConfig builds the headscale configuration for p.subdomain,
 // creating the org data directory if absent.
 func headscaleConfig(p headscaleParams) (*types.Config, error) {
@@ -235,6 +239,7 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 		UnixSocketPermission: 0o770,
 		Policy:               types.PolicyConfig{Mode: types.PolicyMode("database")},
 		Node: types.NodeConfig{
+			Expiry: deviceKeyExpiry,
 			Ephemeral: types.EphemeralConfig{
 				InactivityTimeout: time.Second * 120,
 			},

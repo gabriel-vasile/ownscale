@@ -49,8 +49,8 @@ errors behind serious vulnerabilities.
   test them in the editor.
 - **User roles:** owners and admins manage the organization; members manage
   their own devices.
-- **Key expiry:** device keys can be expired, and pre-auth keys have a
-  lifetime and can be revoked.
+- **Key expiry:** device keys expire after 180 days or when you expire them,
+  and pre-auth keys have a lifetime and can be revoked.
 - **Hardened web console:** HTTPS only with HSTS, a strict Content Security
   Policy, and session cookies that scripts and sibling subdomains can't
   touch.
