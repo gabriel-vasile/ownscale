@@ -65,6 +65,8 @@ test.describe('signing up with a passkey', () => {
       await dismissRename(page, 15_000)
       const session = await page.request.get('/api/session').then((r) => r.json())
       expect(session.user?.Name).toBe(username)
+      await page.goto('/user-settings')
+      await expect(page.getByText('You only have one passkey.')).toBeVisible()
     } finally {
       const deleted = await page.request.delete('/api/account')
       expect(deleted.ok(), `DELETE /api/account: HTTP ${deleted.status()}`).toBeTruthy()

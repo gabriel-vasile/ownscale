@@ -95,6 +95,12 @@ function PasskeysCard() {
     retry: false,
   })
   const canAdd = supported && authProviders?.passkey !== false
+  const { user } = useAuth()
+  // SSO accounts can still sign in without their passkey.
+  const onlyPasskey =
+    user?.Provider === 'passkey' && authProviders?.passkey !== false && passkeys.length === 1
+      ? passkeys[0]
+      : null
 
   const add = useMutation({
     mutationFn: async (name: string) => {
@@ -154,6 +160,15 @@ function PasskeysCard() {
         </div>
 
         <ErrorAlert error={error} />
+
+        {onlyPasskey && (
+          <div className={`alert mt-2 ${onlyPasskey.synced ? 'alert-info' : 'alert-warning'}`}>
+            <span>
+              You only have one passkey. If you lose it, you can&rsquo;t get back into your account.
+              Add another on a different device, security key or password manager.
+            </span>
+          </div>
+        )}
 
         {!supported && (
           <div className="alert alert-warning mt-2">

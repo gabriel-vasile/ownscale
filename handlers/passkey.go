@@ -28,6 +28,8 @@ type passkeyCredentialSummary struct {
 	Name       string  `json:"name"`
 	CreatedAt  string  `json:"createdAt"`
 	LastUsedAt *string `json:"lastUsedAt"`
+	// Synced reports whether the passkey was backed up when registered.
+	Synced bool `json:"synced"`
 }
 
 func toPasskeyCredentialSummary(c sqlcgen.WebauthnCredential) passkeyCredentialSummary {
@@ -35,6 +37,7 @@ func toPasskeyCredentialSummary(c sqlcgen.WebauthnCredential) passkeyCredentialS
 		ID:        c.ID,
 		Name:      c.Name,
 		CreatedAt: c.CreatedAt.Format(time.RFC3339),
+		Synced:    c.BackupState != 0,
 	}
 	if c.LastUsedAt.Valid {
 		v := c.LastUsedAt.Time.Format(time.RFC3339)

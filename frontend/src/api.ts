@@ -691,6 +691,7 @@ export interface Passkey {
   name: string
   createdAt: string
   lastUsedAt: string | null
+  synced: boolean
 }
 
 export function listPasskeys(signal?: AbortSignal) {

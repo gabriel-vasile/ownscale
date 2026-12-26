@@ -229,8 +229,7 @@ test('login restrictions are enforced by headscale', async ({ page, account }) =
         await page.getByRole('button', { name: `Remove ${domain}` }).click()
         await saveButton.click()
       },
-      async () =>
-        expect(page.getByText(domain)).not.toBeVisible({ timeout: 8_000 }),
+      async () => expect(page.getByText(domain)).not.toBeVisible({ timeout: 8_000 }),
     )
   }
 

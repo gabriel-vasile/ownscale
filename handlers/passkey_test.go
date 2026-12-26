@@ -285,6 +285,9 @@ func TestPasskeyAddListLoginAndDelete(t *testing.T) {
 	if len(listed.Passkeys) != 1 || listed.Passkeys[0].ID != created.Passkey.ID {
 		t.Fatalf("listed = %+v, want exactly the created passkey", listed.Passkeys)
 	}
+	if listed.Passkeys[0].Synced {
+		t.Error("Synced = true, want false for a passkey that isn't backed up")
+	}
 
 	// Login: the same passkey, used through the discoverable/usernameless
 	// login endpoints (no email typed), authenticates as owner.
