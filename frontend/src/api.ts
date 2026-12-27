@@ -326,6 +326,8 @@ export interface Member {
   role: Role
   pending: boolean
   suspended: boolean
+  // Whether the company's directory suspended them, so only it can restore them.
+  suspendedByDirectory: boolean
 }
 
 export interface MembersResponse {
@@ -418,6 +420,9 @@ export interface PendingSignUp {
   company: string
   organizationDomain: string
   owners: PendingSignUpOwner[]
+  // Whether the company's directory vouches for the person, so nobody has to
+  // approve them.
+  approved: boolean
 }
 
 export type SignUpChoice = 'join' | 'new-org'
@@ -466,6 +471,35 @@ export function deleteJoinRule(rule: JoinRule) {
     `/api/join-rules/${encodeURIComponent(rule.provider)}/${encodeURIComponent(rule.key)}`,
     { method: 'DELETE' },
   )
+}
+
+// Directory is the company directory that suspends the organization's leavers.
+export interface Directory {
+  // The login provider it belongs to, or '' if the organization can't connect one.
+  provider: string
+  url: string
+  connected: boolean
+  // Empty until the directory's first request.
+  lastSyncAt: string
+  users: number
+  // Whether the directory says the owner left; owners are never suspended.
+  ownerLeft: boolean
+  // Members the directory doesn't list, so it can't suspend them.
+  unmatched: { id: string; name: string; email: string }[]
+}
+
+export function getDirectory(signal?: AbortSignal) {
+  return request<Directory>('/api/directory', { signal })
+}
+
+// createDirectoryToken connects the directory, or replaces its token. The
+// token can't be read again.
+export function createDirectoryToken() {
+  return request<{ token: string; url: string }>('/api/directory/token', { method: 'POST' })
+}
+
+export function disconnectDirectory() {
+  return request<{ ok: boolean }>('/api/directory', { method: 'DELETE' })
 }
 
 export interface Invite {

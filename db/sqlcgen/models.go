@@ -15,6 +15,29 @@ type CertName struct {
 	FirstSeenAt    time.Time
 }
 
+type DirectoryConnection struct {
+	OrganizationID string
+	Provider       string
+	TokenHash      string
+	LastSyncAt     sql.NullTime
+	CreatedAt      time.Time
+}
+
+type DirectoryUser struct {
+	ID             string
+	OrganizationID string
+	DirectoryID    string
+	UserName       string
+	Email          string
+	DisplayName    string
+	GivenName      string
+	FamilyName     string
+	Active         int64
+	Deleted        int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type FunnelRoute struct {
 	ID             string
 	OrganizationID string
@@ -75,24 +98,26 @@ type Orgconfig struct {
 }
 
 type User struct {
-	ID              string
-	OrganizationID  string
-	Provider        string
-	ProviderUserID  string
-	Email           string
-	Name            string
-	AvatarUrl       string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	EmailVerified   int64
-	LastLoginAt     sql.NullTime
-	Role            string
-	HeadscaleUserID string `json:"-"`
-	UpstreamGroups  string
-	JoinKey         string
-	PendingApproval int64
-	Suspended       int64
-	CompanyName     string
+	ID                   string
+	OrganizationID       string
+	Provider             string
+	ProviderUserID       string
+	Email                string
+	Name                 string
+	AvatarUrl            string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	EmailVerified        int64
+	LastLoginAt          sql.NullTime
+	Role                 string
+	HeadscaleUserID      string `json:"-"`
+	UpstreamGroups       string
+	JoinKey              string
+	PendingApproval      int64
+	SuspendedByAdmin     int64
+	CompanyName          string
+	SuspendedByDirectory int64
+	Suspended            int64
 }
 
 type WebauthnCredential struct {

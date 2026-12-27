@@ -263,6 +263,19 @@ func TestRegisterUpstreamOIDC(t *testing.T) {
 	}
 }
 
+func TestUserIDClaims(t *testing.T) {
+	tests := []struct{ issuer, want string }{
+		{"https://login.microsoftonline.com/tenant-1/v2.0", "oid"},
+		{"https://acme.okta.com", "sub"},
+		{"https://login.microsoftonline.com.evil.test/v2.0", "sub"},
+	}
+	for _, tt := range tests {
+		if got := userIDClaims(tt.issuer)[0]; got != tt.want {
+			t.Errorf("userIDClaims(%q) prefers %q, want %q", tt.issuer, got, tt.want)
+		}
+	}
+}
+
 func TestRegisterGoogle(t *testing.T) {
 	if err := RegisterGoogle("client-id", "client-secret", "https://example.com/auth/google/callback"); err != nil {
 		t.Fatalf("RegisterGoogle: %v", err)

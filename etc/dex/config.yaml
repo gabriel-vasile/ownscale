@@ -130,3 +130,17 @@ staticPasswords:
     hash: "$2b$12$393bqrQ./sduEOViwHyF7.1JBDkXUkUfFze/dj2P0GP7/Cgx4R3WW"
     username: "ownscale-e2e"
     userID: "b7d2f0c4-6a15-4e3b-9f28-000000000003"
+  # Also their own domain. kkkk is a fixed subdomain, so that devices can reach it.
+  - email: "kkkk@scim.test"
+    hash: "$2b$12$393bqrQ./sduEOViwHyF7.1JBDkXUkUfFze/dj2P0GP7/Cgx4R3WW"
+    username: "kkkk"
+    userID: "b7d2f0c4-6a15-4e3b-9f28-000000000004"
+  - email: "leaver@scim.test"
+    hash: "$2b$12$393bqrQ./sduEOViwHyF7.1JBDkXUkUfFze/dj2P0GP7/Cgx4R3WW"
+    username: "leaver"
+    userID: "b7d2f0c4-6a15-4e3b-9f28-000000000005"
+  # Owns another organization with a directory of its own.
+  - email: "outsider@other-scim.test"
+    hash: "$2b$12$393bqrQ./sduEOViwHyF7.1JBDkXUkUfFze/dj2P0GP7/Cgx4R3WW"
+    username: "outsider"
+    userID: "b7d2f0c4-6a15-4e3b-9f28-000000000006"

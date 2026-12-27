@@ -46,7 +46,7 @@ jobs:
       - name: Map *.ownscale.test to localhost
         run: |
           names="ownscale.test console.ownscale.test dex.ownscale.test"
-          for org in aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj; do
+          for org in aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk; do
             names="$names $org.ownscale.test web1-$org.ownscale.test web2-$org.ownscale.test"
           done
           echo "127.0.0.1 $names" | sudo tee -a /etc/hosts

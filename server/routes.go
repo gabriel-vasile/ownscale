@@ -78,6 +78,12 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux.HandleFunc("POST /api/join-rules", requireAuthAPI(h.CreateJoinRule))
 	mux.HandleFunc("DELETE /api/join-rules/{provider}/{key}", requireAuthAPI(h.DeleteJoinRule))
 
+	mux.HandleFunc("GET /api/directory", requireAuthAPI(h.GetDirectory))
+	mux.HandleFunc("POST /api/directory/token", requireAuthAPI(h.CreateDirectoryToken))
+	mux.HandleFunc("DELETE /api/directory", requireAuthAPI(h.DeleteDirectory))
+	// Called by the company directory, with its token.
+	mux.Handle(handlers.SCIMPath+"/", h.SCIMHandler())
+
 	// Public: the person signing up has no account until they choose.
 	mux.HandleFunc("GET /api/pending-signup", h.GetPendingSignUp)
 	mux.HandleFunc("POST /api/pending-signup", h.CompletePendingSignUp)

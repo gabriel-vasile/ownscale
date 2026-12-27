@@ -3,8 +3,12 @@ import { dexPassword, emailOf, expect, removeInvitee, test } from './support/acc
 import { confirmDialog } from './support/confirm'
 import { baseDomain, localTLS } from './connectivity/environment'
 import { startPendingLogin } from './support/pendingLogin'
-import { registerRealMachine, teardownRealMachine, type RealMachine } from './support/realMachine'
-import type { ServiceInfo } from './connectivity/bridge'
+import {
+  registerRealMachine,
+  teardownRealMachine,
+  trafficBetween,
+  type RealMachine,
+} from './support/realMachine'
 
 // signIn signs a fresh, logged-out browser context in through Dex as email
 // and returns its page, left wherever the login flow ends.
@@ -146,21 +150,7 @@ test('suspending a member stops their device until they are restored', async ({
     const theirs = await registerRealMachine(member, account.org)
     machines.push(theirs)
 
-    // reaches reports whether from can open a new connection to to.
-    const services = new Map<RealMachine, ServiceInfo>()
-    for (const m of machines) services.set(m, await m.bridge.serve(m.hostname, 'web', 0))
-    const reaches = async (from: RealMachine, to: RealMachine) => {
-      const service = services.get(to)!
-      const url = `http://${service.addresses[0]}/`
-      return (await from.bridge.probe(from.hostname, url, service.identity)).ok
-    }
-    const expectTraffic = async (ok: boolean) => {
-      for (const [from, to] of [
-        [mine, theirs],
-        [theirs, mine],
-      ])
-        await expect.poll(() => reaches(from, to), { timeout: 60_000 }).toBe(ok)
-    }
+    const expectTraffic = await trafficBetween(mine, theirs)
     await expectTraffic(true)
 
     await page.goto('/users')

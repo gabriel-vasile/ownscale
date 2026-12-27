@@ -14,3 +14,4 @@ weight: 50
 | Add servers, containers or CI runners without a browser | [Servers, containers and CI]({{< relref "servers.md" >}}) |
 | Put an ESP32 or other microcontroller on my tailnet | [Connect an ESP32]({{< relref "esp32.md" >}}) |
 | Host several organizations, or keep everyone in one | [Host organizations]({{< relref "organizations.md" >}}) |
+| Remove access when someone leaves my company | [Sync with your directory]({{< relref "directory-sync.md" >}}) |

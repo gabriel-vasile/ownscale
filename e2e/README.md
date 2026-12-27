@@ -43,6 +43,7 @@ or `E2E_DEX_PASSWORD`):
 | frontend workers 0-2 | eeee, ffff, gggg (invite invitee0-2@ownscale.test) |
 | ssh suite | hhhh |
 | spare, for manual use | iiii, jjjj |
+| `directory-sync.spec.ts` | kkkk@scim.test, leaver@scim.test (organization kkkk), outsider@other-scim.test (random organization) |
 | `auto-join.spec.ts` | owner@autojoin.test, colleague@autojoin.test, ownscale-e2e@gmail.com (random organizations) |
 
 A new user whose email local-part is in `OWNSCALE_FIXED_SUBDOMAINS` gets that
@@ -121,6 +122,11 @@ Other useful commands (from `e2e/frontend/`):
   `https://dex.ownscale.test/fake`, and Ownscale uses it because of
   `OWNSCALE_FAKE_PROVIDERS_URL`, which it refuses outside development mode. The
   spec is skipped on remote stacks.
+- `directory-sync.spec.ts` sends the SCIM requests Entra and Okta send, for Dex
+  users at `scim.test`: a listed colleague joins without approval, and
+  deactivating them stops traffic between two real devices until they're
+  active again. It needs `kkkk.ownscale.test` in `/etc/hosts`, and deletes its
+  accounts afterwards.
 - `membership.spec.ts` covers members leaving: suspending one stops traffic
   between two real devices and refuses their sign-in, and restoring them brings
   the same device back.

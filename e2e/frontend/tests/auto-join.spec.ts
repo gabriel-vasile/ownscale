@@ -1,5 +1,4 @@
-import type { Browser, Page } from '@playwright/test'
-import { baseURL, localTLS } from './connectivity/environment'
+import type { Page } from '@playwright/test'
 import {
   dismissRename,
   expect,
@@ -9,6 +8,7 @@ import {
   test,
 } from './support/account'
 import { confirmDialog } from './support/confirm'
+import { deleteAccounts, newPage, orgDomain, submitAndLand } from './support/throwaway'
 
 const owner = 'owner@autojoin.test'
 const colleague = 'colleague@autojoin.test'
@@ -22,43 +22,10 @@ const ownerWithoutCompanyText = "this organization's owner doesn't sign in with 
 // Tests may create two organizations.
 test.describe.configure({ timeout: 120_000 })
 
-async function newPage(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({
-    baseURL,
-    storageState: { cookies: [], origins: [] },
-    ignoreHTTPSErrors: localTLS,
-  })
-  return context.newPage()
-}
-
-// deleteAccounts deletes the account each page is signed in to, if any. An
-// owner can only be deleted once alone, so they may need a second pass.
-async function deleteAccounts(pages: Page[]): Promise<void> {
-  for (const page of pages) await page.request.delete('/api/account')
-  for (const page of pages) {
-    const res = await page.request.delete('/api/account')
-    // 401: there is no account.
-    expect([200, 204, 401], `DELETE /api/account: HTTP ${res.status()}`).toContain(res.status())
-  }
-}
-
-async function orgDomain(page: Page): Promise<string> {
-  const session = await page.request.get('/api/session').then((r) => r.json())
-  return session.organization.Domain
-}
-
 async function members(page: Page): Promise<{ id: string; email: string }[]> {
   const res = await page.request.get('/api/members')
   expect(res.ok()).toBe(true)
   return (await res.json()).members
-}
-
-// submitAndLand signs page in as email and waits until the login flow ends.
-async function submitAndLand(page: Page, email: string): Promise<void> {
-  await submitSignIn(page, email)
-  await page.waitForURL((url) => url.origin === baseURL && !url.pathname.startsWith('/auth/'), {
-    timeout: 30_000,
-  })
 }
 
 // joinAsAdmin signs page up as email through an admin invite from inviter.

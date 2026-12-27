@@ -81,6 +81,7 @@ export default function JoinOrganization() {
                 <p className="text-sm text-base-content/70">
                   Its admins control the network your devices join, including who can reach them.
                   Only join if you recognize the owner.
+                  {signUp.approved && ' Your company already approved you.'}
                 </p>
                 <button
                   type="button"
@@ -88,7 +89,7 @@ export default function JoinOrganization() {
                   disabled={busy}
                   onClick={() => void choose('join')}
                 >
-                  Request to join
+                  {signUp.approved ? 'Join' : 'Request to join'}
                 </button>
                 <button
                   type="button"

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -52,13 +53,16 @@ func (h *Handlers) setMemberSuspended(w http.ResponseWriter, r *http.Request, su
 		h.writeError(w, http.StatusBadRequest, "you can't suspend yourself")
 		return
 	}
-	n, err := h.queries.SetUserSuspended(r.Context(), sqlcgen.SetUserSuspendedParams{Suspended: boolToInt64(suspended), ID: target.ID})
+	changed, err := h.saveSuspended(r.Context(), target, suspended)
+	if errors.Is(err, errDirectoryInactive) {
+		h.writeError(w, http.StatusConflict, "your company directory lists this person as inactive, reactivate them there")
+		return
+	}
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	// Nobody could restore a suspended owner, so the query skips them.
-	if n == 0 {
+	if !changed {
 		h.writeError(w, http.StatusBadRequest, "transfer ownership before suspending the owner")
 		return
 	}
@@ -68,6 +72,32 @@ func (h *Handlers) setMemberSuspended(w http.ResponseWriter, r *http.Request, su
 		h.loggerFromContext(r.Context()).Error("sync suspended devices", "error", err)
 	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "devicesUpdated": err == nil})
+}
+
+// saveSuspended records whether u is suspended. It returns false for an
+// owner, who can't be: nobody could restore them. It returns
+// errDirectoryInactive when restoring someone the directory suspends.
+func (h *Handlers) saveSuspended(ctx context.Context, u sqlcgen.User, suspended bool) (bool, error) {
+	q, commit, rollback, err := h.queries.StartTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer rollback()
+	n, err := q.SetUserSuspended(ctx, sqlcgen.SetUserSuspendedParams{Suspended: boolToInt64(suspended), ID: u.ID})
+	if err != nil || n == 0 {
+		return false, err
+	}
+	if _, err := applyDirectory(ctx, q, u.OrganizationID); err != nil {
+		return false, err
+	}
+	if !suspended {
+		if after, err := q.GetUserByID(ctx, u.ID); err != nil {
+			return false, err
+		} else if after.Suspended != 0 {
+			return false, errDirectoryInactive
+		}
+	}
+	return true, commit()
 }
 
 // runSuspensionSync keeps devices in line with the suspended members until

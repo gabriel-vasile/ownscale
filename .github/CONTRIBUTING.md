@@ -28,7 +28,7 @@ make load-cert               # trusts the CA in Firefox to have HTTPS on ownscal
 echo "
 127.0.0.1 ownscale.test console.ownscale.test dex.ownscale.test
 127.0.0.1 aaaa.ownscale.test bbbb.ownscale.test cccc.ownscale.test dddd.ownscale.test eeee.ownscale.test
-127.0.0.1 ffff.ownscale.test gggg.ownscale.test hhhh.ownscale.test iiii.ownscale.test jjjj.ownscale.test
+127.0.0.1 ffff.ownscale.test gggg.ownscale.test hhhh.ownscale.test iiii.ownscale.test jjjj.ownscale.test kkkk.ownscale.test
 127.0.0.1 web1-aaaa.ownscale.test web2-aaaa.ownscale.test web1-bbbb.ownscale.test web2-bbbb.ownscale.test
 127.0.0.1 web1-cccc.ownscale.test web2-cccc.ownscale.test" | sudo tee -a /etc/hosts
 ```

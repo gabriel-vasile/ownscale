@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import type { Page } from '@playwright/test'
 import { expect } from '@playwright/test'
-import { Bridge } from '../connectivity/bridge'
+import { Bridge, type ServiceInfo } from '../connectivity/bridge'
 import { buildBridge } from '../connectivity/preflight'
 import { baseDomain, enrollmentTimeoutMs } from '../connectivity/environment'
 
@@ -90,4 +90,23 @@ export async function registerRealMachine(page: Page, orgSubdomain: string): Pro
 
 export async function teardownRealMachine(machine: RealMachine): Promise<void> {
   await machine.bridge.shutdown()
+}
+
+// trafficBetween starts a web server on a and b, and returns a function that
+// waits until they can, or can't, reach each other in both directions.
+export async function trafficBetween(
+  a: RealMachine,
+  b: RealMachine,
+): Promise<(ok: boolean) => Promise<void>> {
+  const services = new Map<RealMachine, ServiceInfo>()
+  for (const m of [a, b]) services.set(m, await m.bridge.serve(m.hostname, 'web', 0))
+  const reaches = async (from: RealMachine, to: RealMachine) => {
+    const service = services.get(to)!
+    const url = `http://${service.addresses[0]}/`
+    return (await from.bridge.probe(from.hostname, url, service.identity)).ok
+  }
+  return async (ok) => {
+    await expect.poll(() => reaches(a, b), { timeout: 60_000 }).toBe(ok)
+    await expect.poll(() => reaches(b, a), { timeout: 60_000 }).toBe(ok)
+  }
 }

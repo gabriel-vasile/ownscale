@@ -47,4 +47,9 @@ UPDATE users SET upstream_groups = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 
 UPDATE users SET pending_approval = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: SetUserSuspended :execrows
-UPDATE users SET suspended = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND role != 'owner';
+-- Restoring also clears the directory's suspension, for people it no longer lists.
+UPDATE users
+SET suspended_by_admin = sqlc.arg(suspended),
+    suspended_by_directory = CASE WHEN sqlc.arg(suspended) != 0 THEN suspended_by_directory ELSE 0 END,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg(id) AND role != 'owner';

@@ -55,10 +55,20 @@
 			events {$RATELIMIT_CONSOLE:500}
 			window 1m
 		}
+		# Company directories. Entra ID sends every customer's requests from the
+		# same addresses, up to 25 a second for each.
+		zone scim {
+			match {
+				path /scim/*
+			}
+			key {client_ip}
+			events {$RATELIMIT_SCIM:6000}
+			window 1m
+		}
 		# The web UI's files.
 		zone console_web {
 			match {
-				not path /api/* /auth/* /logout /authorize /authorize/* /device_authorization /oauth/* /userinfo /revoke /end_session /keys /.well-known/* /healthz /ready
+				not path /api/* /auth/* /scim/* /logout /authorize /authorize/* /device_authorization /oauth/* /userinfo /revoke /end_session /keys /.well-known/* /healthz /ready
 			}
 			key {client_ip}
 			events {$RATELIMIT_WEB:1200}

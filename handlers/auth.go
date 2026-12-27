@@ -145,8 +145,8 @@ func (h *Handlers) createNewUser(ctx context.Context, params sqlcgen.CreateUserP
 	})
 }
 
-// createJoiningUser creates a user in rule's organization, pending a
-// manager's approval.
+// createJoiningUser creates a user in rule's organization, pending the
+// approval of a manager or of the company directory.
 func (h *Handlers) createJoiningUser(ctx context.Context, params sqlcgen.CreateUserParams, rule sqlcgen.OrgJoinRule) (sqlcgen.User, error) {
 	org, err := h.queries.GetOrganization(ctx, rule.OrganizationID)
 	if err != nil {
@@ -400,6 +400,12 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	// Failing the login keeps a user removed from a group from passing
 	// headscale's allowed_groups check with stale groups.
 	if err := h.recordOAuthLogin(ctx, user.ID, groupsFromGothUser(gothUser)); err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+
+	// Someone who joined by invitation may already be in the directory.
+	if err := h.followDirectory(ctx, user.OrganizationID); err != nil {
 		h.serverError(w, r, err)
 		return
 	}

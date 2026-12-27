@@ -212,15 +212,35 @@ func newRealOrgTestHandlersIn(t *testing.T, dataDir string) (*Handlers, realOrg)
 func (o realOrg) createMember(t *testing.T, h *Handlers, role, provider, email string, verified bool) sqlcgen.User {
 	t.Helper()
 	id := xid.New().String()
-	params := sqlcgen.CreateUserParams{
+	return o.insertMember(t, h, sqlcgen.CreateUserParams{
 		ID:             id,
-		OrganizationID: o.org.ID,
 		Role:           role,
 		Provider:       provider,
 		ProviderUserID: id,
 		Email:          email,
 		EmailVerified:  boolToInt64(verified),
-	}
+	})
+}
+
+// createEmployee creates a member of o who belongs to acme.com, where
+// provider knows them as providerUserID.
+func (o realOrg) createEmployee(t *testing.T, h *Handlers, role, provider, providerUserID string) sqlcgen.User {
+	t.Helper()
+	return o.insertMember(t, h, sqlcgen.CreateUserParams{
+		ID:             xid.New().String(),
+		Role:           role,
+		Provider:       provider,
+		ProviderUserID: providerUserID,
+		Email:          providerUserID + "@acme.com",
+		EmailVerified:  1,
+		JoinKey:        "acme.com",
+		CompanyName:    "acme.com",
+	})
+}
+
+func (o realOrg) insertMember(t *testing.T, h *Handlers, params sqlcgen.CreateUserParams) sqlcgen.User {
+	t.Helper()
+	params.OrganizationID = o.org.ID
 	user, err := h.insertUser(t.Context(), o.org.Subdomain, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
 		return q.CreateUser(t.Context(), params)
 	})

@@ -33,6 +33,12 @@ func WithClient(ctx context.Context, remoteAddr string) context.Context {
 	return context.WithValue(ctx, clientCtxKey{}, addr.String())
 }
 
+// WithoutClient returns ctx without the client's address, for requests from
+// services that act for many organizations.
+func WithoutClient(ctx context.Context) context.Context {
+	return context.WithValue(ctx, clientCtxKey{}, "")
+}
+
 // AllowClient returns ErrClientLimit if the client in ctx (see WithClient)
 // would exceed config.Config.MaxOrgsPerIP by using subdomain. Every use
 // counts, not only wakes, so a client can't keep orgs awake by touching them
@@ -40,7 +46,7 @@ func WithClient(ctx context.Context, remoteAddr string) context.Context {
 // check that subdomain exists.
 func (s *Service) AllowClient(ctx context.Context, subdomain string) error {
 	client, ok := ctx.Value(clientCtxKey{}).(string)
-	if !ok || s.cfg.MaxOrgsPerIP <= 0 {
+	if !ok || client == "" || s.cfg.MaxOrgsPerIP <= 0 {
 		return nil
 	}
 	if !s.clients.allow(time.Now(), client, subdomain, s.cfg.MaxOrgsPerIP) {

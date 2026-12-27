@@ -83,7 +83,7 @@ services:
       SSL_CERT_DIR: /etc/ssl/certs:/etc/pki/tls/certs:/data/local-ca
       # Dex user aaaa@ownscale.test gets subdomain aaaa, and so on; the e2e
       # setup relies on it.
-      OWNSCALE_FIXED_SUBDOMAINS: aaaa,bbbb,cccc,dddd,eeee,ffff,gggg,hhhh,iiii,jjjj
+      OWNSCALE_FIXED_SUBDOMAINS: aaaa,bbbb,cccc,dddd,eeee,ffff,gggg,hhhh,iiii,jjjj,kkkk
       # The e2e tests use many organizations from one IP.
       OWNSCALE_MAX_ORGS_PER_IP: "0"
 
@@ -109,6 +109,7 @@ services:
       RATELIMIT_CONSOLE: "100000"
       RATELIMIT_ORG: "100000"
       RATELIMIT_WEB: "100000"
+      RATELIMIT_SCIM: "100000"
     # Bind mounts override the baked-in Caddyfile so edits only
     # need a restart; dev/ holds the local_certs, PKI and Dex snippets.
     volumes:

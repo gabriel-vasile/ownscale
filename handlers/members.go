@@ -23,6 +23,8 @@ type member struct {
 	// Pending members joined through a join rule and await approval.
 	Pending   bool `json:"pending"`
 	Suspended bool `json:"suspended"`
+	// SuspendedByDirectory members are inactive in the company directory.
+	SuspendedByDirectory bool `json:"suspendedByDirectory"`
 }
 
 // callerAndOrg resolves the authenticated caller's *sqlcgen.User and their
@@ -55,6 +57,8 @@ func toMember(u sqlcgen.User) member {
 		Role:      u.Role,
 		Pending:   u.PendingApproval != 0,
 		Suspended: u.Suspended != 0,
+
+		SuspendedByDirectory: u.SuspendedByDirectory != 0,
 	}
 }
 
@@ -292,6 +296,11 @@ func (h *Handlers) TransferOwnership(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	// The directory may have reported the previous owner gone.
+	if err := h.followDirectory(r.Context(), org.ID); err != nil {
+		h.serverError(w, r, err)
+		return
+	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -321,6 +330,9 @@ func (h *Handlers) swapOwner(ctx context.Context, ownerID string, newOwner sqlcg
 		OrganizationID: newOwner.OrganizationID,
 		MatchValue:     newOwner.JoinKey,
 	}); err != nil {
+		return err
+	}
+	if err := dropUnusedDirectory(ctx, q, newOwner.OrganizationID); err != nil {
 		return err
 	}
 	return commit()

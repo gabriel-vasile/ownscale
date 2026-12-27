@@ -194,7 +194,8 @@ func (h *Handlers) CreateJoinRule(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteJoinRule handles DELETE /api/join-rules/{provider}/{key}.
-// Managers only. Members who already joined stay.
+// Managers only. Members who already joined stay. It also disconnects the
+// directory of that company.
 func (h *Handlers) DeleteJoinRule(w http.ResponseWriter, r *http.Request) {
 	caller, org, r, ok := h.callerAndOrg(w, r)
 	if !ok {
@@ -204,7 +205,7 @@ func (h *Handlers) DeleteJoinRule(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusForbidden, "only owners and admins can manage auto-join")
 		return
 	}
-	n, err := h.queries.DeleteJoinRule(r.Context(), sqlcgen.DeleteJoinRuleParams{
+	n, err := h.deleteJoinRule(r.Context(), sqlcgen.DeleteJoinRuleParams{
 		OrganizationID: org.ID,
 		Provider:       r.PathValue("provider"),
 		MatchValue:     r.PathValue("key"),
@@ -218,4 +219,20 @@ func (h *Handlers) DeleteJoinRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *Handlers) deleteJoinRule(ctx context.Context, params sqlcgen.DeleteJoinRuleParams) (int64, error) {
+	q, commit, rollback, err := h.queries.StartTx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer rollback()
+	n, err := q.DeleteJoinRule(ctx, params)
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	if err := dropUnusedDirectory(ctx, q, params.OrganizationID); err != nil {
+		return 0, err
+	}
+	return n, commit()
 }

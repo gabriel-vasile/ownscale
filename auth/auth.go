@@ -79,9 +79,20 @@ func RegisterUpstreamOIDC(issuer, clientID, clientSecret, callbackURL string) (e
 		return fmt.Errorf("build upstream OIDC provider %q: %w", issuer, err)
 	}
 	provider.SetName(UpstreamProviderName)
+	provider.UserIdClaims = userIDClaims(issuer)
 
 	goth.UseProviders(provider)
 	return nil
+}
+
+// userIDClaims returns the ID token claims to identify issuer's users by, in
+// order of preference. Entra ID gives each app its own sub for a user, so a
+// company's directory only knows the oid.
+func userIDClaims(issuer string) []string {
+	if strings.HasPrefix(issuer, MicrosoftURL+"/") {
+		return []string{"oid", "sub"}
+	}
+	return []string{"sub"}
 }
 
 // scopesSupported returns the scopes_supported of the OIDC discovery

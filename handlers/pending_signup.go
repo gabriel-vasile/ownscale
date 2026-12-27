@@ -129,9 +129,15 @@ func (h *Handlers) GetPendingSignUp(w http.ResponseWriter, r *http.Request) {
 			owners = append(owners, pendingSignUpOwner{Name: u.Name, Email: u.Email, EmailVerified: u.EmailVerified != 0})
 		}
 	}
+	directoryUser, inDirectory, err := h.directoryUserOf(r.Context(), org.ID, p.params.Provider, p.params.ProviderUserID)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"email":              p.params.Email,
 		"company":            p.companyName,
+		"approved":           inDirectory && directoryUser.Active != 0,
 		"organizationDomain": org.Subdomain + "." + h.baseDomain,
 		"owners":             owners,
 	})
@@ -166,12 +172,20 @@ func (h *Handlers) CompletePendingSignUp(w http.ResponseWriter, r *http.Request)
 			h.writeError(w, http.StatusGone, "this organization no longer accepts people from "+p.companyName)
 			return
 		}
+		if errors.Is(err, errDirectoryInactive) {
+			h.writeError(w, http.StatusForbidden, p.companyName+"'s directory lists your account as inactive, contact your admin")
+			return
+		}
 		h.writeSignUpError(w, r, err)
 		return
 	}
 	setPendingSignUpCookie(w, "", -1)
 
 	if err := h.recordOAuthLogin(ctx, user.ID, p.groups); err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	if err := h.followDirectory(ctx, user.OrganizationID); err != nil {
 		h.serverError(w, r, err)
 		return
 	}
@@ -200,6 +214,11 @@ func (h *Handlers) createPendingSignUp(ctx context.Context, p pendingSignUp, cho
 	}
 	if !ok || rule.OrganizationID != p.organizationID {
 		return sqlcgen.User{}, errJoinRuleGone
+	}
+	if d, ok, err := h.directoryUserOf(ctx, rule.OrganizationID, p.params.Provider, p.params.ProviderUserID); err != nil {
+		return sqlcgen.User{}, err
+	} else if ok && d.Active == 0 {
+		return sqlcgen.User{}, errDirectoryInactive
 	}
 	return h.createJoiningUser(ctx, p.params, rule)
 }
