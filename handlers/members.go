@@ -287,7 +287,9 @@ func (h *Handlers) TransferOwnership(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, "you already own this organization")
 		return
 	}
-	err := h.swapOwner(r.Context(), caller.ID, target)
+	err := h.revokingDropped(r.Context(), org.ID, func() error {
+		return h.swapOwner(r.Context(), caller.ID, target)
+	})
 	if errors.Is(err, errSuspendedOwner) {
 		h.writeError(w, http.StatusConflict, "restore this member before making them the owner")
 		return

@@ -205,10 +205,14 @@ func (h *Handlers) DeleteJoinRule(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusForbidden, "only owners and admins can manage auto-join")
 		return
 	}
-	n, err := h.deleteJoinRule(r.Context(), sqlcgen.DeleteJoinRuleParams{
-		OrganizationID: org.ID,
-		Provider:       r.PathValue("provider"),
-		MatchValue:     r.PathValue("key"),
+	var n int64
+	err := h.revokingDropped(r.Context(), org.ID, func() (err error) {
+		n, err = h.deleteJoinRule(r.Context(), sqlcgen.DeleteJoinRuleParams{
+			OrganizationID: org.ID,
+			Provider:       r.PathValue("provider"),
+			MatchValue:     r.PathValue("key"),
+		})
+		return err
 	})
 	if err != nil {
 		h.serverError(w, r, err)

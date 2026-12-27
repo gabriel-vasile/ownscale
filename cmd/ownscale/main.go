@@ -223,12 +223,11 @@ func run() error {
 		}
 	}
 	if cfg.Auth.Google.Enabled() {
-		if err := auth.RegisterGoogle(
+		auth.RegisterGoogle(
 			cfg.Auth.Google.ClientID,
 			cfg.Auth.Google.ClientSecret,
-			cfg.Auth.Google.CallbackURL); err != nil {
-			return err
-		}
+			cfg.Auth.Google.CallbackURL,
+			auth.GoogleURLsFor(cfg.FakeProvidersURL))
 	}
 	if cfg.Auth.Microsoft.Enabled() {
 		baseURL := auth.MicrosoftURL

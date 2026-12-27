@@ -81,6 +81,9 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux.HandleFunc("GET /api/directory", requireAuthAPI(h.GetDirectory))
 	mux.HandleFunc("POST /api/directory/token", requireAuthAPI(h.CreateDirectoryToken))
 	mux.HandleFunc("DELETE /api/directory", requireAuthAPI(h.DeleteDirectory))
+	mux.HandleFunc("POST /api/directory/sync", requireAuthAPI(h.SyncDirectory))
+	mux.HandleFunc("GET /api/directory/google/connect", requireAuthAPI(h.ConnectGoogleDirectory))
+	mux.HandleFunc("GET "+handlers.GoogleDirectoryCallbackPath, requireAuthAPI(h.GoogleDirectoryCallback))
 	// Called by the company directory, with its token.
 	mux.Handle(handlers.SCIMPath+"/", h.SCIMHandler())
 

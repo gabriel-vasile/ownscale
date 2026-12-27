@@ -475,12 +475,20 @@ export function deleteJoinRule(rule: JoinRule) {
 
 // Directory is the company directory that suspends the organization's leavers.
 export interface Directory {
-  // The login provider it belongs to, or '' if the organization can't connect one.
+  // Whether the organization can connect a SCIM directory.
+  scim: boolean
+  // The Google Workspace it can connect, or ''.
+  googleDomain: string
+  connected: boolean
+  // The login provider the connected directory belongs to.
   provider: string
   url: string
-  connected: boolean
-  // Empty until the directory's first request.
+  // The Google admin who gave access.
+  connectedAs: string
+  // Empty until the directory's first request or listing.
   lastSyncAt: string
+  // Why Google's last sync failed, or ''.
+  lastError: string
   users: number
   // Whether the directory says the owner left; owners are never suspended.
   ownerLeft: boolean
@@ -496,6 +504,11 @@ export function getDirectory(signal?: AbortSignal) {
 // token can't be read again.
 export function createDirectoryToken() {
   return request<{ token: string; url: string }>('/api/directory/token', { method: 'POST' })
+}
+
+// syncDirectory reads the connected Google Workspace now.
+export function syncDirectory() {
+  return request<Directory>('/api/directory/sync', { method: 'POST' })
 }
 
 export function disconnectDirectory() {

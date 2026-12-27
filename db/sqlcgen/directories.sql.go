@@ -92,7 +92,7 @@ func (q *Queries) ForgetDeletedDirectoryUser(ctx context.Context, arg ForgetDele
 }
 
 const getDirectoryConnection = `-- name: GetDirectoryConnection :one
-SELECT organization_id, provider, token_hash, last_sync_at, created_at FROM directory_connections WHERE organization_id = ?
+SELECT organization_id, provider, token_hash, last_sync_at, created_at, refresh_token, connected_as, last_error FROM directory_connections WHERE organization_id = ?
 `
 
 func (q *Queries) GetDirectoryConnection(ctx context.Context, organizationID string) (DirectoryConnection, error) {
@@ -104,12 +104,15 @@ func (q *Queries) GetDirectoryConnection(ctx context.Context, organizationID str
 		&i.TokenHash,
 		&i.LastSyncAt,
 		&i.CreatedAt,
+		&i.RefreshToken,
+		&i.ConnectedAs,
+		&i.LastError,
 	)
 	return i, err
 }
 
 const getDirectoryConnectionByToken = `-- name: GetDirectoryConnectionByToken :one
-SELECT organization_id, provider, token_hash, last_sync_at, created_at FROM directory_connections WHERE token_hash = ? AND token_hash != ''
+SELECT organization_id, provider, token_hash, last_sync_at, created_at, refresh_token, connected_as, last_error FROM directory_connections WHERE token_hash = ? AND token_hash != ''
 `
 
 func (q *Queries) GetDirectoryConnectionByToken(ctx context.Context, tokenHash string) (DirectoryConnection, error) {
@@ -121,6 +124,9 @@ func (q *Queries) GetDirectoryConnectionByToken(ctx context.Context, tokenHash s
 		&i.TokenHash,
 		&i.LastSyncAt,
 		&i.CreatedAt,
+		&i.RefreshToken,
+		&i.ConnectedAs,
+		&i.LastError,
 	)
 	return i, err
 }
@@ -355,6 +361,47 @@ func (q *Queries) ListDirectoryUsersByEmail(ctx context.Context, arg ListDirecto
 	return items, nil
 }
 
+const listEveryDirectoryUser = `-- name: ListEveryDirectoryUser :many
+SELECT id, organization_id, directory_id, user_name, email, display_name, given_name, family_name, active, deleted, created_at, updated_at FROM directory_users WHERE organization_id = ?
+`
+
+// Includes the deleted ones.
+func (q *Queries) ListEveryDirectoryUser(ctx context.Context, organizationID string) ([]DirectoryUser, error) {
+	rows, err := q.db.QueryContext(ctx, listEveryDirectoryUser, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DirectoryUser
+	for rows.Next() {
+		var i DirectoryUser
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.DirectoryID,
+			&i.UserName,
+			&i.Email,
+			&i.DisplayName,
+			&i.GivenName,
+			&i.FamilyName,
+			&i.Active,
+			&i.Deleted,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembersOutsideDirectory = `-- name: ListMembersOutsideDirectory :many
 SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users
 WHERE users.organization_id = ? AND users.suspended = 0
@@ -411,6 +458,33 @@ func (q *Queries) ListMembersOutsideDirectory(ctx context.Context, organizationI
 	return items, nil
 }
 
+const listPolledDirectories = `-- name: ListPolledDirectories :many
+SELECT organization_id FROM directory_connections WHERE refresh_token != ''
+`
+
+func (q *Queries) ListPolledDirectories(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPolledDirectories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var organization_id string
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markDirectoryUserDeleted = `-- name: MarkDirectoryUserDeleted :exec
 UPDATE directory_users SET active = 0, deleted = 1, updated_at = CURRENT_TIMESTAMP
 WHERE organization_id = ? AND id = ?
@@ -436,6 +510,72 @@ func (q *Queries) RestoreFromDirectory(ctx context.Context, id string) error {
 	return err
 }
 
+const saveDirectoryUser = `-- name: SaveDirectoryUser :exec
+INSERT INTO directory_users (id, organization_id, directory_id, user_name, email, display_name, active, deleted)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(organization_id, directory_id) WHERE directory_id != '' DO UPDATE SET
+  email = excluded.email, display_name = excluded.display_name, active = excluded.active,
+  deleted = excluded.deleted, updated_at = CURRENT_TIMESTAMP
+`
+
+type SaveDirectoryUserParams struct {
+	ID             string
+	OrganizationID string
+	DirectoryID    string
+	UserName       string
+	Email          string
+	DisplayName    string
+	Active         int64
+	Deleted        int64
+}
+
+func (q *Queries) SaveDirectoryUser(ctx context.Context, arg SaveDirectoryUserParams) error {
+	_, err := q.db.ExecContext(ctx, saveDirectoryUser,
+		arg.ID,
+		arg.OrganizationID,
+		arg.DirectoryID,
+		arg.UserName,
+		arg.Email,
+		arg.DisplayName,
+		arg.Active,
+		arg.Deleted,
+	)
+	return err
+}
+
+const setDirectorySyncError = `-- name: SetDirectorySyncError :exec
+UPDATE directory_connections SET last_error = ? WHERE organization_id = ? AND refresh_token = ?
+`
+
+type SetDirectorySyncErrorParams struct {
+	LastError      string
+	OrganizationID string
+	RefreshToken   string
+}
+
+func (q *Queries) SetDirectorySyncError(ctx context.Context, arg SetDirectorySyncErrorParams) error {
+	_, err := q.db.ExecContext(ctx, setDirectorySyncError, arg.LastError, arg.OrganizationID, arg.RefreshToken)
+	return err
+}
+
+const setDirectorySynced = `-- name: SetDirectorySynced :execrows
+UPDATE directory_connections SET last_sync_at = CURRENT_TIMESTAMP, last_error = ''
+WHERE organization_id = ? AND refresh_token = ?
+`
+
+type SetDirectorySyncedParams struct {
+	OrganizationID string
+	RefreshToken   string
+}
+
+func (q *Queries) SetDirectorySynced(ctx context.Context, arg SetDirectorySyncedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setDirectorySynced, arg.OrganizationID, arg.RefreshToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setDirectoryToken = `-- name: SetDirectoryToken :exec
 INSERT INTO directory_connections (organization_id, provider, token_hash)
 VALUES (?, ?, ?)
@@ -450,6 +590,23 @@ type SetDirectoryTokenParams struct {
 
 func (q *Queries) SetDirectoryToken(ctx context.Context, arg SetDirectoryTokenParams) error {
 	_, err := q.db.ExecContext(ctx, setDirectoryToken, arg.OrganizationID, arg.Provider, arg.TokenHash)
+	return err
+}
+
+const setGoogleDirectory = `-- name: SetGoogleDirectory :exec
+INSERT INTO directory_connections (organization_id, provider, refresh_token, connected_as)
+VALUES (?, 'google', ?, ?)
+ON CONFLICT(organization_id) DO UPDATE SET refresh_token = excluded.refresh_token, connected_as = excluded.connected_as, last_error = ''
+`
+
+type SetGoogleDirectoryParams struct {
+	OrganizationID string
+	RefreshToken   string
+	ConnectedAs    string
+}
+
+func (q *Queries) SetGoogleDirectory(ctx context.Context, arg SetGoogleDirectoryParams) error {
+	_, err := q.db.ExecContext(ctx, setGoogleDirectory, arg.OrganizationID, arg.RefreshToken, arg.ConnectedAs)
 	return err
 }
 

@@ -16,7 +16,6 @@ import (
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
 	"github.com/markbates/goth/providers/github"
-	"github.com/markbates/goth/providers/google"
 	"github.com/markbates/goth/providers/openidConnect"
 )
 
@@ -115,15 +114,6 @@ func scopesSupported(discoveryURL string) (_ []string, err error) {
 		return nil, err
 	}
 	return doc.ScopesSupported, nil
-}
-
-func RegisterGoogle(clientID, clientSecret, callbackURL string) (err error) {
-	defer derrors.Wrap(&err, "auth.RegisterGoogle(%s)", clientID)
-	provider := google.New(clientID, clientSecret, callbackURL, "email", "profile")
-	provider.SetName(GoogleProviderName)
-
-	goth.UseProviders(provider)
-	return nil
 }
 
 // RegisterGitHub enables GitHub login. The user:email scope lets goth fetch

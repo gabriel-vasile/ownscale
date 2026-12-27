@@ -1,12 +1,31 @@
 import { Copy } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createDirectoryToken, disconnectDirectory, errorMessage, getDirectory } from '../api'
+import { useSearchParams } from 'react-router-dom'
+import {
+  createDirectoryToken,
+  disconnectDirectory,
+  errorMessage,
+  getDirectory,
+  syncDirectory,
+} from '../api'
 import { useConfirm } from '../lib/confirm'
 import { docPageURL } from '../lib/faq'
 import CopyButton from './CopyButton'
 import Modal from './Modal'
 import { RelativeTime } from './RelativeTime'
 import { ErrorAlert } from './ui'
+
+// GOOGLE_RESULTS explains how connecting Google ended. The keys must match
+// the constants in handlers/google_directory.go.
+const GOOGLE_RESULTS: Record<string, string> = {
+  denied: 'Google wasn’t connected, because access wasn’t given.',
+  'wrong-company':
+    'That Google account belongs to another company. Use an admin account of the company that can auto-join.',
+  'no-access':
+    'That Google account can’t list your company’s users. Use an admin account, and check that the Admin SDK API is on.',
+  'other-directory': 'Another directory is already connected. Disconnect it first.',
+  failed: 'Google couldn’t be connected. Try again.',
+}
 
 // DirectoryCard connects the company's directory, which approves the people
 // it lists and suspends the ones who leave. It's hidden for organizations
@@ -25,19 +44,29 @@ export default function DirectoryCard() {
     ])
   const createToken = useMutation({ mutationFn: createDirectoryToken, onSuccess: refresh })
   const disconnect = useMutation({ mutationFn: disconnectDirectory, onSuccess: refresh })
-  const busy = createToken.isPending || disconnect.isPending
-  const failure = createToken.error ?? disconnect.error ?? directoryQuery.error
+  const sync = useMutation({ mutationFn: syncDirectory, onSuccess: refresh })
+  const [searchParams] = useSearchParams()
+  const result = searchParams.get('directory') ?? ''
+  const busy = createToken.isPending || disconnect.isPending || sync.isPending
+  const failure = createToken.error ?? disconnect.error ?? sync.error ?? directoryQuery.error
   const directory = directoryQuery.data
 
-  if (!directory?.provider && !failure) return null
+  const google = directory?.connected && directory.provider === 'google'
+  const problem = failure
+    ? errorMessage(failure)
+    : directory?.connected
+      ? directory.lastError
+      : Object.hasOwn(GOOGLE_RESULTS, result) && GOOGLE_RESULTS[result]
+
+  if (!directory?.connected && !directory?.scim && !directory?.googleDomain && !failure) return null
 
   return (
     <div className="card bg-base-100 shadow mb-8">
       <div className="card-body">
         <h2 className="card-title text-base">Directory sync</h2>
         <p className="text-sm text-base-content/70">
-          Connect your identity provider with SCIM. People it lists join without waiting for
-          approval, and people it deactivates are suspended here.{' '}
+          Connect your company&apos;s directory. People it lists join without waiting for approval,
+          and people it deactivates are suspended here.{' '}
           <a
             className="link"
             href={docPageURL('use-cases/directory-sync')}
@@ -48,7 +77,7 @@ export default function DirectoryCard() {
           </a>
           .
         </p>
-        <ErrorAlert error={failure ? errorMessage(failure) : null} />
+        <ErrorAlert error={problem || null} />
         {directory?.connected ? (
           <>
             {directory.ownerLeft && (
@@ -58,9 +87,18 @@ export default function DirectoryCard() {
               </div>
             )}
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-base-content/60">SCIM URL</dt>
-              <dd className="font-mono break-all">{directory.url}</dd>
-              <dt className="text-base-content/60">Last request</dt>
+              {google ? (
+                <>
+                  <dt className="text-base-content/60">Google Workspace</dt>
+                  <dd className="break-all">Connected as {directory.connectedAs}</dd>
+                </>
+              ) : (
+                <>
+                  <dt className="text-base-content/60">SCIM URL</dt>
+                  <dd className="font-mono break-all">{directory.url}</dd>
+                </>
+              )}
+              <dt className="text-base-content/60">{google ? 'Last sync' : 'Last request'}</dt>
               <dd>
                 {directory.lastSyncAt ? (
                   <RelativeTime value={directory.lastSyncAt} />
@@ -91,25 +129,39 @@ export default function DirectoryCard() {
               </details>
             )}
             <div className="flex gap-2">
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                disabled={busy}
-                onClick={async () => {
-                  const ok = await confirm({
-                    title: 'Replace the SCIM token?',
-                    consequences: [
-                      'The current token stops working right away.',
-                      'Syncing stops until your identity provider has the new one.',
-                    ],
-                    confirmLabel: 'Replace token',
-                    tone: 'danger',
-                  })
-                  if (ok) createToken.mutate()
-                }}
-              >
-                Replace token
-              </button>
+              {google ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    disabled={busy}
+                    onClick={() => sync.mutate()}
+                  >
+                    Sync now
+                  </button>
+                  {directory.googleDomain && <ConnectGoogle label="Reconnect" />}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  disabled={busy}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Replace the SCIM token?',
+                      consequences: [
+                        'The current token stops working right away.',
+                        'Syncing stops until your identity provider has the new one.',
+                      ],
+                      confirmLabel: 'Replace token',
+                      tone: 'danger',
+                    })
+                    if (ok) createToken.mutate()
+                  }}
+                >
+                  Replace token
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-sm btn-outline btn-error"
@@ -134,15 +186,18 @@ export default function DirectoryCard() {
           </>
         ) : (
           directory && (
-            <div>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                disabled={busy}
-                onClick={() => createToken.mutate()}
-              >
-                Create SCIM token
-              </button>
+            <div className="flex gap-2">
+              {directory.googleDomain && <ConnectGoogle label="Connect Google Workspace" />}
+              {directory.scim && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  disabled={busy}
+                  onClick={() => createToken.mutate()}
+                >
+                  Create SCIM token
+                </button>
+              )}
             </div>
           )
         )}
@@ -155,6 +210,15 @@ export default function DirectoryCard() {
         />
       )}
     </div>
+  )
+}
+
+// ConnectGoogle leaves the console for Google's consent page.
+function ConnectGoogle({ label }: { label: string }) {
+  return (
+    <a className="btn btn-sm btn-outline" href="/api/directory/google/connect">
+      {label}
+    </a>
   )
 }
 

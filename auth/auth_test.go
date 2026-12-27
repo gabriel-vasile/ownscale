@@ -277,9 +277,7 @@ func TestUserIDClaims(t *testing.T) {
 }
 
 func TestRegisterGoogle(t *testing.T) {
-	if err := RegisterGoogle("client-id", "client-secret", "https://example.com/auth/google/callback"); err != nil {
-		t.Fatalf("RegisterGoogle: %v", err)
-	}
+	RegisterGoogle("client-id", "client-secret", "https://example.com/auth/google/callback", GoogleEndpoints)
 	if _, err := goth.GetProvider(GoogleProviderName); err != nil {
 		t.Errorf("GetProvider(%q) after RegisterGoogle: %v", GoogleProviderName, err)
 	}

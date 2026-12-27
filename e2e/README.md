@@ -44,6 +44,7 @@ or `E2E_DEX_PASSWORD`):
 | ssh suite | hhhh |
 | spare, for manual use | iiii, jjjj |
 | `directory-sync.spec.ts` | kkkk@scim.test, leaver@scim.test (organization kkkk), outsider@other-scim.test (random organization) |
+| `directory-sync-google.spec.ts` | llll@workspace.test, worker@workspace.test (organization llll), accounts of the fake Google |
 | `auto-join.spec.ts` | owner@autojoin.test, colleague@autojoin.test, ownscale-e2e@gmail.com (random organizations) |
 
 A new user whose email local-part is in `OWNSCALE_FIXED_SUBDOMAINS` gets that
@@ -127,6 +128,10 @@ Other useful commands (from `e2e/frontend/`):
   deactivating them stops traffic between two real devices until they're
   active again. It needs `kkkk.ownscale.test` in `/etc/hosts`, and deletes its
   accounts afterwards.
+- `directory-sync-google.spec.ts` does the same with **Sync now** against the
+  fake Google, whose directory it changes through `/fake/google/control`. It
+  also checks that an empty or failing directory suspends nobody. It needs
+  `llll.ownscale.test` in `/etc/hosts`.
 - `membership.spec.ts` covers members leaving: suspending one stops traffic
   between two real devices and refuses their sign-in, and restoring them brings
   the same device back.

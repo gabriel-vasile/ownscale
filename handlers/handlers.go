@@ -19,6 +19,7 @@ import (
 	"github.com/gabriel-vasile/ownscale/derrors"
 	"github.com/gabriel-vasile/ownscale/docsite"
 	"github.com/gabriel-vasile/ownscale/funnelproxy"
+	"github.com/gabriel-vasile/ownscale/gworkspace"
 	"github.com/gabriel-vasile/ownscale/hscl"
 	"github.com/gabriel-vasile/ownscale/orgs"
 	"github.com/gabriel-vasile/ownscale/utils"
@@ -51,6 +52,11 @@ type Handlers struct {
 	authProviders   authProvidersStatus
 	// suspensionLocks holds a lock per organization ID, see syncSuspensions.
 	suspensionLocks utils.Map[string, *sync.Mutex]
+	// google reads Google Workspace directories. Nil without Google login.
+	google  *gworkspace.Client
+	secrets *secretbox
+	// directoryLocks holds a lock per organization ID, see lockDirectory.
+	directoryLocks utils.Map[string, *sync.Mutex]
 }
 
 // authProvidersStatus reports which upstream login providers are
@@ -106,7 +112,13 @@ func New(
 		return nil, err
 	}
 
+	secrets, err := newSecretbox(cfg.Auth.SessionSecret + ":directory-credentials")
+	if err != nil {
+		return nil, err
+	}
+
 	h := &Handlers{
+		secrets:         secrets,
 		queries:         queries,
 		baseDomain:      baseDomain,
 		contentDomain:   cfg.ContentDomain,
@@ -129,6 +141,10 @@ func New(
 			GitHub:    cfg.Auth.GitHub.Enabled(),
 			Passkey:   cfg.Auth.Passkey.Enabled(),
 		},
+	}
+	if g := cfg.Auth.Google; g.Enabled() {
+		h.google = gworkspace.New(g.ClientID, g.ClientSecret,
+			"https://"+orgs.ConsoleDomain(baseDomain)+GoogleDirectoryCallbackPath, auth.GoogleURLsFor(cfg.FakeProvidersURL))
 	}
 	orgSvc.OnSleep(h.funnel.Evict)
 	orgSvc.OnStart(h.suspendOnStart)
@@ -205,6 +221,7 @@ func (h *Handlers) Start(ctx context.Context) {
 	go h.orgs.RunSleeper(ctx)
 	go h.orgs.RunDERPMapUpdater(ctx)
 	go h.runSuspensionSync(ctx)
+	go h.runDirectorySync(ctx)
 }
 
 // writeJSON encodes v as the JSON response body with the given status code.

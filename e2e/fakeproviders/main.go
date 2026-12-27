@@ -15,6 +15,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {})
 	microsoft{issuer: os.Getenv("PUBLIC_URL") + "/microsoft"}.register(mux)
+	new(google).register(mux)
 	log.Fatal(http.ListenAndServe(":8090", mux))
 }
 

@@ -86,3 +86,29 @@ WHERE users.organization_id = ? AND users.suspended = 0
     WHERE d.organization_id = users.organization_id AND c.provider = users.provider
       AND d.directory_id = users.provider_user_id AND d.directory_id != '')
 ORDER BY users.created_at;
+
+-- name: SetGoogleDirectory :exec
+INSERT INTO directory_connections (organization_id, provider, refresh_token, connected_as)
+VALUES (?, 'google', ?, ?)
+ON CONFLICT(organization_id) DO UPDATE SET refresh_token = excluded.refresh_token, connected_as = excluded.connected_as, last_error = '';
+
+-- name: ListPolledDirectories :many
+SELECT organization_id FROM directory_connections WHERE refresh_token != '';
+
+-- name: SetDirectorySynced :execrows
+UPDATE directory_connections SET last_sync_at = CURRENT_TIMESTAMP, last_error = ''
+WHERE organization_id = ? AND refresh_token = ?;
+
+-- name: SetDirectorySyncError :exec
+UPDATE directory_connections SET last_error = ? WHERE organization_id = ? AND refresh_token = ?;
+
+-- name: ListEveryDirectoryUser :many
+-- Includes the deleted ones.
+SELECT * FROM directory_users WHERE organization_id = ?;
+
+-- name: SaveDirectoryUser :exec
+INSERT INTO directory_users (id, organization_id, directory_id, user_name, email, display_name, active, deleted)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(organization_id, directory_id) WHERE directory_id != '' DO UPDATE SET
+  email = excluded.email, display_name = excluded.display_name, active = excluded.active,
+  deleted = excluded.deleted, updated_at = CURRENT_TIMESTAMP;

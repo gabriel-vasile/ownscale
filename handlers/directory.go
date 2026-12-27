@@ -170,14 +170,21 @@ func (h *Handlers) directoryManager(w http.ResponseWriter, r *http.Request) (org
 
 // directoryResponse is the JSON shape of an organization's directory.
 type directoryResponse struct {
-	// Provider is the login provider the directory belongs to, or "" if the
-	// organization can't connect one.
-	Provider  string `json:"provider"`
-	URL       string `json:"url"`
-	Connected bool   `json:"connected"`
-	// LastSyncAt is empty until the directory's first request.
+	// SCIM is whether the organization can connect a SCIM directory, and
+	// GoogleDomain the Google Workspace it can connect, if any.
+	SCIM         bool   `json:"scim"`
+	GoogleDomain string `json:"googleDomain"`
+	Connected    bool   `json:"connected"`
+	// Provider is the login provider the connected directory belongs to.
+	Provider string `json:"provider"`
+	URL      string `json:"url"`
+	// ConnectedAs is the address of the Google admin who gave access.
+	ConnectedAs string `json:"connectedAs"`
+	// LastSyncAt is empty until the directory's first request or listing.
 	LastSyncAt string `json:"lastSyncAt"`
-	Users      int64  `json:"users"`
+	// LastError is why Google's last sync failed, if it did.
+	LastError string `json:"lastError"`
+	Users     int64  `json:"users"`
 	// OwnerLeft is whether the directory reports the owner as inactive.
 	// Owners are never suspended, so somebody has to act on it.
 	OwnerLeft bool `json:"ownerLeft"`
@@ -207,9 +214,15 @@ func (h *Handlers) GetDirectory(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directoryResponse, error) {
 	res := directoryResponse{URL: h.scimURL(), Unmatched: []directoryMember{}}
-	var err error
-	if res.Provider, err = scimProvider(ctx, h.queries.Queries, orgID); err != nil {
+	provider, err := scimProvider(ctx, h.queries.Queries, orgID)
+	if err != nil {
 		return res, err
+	}
+	res.SCIM = provider != ""
+	if h.google != nil {
+		if res.GoogleDomain, err = googleDomain(ctx, h.queries.Queries, orgID); err != nil {
+			return res, err
+		}
 	}
 	conn, err := h.queries.GetDirectoryConnection(ctx, orgID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -220,6 +233,8 @@ func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directo
 	}
 	res.Connected = true
 	res.Provider = conn.Provider
+	res.ConnectedAs = conn.ConnectedAs
+	res.LastError = conn.LastError
 	if conn.LastSyncAt.Valid {
 		res.LastSyncAt = conn.LastSyncAt.Time.Format(time.RFC3339)
 	}
@@ -245,6 +260,21 @@ func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directo
 	return res, err
 }
 
+// errOtherDirectory means the organization already has another kind of
+// directory. Their users would mix.
+var errOtherDirectory = errors.New("another directory is connected")
+
+func checkNoOtherDirectory(ctx context.Context, q *sqlcgen.Queries, orgID string, providers ...string) error {
+	conn, err := q.GetDirectoryConnection(ctx, orgID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil && !slices.Contains(providers, conn.Provider) {
+		return errOtherDirectory
+	}
+	return err
+}
+
 var errNoSCIM = errors.New("organization can't use SCIM")
 
 // CreateDirectoryToken handles POST /api/directory/token. Managers only. It
@@ -264,6 +294,9 @@ func (h *Handlers) CreateDirectoryToken(w http.ResponseWriter, r *http.Request) 
 		if provider == "" {
 			return errNoSCIM
 		}
+		if err := checkNoOtherDirectory(r.Context(), q, org.ID, scimProviders...); err != nil {
+			return err
+		}
 		return q.SetDirectoryToken(r.Context(), sqlcgen.SetDirectoryTokenParams{
 			OrganizationID: org.ID,
 			Provider:       provider,
@@ -272,6 +305,10 @@ func (h *Handlers) CreateDirectoryToken(w http.ResponseWriter, r *http.Request) 
 	})
 	if errors.Is(err, errNoSCIM) {
 		h.writeError(w, http.StatusBadRequest, "turn on auto-join for Microsoft or SSO accounts first")
+		return
+	}
+	if errors.Is(err, errOtherDirectory) {
+		h.writeError(w, http.StatusConflict, "disconnect Google Workspace first")
 		return
 	}
 	if err != nil {
@@ -287,8 +324,10 @@ func (h *Handlers) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := h.changeDirectory(r.Context(), org.ID, func(q *sqlcgen.Queries) error {
-		return dropDirectory(r.Context(), q, org.ID)
+	err := h.revokingDropped(r.Context(), org.ID, func() error {
+		return h.changeDirectory(r.Context(), org.ID, func(q *sqlcgen.Queries) error {
+			return dropDirectory(r.Context(), q, org.ID)
+		})
 	})
 	if err != nil {
 		h.serverError(w, r, err)

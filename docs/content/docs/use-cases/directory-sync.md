@@ -4,7 +4,7 @@ weight: 90
 ---
 
 Directory sync connects your company's identity provider to your organization
-through SCIM, so that people who leave the company lose access without anyone
+so that people who leave the company lose access without anyone
 having to remember it:
 
 - **People your directory lists join without waiting for approval.** They still
@@ -19,18 +19,60 @@ having to remember it:
 The directory never deletes members or devices. After someone leaves for good,
 remove them on [Users](/console/users).
 
-It works with Microsoft Entra ID and with Okta. Any other identity provider that
+It works with [Google Workspace](#google-workspace), and through SCIM with
+[Microsoft Entra ID](#microsoft-entra-id) and [Okta](#okta). Any other identity provider that
 speaks SCIM 2.0 should work if it's also this server's SSO provider and sends the
 user's OIDC `sub` as `externalId`.
 
-## Before you start
+In every case, turn on [auto-join]({{< relref "organizations.md#auto-join" >}})
+first. An organization can connect one directory.
 
-Turn on [auto-join]({{< relref "organizations.md#auto-join" >}}) for Microsoft
-or SSO accounts. Then choose **Create SCIM token** under **Directory sync** on
+## Google Workspace
+
+1. If you run this server yourself, [prepare the Google
+   project](#prepare-the-google-project) first.
+2. Under **Directory sync** on [Invitations](/console/invitations), choose
+   **Connect Google Workspace**.
+3. Sign in with a Google account that may read your company's users, such as a
+   super admin or a user management admin, and give access. Ownscale can only
+   read the users.
+
+Ownscale reads the directory every hour. **Sync now** reads it right away.
+Suspended, archived and deleted Google accounts count as people who left.
+
+If Google can't be read, the console says why and nobody is suspended. When
+the admin who connected it leaves or loses their rights, choose **Reconnect**
+with another admin's account.
+
+### Prepare the Google project
+
+In the Google Cloud project whose client ID is
+`OWNSCALE_AUTH_GOOGLE_CLIENT_ID`:
+
+1. Turn on the **Admin SDK API**.
+2. Add a second redirect URI to the OAuth client:
+   `https://console.<BASE_DOMAIN>/api/directory/google/callback`.
+3. Add the scope
+   `https://www.googleapis.com/auth/admin.directory.user.readonly` to the
+   consent screen.
+
+If only your own company uses the server, set the consent screen's audience to
+**Internal**. An **External** app needs [Google's
+verification](https://support.google.com/cloud/answer/13463073) for this scope.
+Until then Google warns admins, and while the app is in **Testing** its access
+ends after 7 days.
+
+The access is stored encrypted with a key made from
+`OWNSCALE_AUTH_SESSION_SECRET`. After changing that secret, choose
+**Reconnect**.
+
+## SCIM
+
+After turning on auto-join for Microsoft or SSO accounts, choose **Create SCIM token** under **Directory sync** on
 [Invitations](/console/invitations), and copy the SCIM URL and the token. The
 token is shown once; **Replace token** makes a new one.
 
-## Microsoft Entra ID
+### Microsoft Entra ID
 
 1. In the Entra admin center, open **Enterprise applications**, and create an
    application that isn't in the gallery.
@@ -45,7 +87,7 @@ token is shown once; **Replace token** makes a new one.
 Entra syncs about every 40 minutes. Use **Provision on demand** to apply a change
 right away.
 
-## Okta
+### Okta
 
 This works only if this server's SSO provider is the same Okta organization.
 
@@ -57,6 +99,8 @@ This works only if this server's SSO provider is the same Okta organization.
 
 ## Limitations
 
+- **New Google accounts may wait up to an hour.** Someone who joins before the
+  next sync waits for approval until then.
 - **Members are matched by their ID at the provider, not by email address.**
   The console lists every member the directory doesn't cover.
 - **The owner is never suspended.** The console warns you if the directory

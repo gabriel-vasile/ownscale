@@ -80,10 +80,12 @@ services:
       OWNSCALE_FAKE_PROVIDERS_URL: https://dex.ownscale.test/fake
       OWNSCALE_AUTH_MICROSOFT_CLIENT_ID: fake-microsoft
       OWNSCALE_AUTH_MICROSOFT_CLIENT_SECRET: fake
+      OWNSCALE_AUTH_GOOGLE_CLIENT_ID: fake-google
+      OWNSCALE_AUTH_GOOGLE_CLIENT_SECRET: fake
       SSL_CERT_DIR: /etc/ssl/certs:/etc/pki/tls/certs:/data/local-ca
       # Dex user aaaa@ownscale.test gets subdomain aaaa, and so on; the e2e
       # setup relies on it.
-      OWNSCALE_FIXED_SUBDOMAINS: aaaa,bbbb,cccc,dddd,eeee,ffff,gggg,hhhh,iiii,jjjj,kkkk
+      OWNSCALE_FIXED_SUBDOMAINS: aaaa,bbbb,cccc,dddd,eeee,ffff,gggg,hhhh,iiii,jjjj,kkkk,llll
       # The e2e tests use many organizations from one IP.
       OWNSCALE_MAX_ORGS_PER_IP: "0"
 

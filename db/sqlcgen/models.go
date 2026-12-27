@@ -21,6 +21,9 @@ type DirectoryConnection struct {
 	TokenHash      string
 	LastSyncAt     sql.NullTime
 	CreatedAt      time.Time
+	RefreshToken   string
+	ConnectedAs    string
+	LastError      string
 }
 
 type DirectoryUser struct {
