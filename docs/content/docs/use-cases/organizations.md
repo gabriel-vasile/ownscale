@@ -53,6 +53,25 @@ digits. Names that resemble ownscale's own pages are refused, so a login
 server can't pass for a sign-in page: for example `console`, `myconsole`,
 `c0nsole`, `login…` or `auth…`.
 
+## Suspend and restore users
+
+An owner or admin can suspend a user on [Users](/console/users), for example
+while they are on leave or when they leave the company:
+
+- Their devices stay logged in but can't reach anything on the tailnet.
+- They can't use the console, sign in on a device or delete their account.
+- Their pre-auth keys are revoked.
+
+**Restore** brings their devices back without a new login. Revoked keys stay
+revoked, so create new ones.
+
+- **Tagged devices keep working**, because they belong to the tag rather than
+  to a user.
+- **A device shared with another user keeps working for that user.** Only the
+  suspended user is logged out of it, and must sign in there again once
+  restored.
+- **The owner can't be suspended.** Transfer ownership first.
+
 ## Auto-join
 
 Auto-join lets colleagues sign in without an invitation and land in your

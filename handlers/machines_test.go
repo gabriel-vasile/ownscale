@@ -50,6 +50,7 @@ func fakeNode(id, name string, user clientv0.OwnerUser, online bool) clientv0.No
 		Hostname:           name,
 		Owner:              nullable.NewNullableWithValue(clientv0.Owner{User: nullable.NewNullableWithValue(user)}),
 		ConnectedToControl: online,
+		Approved:           true,
 		Created:            time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 }

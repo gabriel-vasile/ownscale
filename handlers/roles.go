@@ -33,11 +33,17 @@ var validRoles = map[string]bool{
 	RoleMember:       true,
 }
 
-// RequireApproved responds 403 to users still waiting for a manager's
-// approval (see createJoiningUser). It runs after the auth middleware.
-func (h *Handlers) RequireApproved(next http.HandlerFunc) http.HandlerFunc {
+// RequireActive responds 403 to suspended users and to users still waiting
+// for a manager's approval (see createJoiningUser). It runs after the auth
+// middleware.
+func (h *Handlers) RequireActive(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if user, ok := auth.UserFromContext(r.Context()); ok && user.PendingApproval != 0 {
+		user, ok := auth.UserFromContext(r.Context())
+		if ok && user.Suspended != 0 {
+			h.writeError(w, http.StatusForbidden, errSuspendedMessage)
+			return
+		}
+		if ok && user.PendingApproval != 0 {
 			h.writeError(w, http.StatusForbidden, "your account is waiting for an admin's approval")
 			return
 		}
@@ -67,8 +73,8 @@ type assignableUser struct {
 }
 
 // assignableUsers returns the members of caller's organization that caller
-// may register machines and create pre-auth keys for: all of them for
-// managers, otherwise only caller. They come from ownscale, so they're
+// may register machines and create pre-auth keys for: all but suspended
+// ones for managers, otherwise only caller. They come from ownscale, so they're
 // known before the organization's headscale first starts.
 func (h *Handlers) assignableUsers(ctx context.Context, caller *sqlcgen.User) ([]assignableUser, error) {
 	if caller == nil {
@@ -80,7 +86,7 @@ func (h *Handlers) assignableUsers(ctx context.Context, caller *sqlcgen.User) ([
 	}
 	out := make([]assignableUser, 0, len(members))
 	for _, m := range members {
-		if canAssignTo(caller, m.ID) {
+		if m.Suspended == 0 && canAssignTo(caller, m.ID) {
 			out = append(out, assignableUser{ID: m.ID, Name: m.Name, Email: m.Email})
 		}
 	}

@@ -69,6 +69,10 @@ func (h *Handlers) CreateSSHSession(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusConflict, "device's node key has expired")
 		return
 	}
+	if !target.Approved {
+		h.writeError(w, http.StatusConflict, "device's owner is suspended")
+		return
+	}
 	if !target.Online {
 		h.writeError(w, http.StatusConflict, "device is offline")
 		return

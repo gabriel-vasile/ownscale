@@ -139,7 +139,7 @@ function Header({
   canManage: boolean
   onOpen: (kind: 'rename' | 'tags' | 'routes' | 'expiry') => void
 }) {
-  const status = m.expired ? 'expired' : m.online ? 'online' : 'offline'
+  const status = m.expired ? 'expired' : !m.approved ? 'paused' : m.online ? 'online' : 'offline'
   // Nodes Ownscale creates (the funnel agent, a browser SSH session's node)
   // can't be SSHed into or edited.
   const locked = m.internal || m.sshNode
@@ -166,7 +166,7 @@ function Header({
           </div>
           <div className="flex flex-wrap gap-2">
             {/* Plain anchor: the SSH page needs a full load for its own CSP. */}
-            {locked || !m.online || m.expired ? (
+            {locked || !m.online || m.expired || !m.approved ? (
               <button type="button" className="btn btn-sm" disabled>
                 <TerminalSquare className="size-3.5" aria-hidden="true" />
                 SSH
@@ -222,6 +222,8 @@ function Header({
             value={
               m.expired ? (
                 <>Expired {formatDate(m.expiry)}</>
+              ) : !m.approved ? (
+                'Owner suspended'
               ) : m.online ? (
                 'Connected'
               ) : m.lastSeen ? (

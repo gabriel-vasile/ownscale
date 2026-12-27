@@ -1,4 +1,4 @@
-import { Check, Crown, Trash2 } from 'lucide-react'
+import { Ban, Check, Crown, RotateCcw, Trash2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../authContext'
 import { usePageTitle } from '../hooks/usePageTitle'
@@ -8,6 +8,7 @@ import {
   errorMessage,
   listMembers,
   removeMember,
+  setMemberSuspended,
   transferOwnership,
   updateMemberRole,
   type Member,
@@ -46,7 +47,7 @@ export default function Users() {
 
   const action = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['members'] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['members'] }),
   })
   const run = (fn: () => Promise<unknown>) => action.mutate(fn)
   const busy = action.isPending
@@ -148,6 +149,7 @@ function MemberRow({
         </span>
         {caller && <span className="badge badge-ghost badge-sm ml-2">You</span>}
         {m.pending && <span className="badge badge-warning badge-sm ml-2">Pending approval</span>}
+        {m.suspended && <span className="badge badge-error badge-sm ml-2">Suspended</span>}
       </td>
       <td>
         <span className="inline-flex items-center gap-1">
@@ -190,7 +192,7 @@ function MemberRow({
               Approve
             </button>
           )}
-          {isOwner && !caller && !m.pending && (
+          {isOwner && !caller && !m.pending && !m.suspended && (
             <button
               type="button"
               className="btn btn-xs btn-outline mr-2"
@@ -209,6 +211,40 @@ function MemberRow({
             >
               <Crown className="size-3.5" aria-hidden="true" />
               Make owner
+            </button>
+          )}
+          {canRemove && m.suspended && (
+            <button
+              type="button"
+              className="btn btn-xs btn-outline btn-success mr-2"
+              disabled={busy}
+              onClick={() => run(() => setMemberSuspended(m, false))}
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              Restore
+            </button>
+          )}
+          {canRemove && !m.suspended && !m.pending && (
+            <button
+              type="button"
+              className="btn btn-xs btn-outline btn-warning mr-2"
+              disabled={busy}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: `Suspend ${m.name}?`,
+                  consequences: [
+                    'Their devices stop working until you restore them.',
+                    "They can't use the console or add devices.",
+                    'Their pre-auth keys are revoked for good.',
+                  ],
+                  confirmLabel: 'Suspend',
+                  tone: 'danger',
+                })
+                if (ok) run(() => setMemberSuspended(m, true))
+              }}
+            >
+              <Ban className="size-3.5" aria-hidden="true" />
+              Suspend
             </button>
           )}
           {canRemove && (

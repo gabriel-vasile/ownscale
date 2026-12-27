@@ -44,7 +44,10 @@ type Node struct {
 	Expiry      *string  `json:"expiry"`
 	// Expired reports whether Expiry has passed by this server's clock, so
 	// clients don't compare it with their own, possibly skewed, clock.
-	Expired         bool     `json:"expired"`
+	Expired bool `json:"expired"`
+	// Approved is false for a paused device: it stays logged in but reaches
+	// no peer. See SetNodeApproval.
+	Approved        bool     `json:"approved"`
 	CreatedAt       string   `json:"createdAt"`
 	RegisterMethod  string   `json:"registerMethod"`
 	Online          bool     `json:"online"`
@@ -321,6 +324,16 @@ func (c *Client) ExpireNode(ctx context.Context, nodeID string) (err error) {
 	return err
 }
 
+// SetNodeApproval pauses or resumes nodeID's device, and with it every other
+// node registered from the same device. A paused device stays logged in, but
+// reaches no peer.
+func (c *Client) SetNodeApproval(ctx context.Context, nodeID string, approved bool) (err error) {
+	defer derrors.Wrap(&err, "c.SetNodeApproval(%q, %t)", nodeID, approved)
+
+	_, err = result(c.api.SetNodeApprovalWithResponse(ctx, nodeID, nil, clientv0.SetNodeApprovalJSONRequestBody{Approved: approved}))
+	return err
+}
+
 // SetNodeExpiry sets nodeID's key expiry to at, re-enabling expiry for a node
 // that never expired.
 func (c *Client) SetNodeExpiry(ctx context.Context, nodeID string, at time.Time) (err error) {
@@ -493,6 +506,7 @@ func toNode(n clientv0.Node) Node {
 		Name:            n.Hostname,
 		GivenName:       n.Name,
 		Expired:         n.Expired,
+		Approved:        n.Approved,
 		CreatedAt:       timeString(n.Created),
 		RegisterMethod:  string(n.RegisterMethod),
 		Online:          n.ConnectedToControl,

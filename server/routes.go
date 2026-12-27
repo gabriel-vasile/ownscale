@@ -31,11 +31,11 @@ const maxConsoleBodyBytes = 1 << 20
 func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.HandlerFunc, logger *slog.Logger, static http.Handler, oidcHandler http.Handler) http.Handler {
 	mux := http.NewServeMux()
 
-	// Users pending approval only get what the console needs to tell them
-	// so and let them leave.
+	// Suspended users and those pending approval only get what the console
+	// needs to tell them so and let them leave.
 	anyUser := requireAuthAPI
 	requireAuthAPI = func(next http.HandlerFunc) http.HandlerFunc {
-		return anyUser(h.RequireApproved(next))
+		return anyUser(h.RequireActive(next))
 	}
 
 	mux.HandleFunc("GET /api/session", anyUser(h.Session))
@@ -64,6 +64,8 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux.HandleFunc("POST /api/members/transfer-ownership", requireAuthAPI(h.TransferOwnership))
 	mux.HandleFunc("POST /api/members/{id}/role", requireAuthAPI(h.UpdateMemberRole))
 	mux.HandleFunc("POST /api/members/{id}/approve", requireAuthAPI(h.ApproveMember))
+	mux.HandleFunc("POST /api/members/{id}/suspend", requireAuthAPI(h.SuspendMember))
+	mux.HandleFunc("POST /api/members/{id}/restore", requireAuthAPI(h.RestoreMember))
 	mux.HandleFunc("DELETE /api/members/{id}", requireAuthAPI(h.RequireHeadscaleClient(h.RemoveMember)))
 	mux.HandleFunc("DELETE /api/account", anyUser(h.RequireHeadscaleClient(h.DeleteAccount)))
 

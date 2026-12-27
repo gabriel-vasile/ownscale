@@ -108,7 +108,11 @@ func (h *Handlers) deleteHeadscaleUser(ctx context.Context, client *hscl.Client,
 // errMemberNotFound means a member ID doesn't belong to the organization.
 var errMemberNotFound = errors.New("member not found")
 
-// memberHeadscaleUser returns the headscale user of the member memberID of org.
+// errMemberSuspended means an operation would give a suspended member access.
+var errMemberSuspended = errors.New("member is suspended")
+
+// memberHeadscaleUser returns the headscale user of the member memberID of
+// org, to register devices and create keys for.
 func (h *Handlers) memberHeadscaleUser(ctx context.Context, client *hscl.Client, org sqlcgen.Organization, memberID string) (hscl.User, error) {
 	members, err := h.queries.ListUsersByOrganization(ctx, org.ID)
 	if err != nil {
@@ -117,6 +121,9 @@ func (h *Handlers) memberHeadscaleUser(ctx context.Context, client *hscl.Client,
 	i := slices.IndexFunc(members, func(m sqlcgen.User) bool { return m.ID == memberID })
 	if i < 0 {
 		return hscl.User{}, errMemberNotFound
+	}
+	if members[i].Suspended != 0 {
+		return hscl.User{}, errMemberSuspended
 	}
 	hsID := members[i].HeadscaleUserID
 	users, err := client.ListUsers(ctx)

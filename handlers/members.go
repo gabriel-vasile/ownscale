@@ -21,7 +21,8 @@ type member struct {
 	Email string `json:"email"`
 	Role  string `json:"role"`
 	// Pending members joined through a join rule and await approval.
-	Pending bool `json:"pending"`
+	Pending   bool `json:"pending"`
+	Suspended bool `json:"suspended"`
 }
 
 // callerAndOrg resolves the authenticated caller's *sqlcgen.User and their
@@ -47,7 +48,14 @@ func (h *Handlers) callerAndOrg(w http.ResponseWriter, r *http.Request) (caller 
 
 // toMember converts u into its JSON representation.
 func toMember(u sqlcgen.User) member {
-	return member{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, Pending: u.PendingApproval != 0}
+	return member{
+		ID:        u.ID,
+		Name:      u.Name,
+		Email:     u.Email,
+		Role:      u.Role,
+		Pending:   u.PendingApproval != 0,
+		Suspended: u.Suspended != 0,
+	}
 }
 
 // ListMembers handles GET /api/members. It returns every member of the
@@ -203,6 +211,11 @@ func (h *Handlers) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Otherwise they could shed the suspension by signing up again.
+	if caller.Suspended != 0 {
+		h.writeError(w, http.StatusForbidden, errSuspendedMessage)
+		return
+	}
 	if caller.Role == RoleOwner {
 		members, err := h.queries.ListUsersByOrganization(r.Context(), org.ID)
 		if err != nil {
@@ -270,12 +283,20 @@ func (h *Handlers) TransferOwnership(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, "you already own this organization")
 		return
 	}
-	if err := h.swapOwner(r.Context(), caller.ID, target); err != nil {
+	err := h.swapOwner(r.Context(), caller.ID, target)
+	if errors.Is(err, errSuspendedOwner) {
+		h.writeError(w, http.StatusConflict, "restore this member before making them the owner")
+		return
+	}
+	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+// errSuspendedOwner means ownership was offered to a suspended member.
+var errSuspendedOwner = errors.New("a suspended member can't own the organization")
 
 // swapOwner makes newOwner the owner and ownerID an admin, and turns off
 // auto-join for companies that aren't newOwner's. All or nothing.
@@ -285,6 +306,11 @@ func (h *Handlers) swapOwner(ctx context.Context, ownerID string, newOwner sqlcg
 		return err
 	}
 	defer rollback()
+	if u, err := q.GetUserByID(ctx, newOwner.ID); err != nil {
+		return err
+	} else if u.Suspended != 0 {
+		return errSuspendedOwner
+	}
 	if err := q.UpdateUserRole(ctx, sqlcgen.UpdateUserRoleParams{Role: RoleOwner, ID: newOwner.ID}); err != nil {
 		return err
 	}

@@ -24,6 +24,8 @@ export interface User {
   JoinKey: string
   // Non-zero while the user waits for a manager to approve them.
   PendingApproval: number
+  // Non-zero while the user is suspended.
+  Suspended: number
 }
 
 // isPasskeyEmail reports whether email is the synthetic address a passkey
@@ -85,6 +87,8 @@ export interface Machine {
   expiry: string | null
   // expired is whether expiry has passed by the server's clock.
   expired: boolean
+  // approved is false while the machine is paused because its owner is suspended.
+  approved: boolean
   createdAt: string
   registerMethod: string
   online: boolean
@@ -321,6 +325,7 @@ export interface Member {
   email: string
   role: Role
   pending: boolean
+  suspended: boolean
 }
 
 export interface MembersResponse {
@@ -339,6 +344,20 @@ export function updateMemberRole(id: string, role: Role) {
     method: 'POST',
     body: JSON.stringify({ role }),
   })
+}
+
+// setMemberSuspended suspends or restores a member. It throws if the change
+// was saved but hasn't reached their devices yet.
+export async function setMemberSuspended(member: Member, suspended: boolean): Promise<void> {
+  const res = await request<{ devicesUpdated: boolean }>(
+    `/api/members/${member.id}/${suspended ? 'suspend' : 'restore'}`,
+    { method: 'POST' },
+  )
+  if (!res.devicesUpdated) {
+    throw new Error(
+      `${member.name} is ${suspended ? 'suspended' : 'restored'}, but their devices couldn't be updated yet. Ownscale keeps trying.`,
+    )
+  }
 }
 
 export function approveMember(id: string) {

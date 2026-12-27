@@ -80,10 +80,14 @@ var ErrNotMember = errors.New("user is not a member of the client's organization
 // rule tries to sign in to headscale before a manager approved them.
 var ErrPendingApproval = errors.New("user is waiting for approval")
 
+// ErrSuspended is returned when a suspended member tries to sign in to
+// headscale.
+var ErrSuspended = errors.New("user is suspended")
+
 // AuthorizeAuthRequest marks a pending auth request as completed for userID.
 // It returns ErrNotMember if userID doesn't belong to the organization that
-// owns the request's client, and ErrPendingApproval if they aren't approved
-// yet.
+// owns the request's client, ErrSuspended if they are suspended, and
+// ErrPendingApproval if they aren't approved yet.
 func (s *Storage) AuthorizeAuthRequest(ctx context.Context, id, userID string) (err error) {
 	defer derrors.Wrap(&err, "s.AuthorizeAuthRequest(%q, %q)", id, userID)
 
@@ -126,6 +130,9 @@ func (s *Storage) checkMember(ctx context.Context, clientID, userID string) erro
 	}
 	if user.OrganizationID != client.OrganizationID {
 		return ErrNotMember
+	}
+	if user.Suspended != 0 {
+		return ErrSuspended
 	}
 	if user.PendingApproval != 0 {
 		return ErrPendingApproval
@@ -459,6 +466,10 @@ func (s *Storage) setUserinfo(ctx context.Context, userinfo *oidc.UserInfo, user
 			return fmt.Errorf("user not found")
 		}
 		return err
+	}
+	// They may have been suspended since the login was authorized.
+	if user.Suspended != 0 {
+		return ErrSuspended
 	}
 	for _, scope := range scopes {
 		switch scope {

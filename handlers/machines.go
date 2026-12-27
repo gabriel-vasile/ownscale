@@ -182,6 +182,10 @@ func (h *Handlers) requireMemberHeadscaleUser(w http.ResponseWriter, r *http.Req
 		h.writeError(w, http.StatusNotFound, "member not found")
 		return hscl.User{}, false
 	}
+	if errors.Is(err, errMemberSuspended) {
+		h.writeError(w, http.StatusConflict, "this member is suspended")
+		return hscl.User{}, false
+	}
 	if err != nil {
 		h.serverError(w, r, err)
 		return hscl.User{}, false
@@ -431,6 +435,17 @@ func (h *Handlers) ExpireMachine(w http.ResponseWriter, r *http.Request) {
 	if err := h.decodeJSONBodyOptional(r, &req); err != nil {
 		h.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if req.Mode == "disable" || req.Mode == "enable" {
+		suspended, err := h.ownedBySuspended(r, client, id)
+		if err != nil {
+			h.deviceError(w, r, err)
+			return
+		}
+		if suspended {
+			h.writeError(w, http.StatusConflict, "this device's owner is suspended")
+			return
+		}
 	}
 	var err error
 	switch req.Mode {

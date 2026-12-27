@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gabriel-vasile/ownscale/auth"
@@ -48,6 +49,8 @@ type Handlers struct {
 	passkeySessions *onetimeStore[passkeyCeremony]
 	pendingSignUps  *onetimeStore[pendingSignUp]
 	authProviders   authProvidersStatus
+	// suspensionLocks holds a lock per organization ID, see syncSuspensions.
+	suspensionLocks utils.Map[string, *sync.Mutex]
 }
 
 // authProvidersStatus reports which upstream login providers are
@@ -128,6 +131,7 @@ func New(
 		},
 	}
 	orgSvc.OnSleep(h.funnel.Evict)
+	orgSvc.OnStart(h.suspendOnStart)
 	return h, nil
 }
 
@@ -200,6 +204,7 @@ func (h *Handlers) Start(ctx context.Context) {
 	}
 	go h.orgs.RunSleeper(ctx)
 	go h.orgs.RunDERPMapUpdater(ctx)
+	go h.runSuspensionSync(ctx)
 }
 
 // writeJSON encodes v as the JSON response body with the given status code.

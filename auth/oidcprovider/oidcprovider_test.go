@@ -186,15 +186,20 @@ func TestMembershipGatesAuthRequests(t *testing.T) {
 	clientRow, _ := insertTestClient(t, queries, acme.ID)
 	member := insertTestUser(t, queries, acme.ID)
 	outsider := insertTestUser(t, queries, other.ID)
+	suspended := dbtest.CreateUser(t, queries, acme.ID, "member")
+	if _, err := queries.SetUserSuspended(t.Context(), sqlcgen.SetUserSuspendedParams{Suspended: 1, ID: suspended.ID}); err != nil {
+		t.Fatalf("SetUserSuspended: %v", err)
+	}
 
 	tests := []struct {
-		name       string
-		userID     string
-		wantMember bool
+		name    string
+		userID  string
+		wantErr error
 	}{
-		{"member", member.ID, true},
-		{"user of another organization", outsider.ID, false},
-		{"deleted user", "no-such-user", false},
+		{"member", member.ID, nil},
+		{"user of another organization", outsider.ID, ErrNotMember},
+		{"deleted user", "no-such-user", ErrNotMember},
+		{"suspended member", suspended.ID, ErrSuspended},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,20 +215,17 @@ func TestMembershipGatesAuthRequests(t *testing.T) {
 				t.Fatalf("CreateAuthRequest: %v", err)
 			}
 			err = storage.AuthorizeAuthRequest(t.Context(), req.GetID(), tt.userID)
-			if tt.wantMember && err != nil {
-				t.Errorf("AuthorizeAuthRequest: %v", err)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("AuthorizeAuthRequest error = %v, want %v", err, tt.wantErr)
 			}
-			if !tt.wantMember && !errors.Is(err, ErrNotMember) {
-				t.Errorf("AuthorizeAuthRequest error = %v, want ErrNotMember", err)
-			}
-			if got, _ := storage.AuthRequestByID(t.Context(), req.GetID()); got.Done() != tt.wantMember {
-				t.Errorf("Done() = %v, want %v", got.Done(), tt.wantMember)
+			if got, _ := storage.AuthRequestByID(t.Context(), req.GetID()); got.Done() != (tt.wantErr == nil) {
+				t.Errorf("Done() = %v, want %v", got.Done(), tt.wantErr == nil)
 			}
 
-			// A non-member's session doesn't authorize the request, so they
+			// A refused user's session doesn't authorize the request, so they
 			// land on the login page to pick another account.
 			wantSubject := ""
-			if tt.wantMember {
+			if tt.wantErr == nil {
 				wantSubject = tt.userID
 			}
 			provider := &authorizingProvider{storage: storage}

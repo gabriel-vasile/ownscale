@@ -1,9 +1,10 @@
 import type { Browser, Page } from '@playwright/test'
-import { dexPassword, emailOf, expect, test } from './support/account'
+import { dexPassword, emailOf, expect, removeInvitee, test } from './support/account'
 import { confirmDialog } from './support/confirm'
 import { baseDomain, localTLS } from './connectivity/environment'
 import { startPendingLogin } from './support/pendingLogin'
-import { registerRealMachine, teardownRealMachine } from './support/realMachine'
+import { registerRealMachine, teardownRealMachine, type RealMachine } from './support/realMachine'
+import type { ServiceInfo } from './connectivity/bridge'
 
 // signIn signs a fresh, logged-out browser context in through Dex as email
 // and returns its page, left wherever the login flow ends.
@@ -32,6 +33,22 @@ async function signIn(browser: Browser, email: string, startURL: string): Promis
   await page.locator('#password').fill(dexPassword)
   await page.locator('#submit-login').click()
   return page
+}
+
+// createInviteLink invites a member from the Invitations page.
+async function createInviteLink(page: Page): Promise<string> {
+  await page.goto('/invitations')
+  await page.getByRole('button', { name: 'Invite member' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('combobox').selectOption('member')
+  await dialog.getByRole('button', { name: 'Create invite link' }).click()
+  // Until the link renders, the dialog's only textbox is the optional email
+  // field; reading it then sends the invitee to sign up without the invite.
+  await expect(dialog.getByText(/expires in 7 days/i)).toBeVisible()
+  const inviteLink = await dialog.getByRole('textbox').inputValue()
+  expect(inviteLink).toContain('/invite/')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  return inviteLink
 }
 
 test("a user of another organization can't sign in to its tailnet until switching to a member account", async ({
@@ -79,17 +96,7 @@ test('removing a member removes their devices from the tailnet', async ({
 }) => {
   test.setTimeout(300_000)
 
-  await page.goto('/invitations')
-  await page.getByRole('button', { name: 'Invite member' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('combobox').selectOption('member')
-  await dialog.getByRole('button', { name: 'Create invite link' }).click()
-  // Until the link renders, the dialog's only textbox is the optional email
-  // field; reading it then sends the invitee to sign up without the invite.
-  await expect(dialog.getByText(/expires in 7 days/i)).toBeVisible()
-  const inviteLink = await dialog.getByRole('textbox').inputValue()
-  expect(inviteLink).toContain('/invite/')
-  await dialog.getByRole('button', { name: 'Done' }).click()
+  const inviteLink = await createInviteLink(page)
 
   const member = await signIn(browser, account.invitee, inviteLink)
   try {
@@ -120,6 +127,76 @@ test('removing a member removes their devices from the tailnet', async ({
     }
   } finally {
     await member.context().close()
+  }
+})
+
+test('suspending a member stops their device until they are restored', async ({
+  page,
+  browser,
+  account,
+}) => {
+  test.setTimeout(300_000)
+
+  const member = await signIn(browser, account.invitee, await createInviteLink(page))
+  let machines: RealMachine[] = []
+  try {
+    await expect(member.getByRole('link', { name: 'Devices' })).toBeVisible({ timeout: 15_000 })
+    const mine = await registerRealMachine(page, account.org)
+    machines = [mine]
+    const theirs = await registerRealMachine(member, account.org)
+    machines.push(theirs)
+
+    // reaches reports whether from can open a new connection to to.
+    const services = new Map<RealMachine, ServiceInfo>()
+    for (const m of machines) services.set(m, await m.bridge.serve(m.hostname, 'web', 0))
+    const reaches = async (from: RealMachine, to: RealMachine) => {
+      const service = services.get(to)!
+      const url = `http://${service.addresses[0]}/`
+      return (await from.bridge.probe(from.hostname, url, service.identity)).ok
+    }
+    const expectTraffic = async (ok: boolean) => {
+      for (const [from, to] of [
+        [mine, theirs],
+        [theirs, mine],
+      ])
+        await expect.poll(() => reaches(from, to), { timeout: 60_000 }).toBe(ok)
+    }
+    await expectTraffic(true)
+
+    await page.goto('/users')
+    const row = page.getByRole('row').filter({ hasText: account.invitee })
+    await row.getByRole('button', { name: 'Suspend' }).click()
+    await confirmDialog(page, 'Suspend')
+    await expect(row.getByText('Suspended', { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expectTraffic(false)
+
+    await page.goto('/devices')
+    const device = page.getByRole('row').filter({ hasText: theirs.hostname })
+    await expect(device.getByText('Owner suspended')).toBeVisible()
+
+    // Their open console locks, and they can't sign another device in.
+    await member.reload()
+    await expect(member.getByText('is suspended in')).toBeVisible()
+    expect((await member.request.get('/api/machines')).status()).toBe(403)
+    const login = await startPendingLogin(account.org)
+    try {
+      const refused = await signIn(browser, account.invitee, await login.authURL())
+      await expect(refused.getByText('Your account is suspended')).toBeVisible({ timeout: 15_000 })
+      await refused.context().close()
+    } finally {
+      await login.close()
+    }
+
+    await page.goto('/users')
+    await row.getByRole('button', { name: 'Restore' }).click()
+    await expect(row.getByText('Suspended', { exact: true })).toBeHidden({ timeout: 15_000 })
+    // The same device works again, without a new login.
+    await expectTraffic(true)
+    await expect(member.getByRole('link', { name: 'Devices' })).toBeVisible({ timeout: 20_000 })
+  } finally {
+    for (const m of machines) await teardownRealMachine(m)
+    await member.context().close()
+    await removeInvitee(page, account.invitee)
   }
 })
 

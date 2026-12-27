@@ -19,6 +19,7 @@ import UserSettings from './pages/UserSettings'
 import AcceptInvite from './pages/AcceptInvite'
 import JoinOrganization from './pages/JoinOrganization'
 import PendingApproval from './pages/PendingApproval'
+import Suspended from './pages/Suspended'
 import { PageSpinner } from './components/ui'
 import NotFound from './pages/NotFound'
 
@@ -31,6 +32,9 @@ function RequireAuth({ children }: { children: React.ReactElement }) {
   if (!user) {
     const next = encodeURIComponent(location.pathname + location.search)
     return <Navigate to={`/login?next=${next}`} replace />
+  }
+  if (user.Suspended) {
+    return <Suspended />
   }
   if (user.PendingApproval) {
     return <PendingApproval />

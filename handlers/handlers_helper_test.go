@@ -187,7 +187,13 @@ type realOrg struct {
 // headscale.
 func newRealOrgTestHandlers(t *testing.T) (*Handlers, realOrg) {
 	t.Helper()
-	dataDir := hstest.TempDir(t)
+	return newRealOrgTestHandlersIn(t, hstest.TempDir(t))
+}
+
+// newRealOrgTestHandlersIn is newRealOrgTestHandlers with the given data
+// directory.
+func newRealOrgTestHandlersIn(t *testing.T, dataDir string) (*Handlers, realOrg) {
+	t.Helper()
 	h, _ := newTestHandlersWithDataDir(t, testBaseDomain, dataDir)
 	org, err := h.orgs.Create(t.Context(), "acme")
 	if err != nil {

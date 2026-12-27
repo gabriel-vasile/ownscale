@@ -448,6 +448,9 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, user sqlc
 		if err := h.oidc.AuthorizeAuthRequest(r.Context(), nextID, user.ID); errors.Is(err, oidcprovider.ErrNotMember) {
 			http.Error(w, "You aren't a member of this organization. Ask its owner for an invite.", http.StatusForbidden)
 			return
+		} else if errors.Is(err, oidcprovider.ErrSuspended) {
+			http.Error(w, "Your account is suspended. Contact an admin of this organization.", http.StatusForbidden)
+			return
 		} else if errors.Is(err, oidcprovider.ErrPendingApproval) {
 			http.Error(w, "Your account is waiting for an admin of this organization to approve it.", http.StatusForbidden)
 			return

@@ -41,6 +41,11 @@ const statusStyles = {
     badge: 'badge-warning badge-soft',
     marker: 'size-1.5 rotate-45 bg-current',
   },
+  paused: {
+    label: 'Owner suspended',
+    badge: 'badge-error badge-soft',
+    marker: 'size-1.5 bg-current',
+  },
 }
 
 // StatusBadge shows a machine status by marker shape and label, not color alone.

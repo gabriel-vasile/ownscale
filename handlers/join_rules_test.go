@@ -337,21 +337,23 @@ func TestApproveMember(t *testing.T) {
 	}
 }
 
-func TestRequireApproved(t *testing.T) {
+func TestRequireActive(t *testing.T) {
 	tests := []struct {
 		name       string
 		pending    int64
+		suspended  int64
 		wantStatus int
 	}{
-		{name: "approved", wantStatus: http.StatusNoContent},
+		{name: "active", wantStatus: http.StatusNoContent},
 		{name: "pending", pending: 1, wantStatus: http.StatusForbidden},
+		{name: "suspended", suspended: 1, wantStatus: http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h, _ := newTestHandlers(t)
 			next := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }
 			rec := httptest.NewRecorder()
-			h.RequireApproved(next)(rec, withTestUser(httptest.NewRequest(http.MethodGet, "/api/machines", nil), sqlcgen.User{PendingApproval: tt.pending}))
+			h.RequireActive(next)(rec, withTestUser(httptest.NewRequest(http.MethodGet, "/api/machines", nil), sqlcgen.User{PendingApproval: tt.pending, Suspended: tt.suspended}))
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
 			}

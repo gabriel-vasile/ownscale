@@ -80,6 +80,8 @@ type Service struct {
 	startFailures utils.Map[string, time.Time]
 	// onSleep, if set, runs once an org's headscale was put to sleep.
 	onSleep func(subdomain string)
+	// onStart, if set, runs once an org's headscale serves.
+	onStart func(ctx context.Context, orgID string, client *hscl.Client)
 
 	// idleTimeout and sweepInterval are overridden in tests.
 	idleTimeout   time.Duration
@@ -228,6 +230,13 @@ func (s *Service) OnSleep(f func(subdomain string)) {
 	s.onSleep = f
 }
 
+// OnStart sets f to run each time an organization's headscale starts or
+// restarts, with a client for it. The organization is locked meanwhile, so f
+// can't call Ensure. It must be set before the Service is used.
+func (s *Service) OnStart(f func(ctx context.Context, orgID string, client *hscl.Client)) {
+	s.onStart = f
+}
+
 // ForOrg instantiates an OrgService for the given organization.
 func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 	sub := org.Subdomain
@@ -317,6 +326,16 @@ func (s *Service) Client(subdomain string) (*hscl.Client, error) {
 	}
 	s.touch(subdomain)
 	return inst.client, nil
+}
+
+// AwakeClient returns a client for subdomain's headscale instance if it is
+// running. Unlike Client, using it doesn't keep the organization awake.
+func (s *Service) AwakeClient(subdomain string) (*hscl.Client, bool) {
+	inst, ok := s.running(subdomain)
+	if !ok {
+		return nil, false
+	}
+	return inst.client, true
 }
 
 var (
@@ -770,6 +789,9 @@ func (s *Service) startLocked(ctx context.Context, orgID, subdomain string, hsCf
 		// headscale created its database by now.
 		if err := s.backups.Add(DBFile(subdomain)); err != nil {
 			s.logger.Error("back up organization database", "subdomain", subdomain, "error", err)
+		}
+		if inst != nil && s.onStart != nil {
+			s.onStart(ctx, orgID, inst.client)
 		}
 		return nil
 	}

@@ -45,3 +45,6 @@ UPDATE users SET upstream_groups = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 
 
 -- name: ApproveUser :exec
 UPDATE users SET pending_approval = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
+
+-- name: SetUserSuspended :execrows
+UPDATE users SET suspended = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND role != 'owner';

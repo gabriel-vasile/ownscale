@@ -108,8 +108,9 @@ func (p *authorizingProvider) ValidateAuthRequest(ctx context.Context, authReq *
 		return subject, nil
 	}
 	if sessionUserID, _ := ctx.Value(sessionUserKey{}).(string); sessionUserID != "" {
-		// A non-member is sent to the login page to pick another account.
-		if err := p.storage.checkMember(ctx, authReq.ClientID, sessionUserID); errors.Is(err, ErrNotMember) || errors.Is(err, ErrPendingApproval) {
+		err := p.storage.checkMember(ctx, authReq.ClientID, sessionUserID)
+		if errors.Is(err, ErrNotMember) || errors.Is(err, ErrPendingApproval) || errors.Is(err, ErrSuspended) {
+			// They are sent to the login page to pick another account.
 			return subject, nil
 		} else if err != nil {
 			return "", oidc.ErrServerError().WithParent(err)

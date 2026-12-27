@@ -78,6 +78,7 @@ function tags(m: Machine): string[] {
 
 function statusLabel(m: Machine): string {
   if (isExpired(m)) return 'Expired'
+  if (!m.approved) return 'Owner suspended'
   return m.online ? 'Connected' : 'Offline'
 }
 
@@ -516,6 +517,7 @@ function MachineRow({
         </div>
         <div className="flex flex-wrap gap-1 mt-1">
           {expired && <StatusBadge status="expired" />}
+          {!m.approved && <StatusBadge status="paused" />}
           {!m.expiry && <span className="badge badge-ghost badge-sm">No expiry</span>}
           <ExitNodeBadge status={exitNodeStatus(m)} />
           <SubnetRouterBadge status={subnetRouterStatus(m)} />
@@ -540,7 +542,7 @@ function MachineRow({
         </div>
       </td>
       <td className="whitespace-nowrap">
-        {m.online && !expired ? (
+        {m.online && !expired && m.approved ? (
           <span className="inline-flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-success inline-block"></span> Connected
           </span>
@@ -563,11 +565,11 @@ function MachineRow({
             className="menu bg-base-100 rounded-box z-10 w-56 p-2 shadow [--anchor-gap:4px] focus:outline-none"
           >
             <li>
-              <MenuItem disabled={locked || !m.online || expired}>
+              <MenuItem disabled={locked || !m.online || expired || !m.approved}>
                 <button
                   type="button"
                   className="data-focus:bg-base-content/10"
-                  disabled={locked || !m.online || expired}
+                  disabled={locked || !m.online || expired || !m.approved}
                   // A full page load, not client-side routing: the SSH page
                   // needs its own Content-Security-Policy to run the
                   // Tailscale WebAssembly client (see server.sshCSP).

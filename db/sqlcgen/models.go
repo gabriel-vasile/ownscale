@@ -90,6 +90,7 @@ type User struct {
 	UpstreamGroups  string
 	JoinKey         string
 	PendingApproval int64
+	Suspended       int64
 }
 
 type WebauthnCredential struct {
