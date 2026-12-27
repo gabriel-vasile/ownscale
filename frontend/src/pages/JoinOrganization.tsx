@@ -62,7 +62,7 @@ export default function JoinOrganization() {
             {signUp && (
               <>
                 <p className="text-sm text-base-content/70">
-                  An organization on this server accepts people from {signUp.domain}.
+                  An organization on this server accepts people from {signUp.company}.
                 </p>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                   <dt className="text-base-content/60">Organization</dt>

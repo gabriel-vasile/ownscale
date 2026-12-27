@@ -340,6 +340,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	emailVerified := emailVerifiedFromGothUser(gothUser)
+	company := companyOf(gothUser)
 	user, err := h.queries.GetUserByProvider(ctx, sqlcgen.GetUserByProviderParams{
 		Provider:       gothUser.Provider,
 		ProviderUserID: gothUser.UserID,
@@ -354,7 +355,8 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			Name:           gothUser.Name,
 			AvatarUrl:      gothUser.AvatarURL,
 			EmailVerified:  boolToInt64(emailVerified),
-			JoinKey:        joinKey(gothUser),
+			JoinKey:        company.key,
+			CompanyName:    company.name,
 		}
 		if _, isInvite := inviteTokenFromNext(next); !isInvite {
 			rule, ok, err := h.matchingJoinRule(ctx, params)
@@ -367,6 +369,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 					params:         params,
 					groups:         groupsFromGothUser(gothUser),
 					organizationID: rule.OrganizationID,
+					companyName:    rule.CompanyName,
 				})
 				return
 			}
@@ -386,7 +389,8 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			Name:          gothUser.Name,
 			AvatarUrl:     gothUser.AvatarURL,
 			EmailVerified: boolToInt64(emailVerified),
-			JoinKey:       joinKey(gothUser),
+			JoinKey:       company.key,
+			CompanyName:   company.name,
 			ID:            user.ID,
 		}); updErr != nil {
 			h.logger.Error("update user profile", "error", updErr)

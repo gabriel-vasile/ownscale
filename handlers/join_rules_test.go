@@ -12,20 +12,21 @@ import (
 	"github.com/markbates/goth/gothic"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 
+	"github.com/gabriel-vasile/ownscale/auth"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/rs/xid"
 )
 
-func TestJoinKey(t *testing.T) {
+func TestCompanyOf(t *testing.T) {
 	tests := []struct {
 		name string
 		user goth.User
-		want string
+		want company
 	}{
 		{
 			name: "google workspace",
 			user: goth.User{Provider: "google", Email: "a@acme.com", RawData: map[string]any{"hd": "Acme.com", "verified_email": true}},
-			want: "acme.com",
+			want: company{key: "acme.com", name: "acme.com"},
 		},
 		{
 			name: "google consumer account with a company address",
@@ -34,7 +35,7 @@ func TestJoinKey(t *testing.T) {
 		{
 			name: "oidc verified",
 			user: goth.User{Provider: "oidc", Email: "a@Acme.com", RawData: map[string]any{"email_verified": true}},
-			want: "acme.com",
+			want: company{key: "acme.com", name: "acme.com"},
 		},
 		{
 			name: "oidc public email domain",
@@ -60,11 +61,20 @@ func TestJoinKey(t *testing.T) {
 			name: "github",
 			user: goth.User{Provider: "github", Email: "a@acme.com", RawData: map[string]any{}},
 		},
+		{
+			name: "microsoft tenant is named after the sign-in name, not the address",
+			user: goth.User{Provider: "microsoft", Email: "a@acme.com", RawData: map[string]any{"tid": "tenant-1", auth.MicrosoftSignInNameKey: "a@Other.com"}},
+			want: company{key: "tenant-1", name: "other.com"},
+		},
+		{
+			name: "microsoft personal account",
+			user: goth.User{Provider: "microsoft", Email: "a@acme.com", RawData: map[string]any{"tid": auth.MicrosoftPersonalTenant, auth.MicrosoftSignInNameKey: "a@acme.com"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := joinKey(tt.user); got != tt.want {
-				t.Errorf("joinKey() = %q, want %q", got, tt.want)
+			if got := companyOf(tt.user); got != tt.want {
+				t.Errorf("companyOf() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
@@ -291,7 +301,7 @@ func TestDeleteJoinRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodDelete, "/api/join-rules/oidc/"+tt.domain, nil)
 			req.SetPathValue("provider", "oidc")
-			req.SetPathValue("domain", tt.domain)
+			req.SetPathValue("key", tt.domain)
 			rec := httptest.NewRecorder()
 			h.DeleteJoinRule(rec, withTestUser(req, users[0]))
 			if rec.Code != tt.wantStatus {

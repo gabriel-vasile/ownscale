@@ -212,7 +212,7 @@ test("an admin without a company login can't turn it on for the owner's company"
 
   await expectCannotTurnOn(
     personalPage,
-    'Only admins who sign in with a Google Workspace or SSO account at autojoin.test',
+    'Only admins who sign in with a company account at autojoin.test',
     400,
   )
 })

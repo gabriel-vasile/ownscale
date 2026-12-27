@@ -54,6 +54,10 @@ type Config struct {
 	// tells the client's IP.
 	TrustedProxies []netip.Prefix `env:"OWNSCALE_TRUSTED_PROXIES" envSeparator:","`
 
+	// FakeProvidersURL is where the dev stack serves stand-ins for the login
+	// providers. They let anyone sign in as anyone.
+	FakeProvidersURL string `env:"OWNSCALE_FAKE_PROVIDERS_URL"`
+
 	Auth   AuthConfig
 	Log    LogConfig
 	Funnel FunnelConfig
@@ -309,9 +313,8 @@ type GoogleConfig struct {
 func (g GoogleConfig) Enabled() bool { return g.ClientID != "" }
 
 // MicrosoftConfig configures a direct "Sign in with Microsoft" button on
-// the login page, using goth's microsoftonline provider (multi-tenant:
-// supports both personal Microsoft accounts and work/school Azure AD
-// accounts). Optional.
+// the login page. It takes both personal Microsoft accounts and work or school
+// ones. Optional.
 type MicrosoftConfig struct {
 	// Leave ClientID empty to disable Microsoft login.
 	ClientID     string `env:"OWNSCALE_AUTH_MICROSOFT_CLIENT_ID"`
@@ -478,6 +481,9 @@ EOF`)
 	}
 	if c.DataDir != "" && !filepath.IsAbs(c.DataDir) {
 		return fmt.Errorf("OWNSCALE_DATA_DIR must resolve to an absolute path, got %q", c.DataDir)
+	}
+	if c.FakeProvidersURL != "" && !c.Development {
+		return fmt.Errorf("OWNSCALE_FAKE_PROVIDERS_URL needs OWNSCALE_DEVELOPMENT: it lets anyone sign in as anyone")
 	}
 	if c.MaxOrgs < 0 {
 		return fmt.Errorf("OWNSCALE_MAX_ORGS must not be negative, got %d", c.MaxOrgs)

@@ -115,6 +115,12 @@ Other useful commands (from `e2e/frontend/`):
   All three accounts are deleted afterwards. Deployed stacks' Dex needs these
   users too. After pulling a change to `etc/dex/config.yaml`, run
   `docker compose restart dex`.
+- `auto-join-microsoft.spec.ts` does the same for Microsoft tenants against
+  `e2e/fakeproviders`, a small server in the dev stack that stands in for
+  providers that can't run locally and lets you pick an account. It's served at
+  `https://dex.ownscale.test/fake`, and Ownscale uses it because of
+  `OWNSCALE_FAKE_PROVIDERS_URL`, which it refuses outside development mode. The
+  spec is skipped on remote stacks.
 - `membership.spec.ts` covers members leaving: suspending one stops traffic
   between two real devices and refuses their sign-in, and restoring them brings
   the same device back.

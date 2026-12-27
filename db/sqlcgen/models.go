@@ -53,6 +53,7 @@ type OrgJoinRule struct {
 	OrganizationID string
 	Role           string
 	CreatedAt      time.Time
+	CompanyName    string
 }
 
 type Organization struct {
@@ -91,6 +92,7 @@ type User struct {
 	JoinKey         string
 	PendingApproval int64
 	Suspended       int64
+	CompanyName     string
 }
 
 type WebauthnCredential struct {

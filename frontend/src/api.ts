@@ -415,7 +415,7 @@ export interface PendingSignUpOwner {
 // until the person makes a SignUpChoice.
 export interface PendingSignUp {
   email: string
-  domain: string
+  company: string
   organizationDomain: string
   owners: PendingSignUpOwner[]
 }
@@ -433,22 +433,24 @@ export function completePendingSignUp(choice: SignUpChoice) {
   })
 }
 
-// JoinRule lets anyone whose login proves domain through provider sign up
-// into the organization, pending approval.
+// JoinRule lets anyone whose login through provider proves they belong to
+// company sign up into the organization, pending approval.
 export interface JoinRule {
   provider: string
-  domain: string
+  // Identifies the company to the provider, which may not be readable.
+  key: string
+  company: string
   role?: Role
   createdAt?: string
 }
 
 export interface JoinRulesResponse {
   rules: JoinRule[]
-  // The rule the caller may add, if any: their own login's domain, when it's
+  // The rule the caller may add, if any: their own login's company, when it's
   // also the owner's.
   claimable: JoinRule | null
-  // The company domain of the owner's login, or '' if it proves none.
-  ownerDomain: string
+  // The company of the owner's login, or '' if it proves none.
+  ownerCompany: string
 }
 
 export function listJoinRules(signal?: AbortSignal) {
@@ -461,7 +463,7 @@ export function createJoinRule() {
 
 export function deleteJoinRule(rule: JoinRule) {
   return request<{ ok: boolean }>(
-    `/api/join-rules/${encodeURIComponent(rule.provider)}/${encodeURIComponent(rule.domain)}`,
+    `/api/join-rules/${encodeURIComponent(rule.provider)}/${encodeURIComponent(rule.key)}`,
     { method: 'DELETE' },
   )
 }

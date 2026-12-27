@@ -20,7 +20,7 @@ import (
 func beginPendingSignUp(t *testing.T, h *Handlers, orgID string) *http.Cookie {
 	t.Helper()
 	if _, err := h.queries.CreateJoinRule(t.Context(), sqlcgen.CreateJoinRuleParams{
-		Provider: "oidc", MatchValue: "acme.com", OrganizationID: orgID, Role: RoleMember,
+		Provider: "oidc", MatchValue: "acme.com", CompanyName: "acme.com", OrganizationID: orgID, Role: RoleMember,
 	}); err != nil {
 		t.Fatalf("CreateJoinRule: %v", err)
 	}
@@ -209,15 +209,15 @@ func TestGetPendingSignUp(t *testing.T) {
 	h.GetPendingSignUp(rec, req)
 	var got struct {
 		Email              string
-		Domain             string
+		Company            string
 		OrganizationDomain string
 		Owners             []pendingSignUpOwner
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("status = %d, decode %s: %v", rec.Code, rec.Body, err)
 	}
-	if got.Email != "new@acme.com" || got.Domain != "acme.com" {
-		t.Errorf("got %q from %q, want new@acme.com from acme.com", got.Email, got.Domain)
+	if got.Email != "new@acme.com" || got.Company != "acme.com" {
+		t.Errorf("got %q from %q, want new@acme.com from acme.com", got.Email, got.Company)
 	}
 	if want := org.Subdomain + "." + testBaseDomain; got.OrganizationDomain != want {
 		t.Errorf("OrganizationDomain = %q, want %q", got.OrganizationDomain, want)

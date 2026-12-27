@@ -427,6 +427,18 @@ func TestValidate(t *testing.T) {
 		}
 	})
 
+	t.Run("fake providers need development mode", func(t *testing.T) {
+		cfg := fullyPopulatedConfig()
+		cfg.FakeProvidersURL = "https://fake.example.com"
+		if err := cfg.Validate(); err == nil {
+			t.Error("Validate: want error, got nil")
+		}
+		cfg.Development = true
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("Validate in development: %v", err)
+		}
+	})
+
 	t.Run("negative max_awake_orgs rejected", func(t *testing.T) {
 		cfg := fullyPopulatedConfig()
 		cfg.MaxAwakeOrgs = -1

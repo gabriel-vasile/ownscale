@@ -46,6 +46,14 @@ services:
       retries: 3
       start_period: 5s
 
+  # Stands in for Microsoft; see e2e/README.md.
+  fake-providers:
+    image: ownscale-fake-providers:latest
+    build: e2e/fakeproviders
+    environment:
+      PUBLIC_URL: https://dex.ownscale.test/fake
+    restart: unless-stopped
+
   ownscale:
     image: ownscale:latest
     build:
@@ -69,6 +77,9 @@ services:
       OWNSCALE_AUTH_UPSTREAM_OIDC_CLIENT_ID: ownscale
       OWNSCALE_AUTH_UPSTREAM_OIDC_CLIENT_SECRET: ownscale-dev-secret
       OWNSCALE_AUTH_UPSTREAM_OIDC_CALLBACK_URL: https://console.ownscale.test/auth/oidc/callback
+      OWNSCALE_FAKE_PROVIDERS_URL: https://dex.ownscale.test/fake
+      OWNSCALE_AUTH_MICROSOFT_CLIENT_ID: fake-microsoft
+      OWNSCALE_AUTH_MICROSOFT_CLIENT_SECRET: fake
       SSL_CERT_DIR: /etc/ssl/certs:/etc/pki/tls/certs:/data/local-ca
       # Dex user aaaa@ownscale.test gets subdomain aaaa, and so on; the e2e
       # setup relies on it.

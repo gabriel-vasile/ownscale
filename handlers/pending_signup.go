@@ -36,6 +36,8 @@ type pendingSignUp struct {
 	// organizationID is the organization shown to the person, so a rule
 	// that changes hands meanwhile can't send them to another one.
 	organizationID string
+	// companyName is the company that rule accepted.
+	companyName string
 }
 
 // matchingJoinRule returns the join rule matching params' login, if any.
@@ -129,7 +131,7 @@ func (h *Handlers) GetPendingSignUp(w http.ResponseWriter, r *http.Request) {
 	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"email":              p.params.Email,
-		"domain":             p.params.JoinKey,
+		"company":            p.companyName,
 		"organizationDomain": org.Subdomain + "." + h.baseDomain,
 		"owners":             owners,
 	})
@@ -161,7 +163,7 @@ func (h *Handlers) CompletePendingSignUp(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		restore()
 		if errors.Is(err, errJoinRuleGone) {
-			h.writeError(w, http.StatusGone, "this organization no longer accepts people from "+p.params.JoinKey)
+			h.writeError(w, http.StatusGone, "this organization no longer accepts people from "+p.companyName)
 			return
 		}
 		h.writeSignUpError(w, r, err)

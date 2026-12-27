@@ -1,6 +1,6 @@
 -- name: CreateJoinRule :one
-INSERT INTO org_join_rules (provider, match_value, organization_id, role)
-VALUES (?, ?, ?, ?)
+INSERT INTO org_join_rules (provider, match_value, company_name, organization_id, role)
+VALUES (?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetJoinRule :one

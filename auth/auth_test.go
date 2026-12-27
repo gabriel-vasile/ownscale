@@ -273,9 +273,7 @@ func TestRegisterGoogle(t *testing.T) {
 }
 
 func TestRegisterMicrosoft(t *testing.T) {
-	if err := RegisterMicrosoft("client-id", "client-secret", "https://example.com/auth/microsoft/callback"); err != nil {
-		t.Fatalf("RegisterMicrosoft: %v", err)
-	}
+	RegisterMicrosoft("client-id", "client-secret", "https://example.com/auth/microsoft/callback", MicrosoftURL)
 	if _, err := goth.GetProvider(MicrosoftProviderName); err != nil {
 		t.Errorf("GetProvider(%q) after RegisterMicrosoft: %v", MicrosoftProviderName, err)
 	}

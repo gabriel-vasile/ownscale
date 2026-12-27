@@ -76,7 +76,7 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 
 	mux.HandleFunc("GET /api/join-rules", requireAuthAPI(h.ListJoinRules))
 	mux.HandleFunc("POST /api/join-rules", requireAuthAPI(h.CreateJoinRule))
-	mux.HandleFunc("DELETE /api/join-rules/{provider}/{domain}", requireAuthAPI(h.DeleteJoinRule))
+	mux.HandleFunc("DELETE /api/join-rules/{provider}/{key}", requireAuthAPI(h.DeleteJoinRule))
 
 	// Public: the person signing up has no account until they choose.
 	mux.HandleFunc("GET /api/pending-signup", h.GetPendingSignUp)

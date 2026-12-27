@@ -231,12 +231,15 @@ func run() error {
 		}
 	}
 	if cfg.Auth.Microsoft.Enabled() {
-		if err := auth.RegisterMicrosoft(
+		baseURL := auth.MicrosoftURL
+		if cfg.FakeProvidersURL != "" {
+			baseURL = cfg.FakeProvidersURL + "/microsoft"
+		}
+		auth.RegisterMicrosoft(
 			cfg.Auth.Microsoft.ClientID,
 			cfg.Auth.Microsoft.ClientSecret,
-			cfg.Auth.Microsoft.CallbackURL); err != nil {
-			return err
-		}
+			cfg.Auth.Microsoft.CallbackURL,
+			baseURL)
 	}
 	if cfg.Auth.GitHub.Enabled() {
 		if err := auth.RegisterGitHub(

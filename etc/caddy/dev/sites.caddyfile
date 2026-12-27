@@ -3,5 +3,11 @@
 dex.{$BASE_DOMAIN} {
 	# See etc/caddy/providers/none-console.caddyfile.
 	tls force_automate
-	reverse_proxy dex:5556
+	# Shares Dex's name so that it needs no /etc/hosts entry of its own.
+	handle_path /fake/* {
+		reverse_proxy fake-providers:8090
+	}
+	handle {
+		reverse_proxy dex:5556
+	}
 }

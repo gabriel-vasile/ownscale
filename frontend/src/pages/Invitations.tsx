@@ -208,15 +208,20 @@ export default function Invitations() {
   )
 }
 
+const accountKinds: Record<string, string> = {
+  google: 'Google Workspace accounts',
+  microsoft: 'Microsoft accounts',
+}
+
 // companyLabel describes who a join rule lets in, e.g. "Google Workspace
 // accounts at acme.com".
 function companyLabel(rule: JoinRule): string {
-  const accounts = rule.provider === 'google' ? 'Google Workspace accounts' : 'SSO accounts'
-  return `${accounts} at ${rule.domain}`
+  const accounts = accountKinds[rule.provider] ?? 'SSO accounts'
+  return `${accounts} at ${rule.company}`
 }
 
 // AutoJoinCard manages join rules: people whose login proves the
-// organization's company domain can sign up into it without an invite,
+// organization's company can sign up into it without an invite,
 // pending approval on the Users page.
 function AutoJoinCard() {
   const queryClient = useQueryClient()
@@ -231,9 +236,7 @@ function AutoJoinCard() {
   })
   const rules = rulesQuery.data?.rules ?? []
   const claimable = rulesQuery.data?.claimable ?? null
-  const claimed = rules.some(
-    (r) => r.provider === claimable?.provider && r.domain === claimable?.domain,
-  )
+  const claimed = rules.some((r) => r.provider === claimable?.provider && r.key === claimable?.key)
   const error = action.error
     ? errorMessage(action.error)
     : rulesQuery.error
@@ -259,7 +262,7 @@ function AutoJoinCard() {
         </p>
         <ErrorAlert error={error} />
         {rules.map((r) => (
-          <div key={`${r.provider}/${r.domain}`} className="flex items-center gap-2">
+          <div key={`${r.provider}/${r.key}`} className="flex items-center gap-2">
             <span className="flex-1 text-sm">{companyLabel(r)} can join.</span>
             <button
               type="button"
@@ -267,7 +270,7 @@ function AutoJoinCard() {
               disabled={action.isPending}
               onClick={async () => {
                 const ok = await confirm({
-                  title: `Turn off auto-join for ${r.domain}?`,
+                  title: `Turn off auto-join for ${r.company}?`,
                   consequences: ['Members who already joined stay.'],
                   confirmLabel: 'Turn off',
                   tone: 'danger',
@@ -293,9 +296,9 @@ function AutoJoinCard() {
         )}
         {!claimable && rules.length === 0 && rulesQuery.isSuccess && (
           <p className="text-sm text-base-content/70">
-            {rulesQuery.data.ownerDomain
-              ? `Only admins who sign in with a Google Workspace or SSO account at ${rulesQuery.data.ownerDomain}, the company of this organization's owner, can turn it on.`
-              : "Unavailable because this organization's owner doesn't sign in with a company account: Google Workspace, or SSO with a verified email address at the company. Public email domains such as gmail.com don't count."}
+            {rulesQuery.data.ownerCompany
+              ? `Only admins who sign in with a company account at ${rulesQuery.data.ownerCompany}, the company of this organization's owner, can turn it on.`
+              : "Unavailable because this organization's owner doesn't sign in with a company account: Google Workspace, a Microsoft work or school account, or SSO with a verified email address at the company. Public email domains such as gmail.com don't count."}
           </p>
         )}
       </div>

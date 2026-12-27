@@ -10,14 +10,15 @@ import (
 )
 
 const createJoinRule = `-- name: CreateJoinRule :one
-INSERT INTO org_join_rules (provider, match_value, organization_id, role)
-VALUES (?, ?, ?, ?)
-RETURNING provider, match_value, organization_id, role, created_at
+INSERT INTO org_join_rules (provider, match_value, company_name, organization_id, role)
+VALUES (?, ?, ?, ?, ?)
+RETURNING provider, match_value, organization_id, role, created_at, company_name
 `
 
 type CreateJoinRuleParams struct {
 	Provider       string
 	MatchValue     string
+	CompanyName    string
 	OrganizationID string
 	Role           string
 }
@@ -26,6 +27,7 @@ func (q *Queries) CreateJoinRule(ctx context.Context, arg CreateJoinRuleParams) 
 	row := q.db.QueryRowContext(ctx, createJoinRule,
 		arg.Provider,
 		arg.MatchValue,
+		arg.CompanyName,
 		arg.OrganizationID,
 		arg.Role,
 	)
@@ -36,6 +38,7 @@ func (q *Queries) CreateJoinRule(ctx context.Context, arg CreateJoinRuleParams) 
 		&i.OrganizationID,
 		&i.Role,
 		&i.CreatedAt,
+		&i.CompanyName,
 	)
 	return i, err
 }
@@ -75,7 +78,7 @@ func (q *Queries) DeleteJoinRulesExceptDomain(ctx context.Context, arg DeleteJoi
 }
 
 const getJoinRule = `-- name: GetJoinRule :one
-SELECT provider, match_value, organization_id, role, created_at FROM org_join_rules WHERE provider = ? AND match_value = ?
+SELECT provider, match_value, organization_id, role, created_at, company_name FROM org_join_rules WHERE provider = ? AND match_value = ?
 `
 
 type GetJoinRuleParams struct {
@@ -92,12 +95,13 @@ func (q *Queries) GetJoinRule(ctx context.Context, arg GetJoinRuleParams) (OrgJo
 		&i.OrganizationID,
 		&i.Role,
 		&i.CreatedAt,
+		&i.CompanyName,
 	)
 	return i, err
 }
 
 const listJoinRulesByOrganization = `-- name: ListJoinRulesByOrganization :many
-SELECT provider, match_value, organization_id, role, created_at FROM org_join_rules WHERE organization_id = ? ORDER BY created_at
+SELECT provider, match_value, organization_id, role, created_at, company_name FROM org_join_rules WHERE organization_id = ? ORDER BY created_at
 `
 
 func (q *Queries) ListJoinRulesByOrganization(ctx context.Context, organizationID string) ([]OrgJoinRule, error) {
@@ -115,6 +119,7 @@ func (q *Queries) ListJoinRulesByOrganization(ctx context.Context, organizationI
 			&i.OrganizationID,
 			&i.Role,
 			&i.CreatedAt,
+			&i.CompanyName,
 		); err != nil {
 			return nil, err
 		}

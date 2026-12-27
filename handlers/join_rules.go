@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -14,24 +15,53 @@ import (
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
-// joinKey returns the company a login proves, matched against join rules,
-// or "" if it proves none. Email domains alone aren't trusted: a Google
-// account can have any verified address, so Google uses the Workspace
-// domain (hd), which consumer accounts don't have.
-func joinKey(u goth.User) string {
+// company is the company a login proves.
+type company struct {
+	// key is matched against join rules. Domains, used by Google and SSO,
+	// and Microsoft tenant IDs never look alike.
+	key string
+	// name is what people are shown.
+	name string
+}
+
+// companyOf returns the company u's login proves, or a zero company if it
+// proves none. Email domains alone aren't trusted: a Google account can have
+// any verified address, so Google uses the Workspace domain (hd), which
+// consumer accounts don't have. Microsoft admins can give users any address,
+// so Microsoft uses the tenant.
+func companyOf(u goth.User) company {
+	if u.Provider == auth.MicrosoftProviderName {
+		tenant, _ := u.RawData[auth.MicrosoftTenantKey].(string)
+		if tenant == "" || tenant == auth.MicrosoftPersonalTenant {
+			return company{}
+		}
+		// Unlike the address, a sign-in name's domain belongs to the tenant.
+		signInName, _ := u.RawData[auth.MicrosoftSignInNameKey].(string)
+		return company{key: tenant, name: cmp.Or(emailDomain(signInName), tenant)}
+	}
+	domain := companyDomain(u)
+	return company{key: domain, name: domain}
+}
+
+// emailDomain returns the lowercase domain of email, or "" if it has none.
+func emailDomain(email string) string {
+	at := strings.LastIndexByte(email, '@')
+	if at < 0 {
+		return ""
+	}
+	return strings.ToLower(email[at+1:])
+}
+
+func companyDomain(u goth.User) string {
 	switch u.Provider {
-	case "google":
+	case auth.GoogleProviderName:
 		hd, _ := u.RawData["hd"].(string)
 		return strings.ToLower(hd)
 	case auth.UpstreamProviderName:
 		if verified, _ := u.RawData["email_verified"].(bool); !verified {
 			return ""
 		}
-		at := strings.LastIndexByte(u.Email, '@')
-		if at < 0 {
-			return ""
-		}
-		domain := strings.ToLower(u.Email[at+1:])
+		domain := emailDomain(u.Email)
 		if isPublicDomain(domain) {
 			return ""
 		}
@@ -42,8 +72,10 @@ func joinKey(u goth.User) string {
 
 // joinRule is the JSON shape of an org_join_rules row.
 type joinRule struct {
-	Provider  string `json:"provider"`
-	Domain    string `json:"domain"`
+	Provider string `json:"provider"`
+	// Key identifies the company to the provider, and Company names it.
+	Key       string `json:"key"`
+	Company   string `json:"company"`
 	Role      string `json:"role,omitempty"`
 	CreatedAt string `json:"createdAt,omitempty"`
 }
@@ -51,21 +83,22 @@ type joinRule struct {
 func toJoinRule(r sqlcgen.OrgJoinRule) joinRule {
 	return joinRule{
 		Provider:  r.Provider,
-		Domain:    r.MatchValue,
+		Key:       r.MatchValue,
+		Company:   r.CompanyName,
 		Role:      r.Role,
 		CreatedAt: r.CreatedAt.Format(time.RFC3339),
 	}
 }
 
-// ownerDomain returns the company domain of orgID's owner, or "" if their
-// login proves none. An organization's company is its owner's, so one owned
+// ownerCompany returns the company of orgID's owner, or a zero company if
+// their login proves none. An organization's company is its owner's, so one owned
 // by a personal account can't take in a company's people.
-func (h *Handlers) ownerDomain(ctx context.Context, orgID string) (string, error) {
+func (h *Handlers) ownerCompany(ctx context.Context, orgID string) (company, error) {
 	owner, err := h.queries.GetOrganizationOwner(ctx, orgID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return company{}, nil
 	}
-	return owner.JoinKey, err
+	return company{key: owner.JoinKey, name: owner.CompanyName}, err
 }
 
 // ListJoinRules handles GET /api/join-rules. Managers only. claimable is
@@ -89,19 +122,19 @@ func (h *Handlers) ListJoinRules(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		rules = append(rules, toJoinRule(row))
 	}
-	ownerDomain, err := h.ownerDomain(r.Context(), org.ID)
+	owner, err := h.ownerCompany(r.Context(), org.ID)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
 	var claimable *joinRule
-	if caller.JoinKey != "" && caller.JoinKey == ownerDomain {
-		claimable = &joinRule{Provider: caller.Provider, Domain: caller.JoinKey}
+	if caller.JoinKey != "" && caller.JoinKey == owner.key {
+		claimable = &joinRule{Provider: caller.Provider, Key: caller.JoinKey, Company: caller.CompanyName}
 	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
-		"rules":       rules,
-		"claimable":   claimable,
-		"ownerDomain": ownerDomain,
+		"rules":        rules,
+		"claimable":    claimable,
+		"ownerCompany": owner.name,
 	})
 }
 
@@ -119,15 +152,15 @@ func (h *Handlers) CreateJoinRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if caller.JoinKey == "" {
-		h.writeError(w, http.StatusBadRequest, "your login doesn't identify a company domain")
+		h.writeError(w, http.StatusBadRequest, "your login doesn't identify a company")
 		return
 	}
-	ownerDomain, err := h.ownerDomain(r.Context(), org.ID)
+	owner, err := h.ownerCompany(r.Context(), org.ID)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	if caller.JoinKey != ownerDomain {
+	if caller.JoinKey != owner.key {
 		h.writeError(w, http.StatusForbidden, "auto-join is only available for the company of the organization's owner")
 		return
 	}
@@ -140,7 +173,7 @@ func (h *Handlers) CreateJoinRule(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, http.StatusOK, map[string]any{"rule": toJoinRule(existing)})
 		return
 	case err == nil:
-		h.writeError(w, http.StatusConflict, "another organization already uses auto-join for "+caller.JoinKey)
+		h.writeError(w, http.StatusConflict, "another organization already uses auto-join for "+existing.CompanyName)
 		return
 	case !errors.Is(err, sql.ErrNoRows):
 		h.serverError(w, r, err)
@@ -149,6 +182,7 @@ func (h *Handlers) CreateJoinRule(w http.ResponseWriter, r *http.Request) {
 	rule, err := h.queries.CreateJoinRule(r.Context(), sqlcgen.CreateJoinRuleParams{
 		Provider:       caller.Provider,
 		MatchValue:     caller.JoinKey,
+		CompanyName:    caller.CompanyName,
 		OrganizationID: org.ID,
 		Role:           RoleMember,
 	})
@@ -159,7 +193,7 @@ func (h *Handlers) CreateJoinRule(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusCreated, map[string]any{"rule": toJoinRule(rule)})
 }
 
-// DeleteJoinRule handles DELETE /api/join-rules/{provider}/{domain}.
+// DeleteJoinRule handles DELETE /api/join-rules/{provider}/{key}.
 // Managers only. Members who already joined stay.
 func (h *Handlers) DeleteJoinRule(w http.ResponseWriter, r *http.Request) {
 	caller, org, r, ok := h.callerAndOrg(w, r)
@@ -173,7 +207,7 @@ func (h *Handlers) DeleteJoinRule(w http.ResponseWriter, r *http.Request) {
 	n, err := h.queries.DeleteJoinRule(r.Context(), sqlcgen.DeleteJoinRuleParams{
 		OrganizationID: org.ID,
 		Provider:       r.PathValue("provider"),
-		MatchValue:     r.PathValue("domain"),
+		MatchValue:     r.PathValue("key"),
 	})
 	if err != nil {
 		h.serverError(w, r, err)
