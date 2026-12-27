@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/gabriel-vasile/ownscale/derrors"
 	"github.com/gabriel-vasile/ownscale/docsite"
 	"github.com/gabriel-vasile/ownscale/funnelproxy"
+	"github.com/gabriel-vasile/ownscale/ghapp"
 	"github.com/gabriel-vasile/ownscale/gworkspace"
 	"github.com/gabriel-vasile/ownscale/hscl"
 	"github.com/gabriel-vasile/ownscale/orgs"
@@ -53,8 +55,12 @@ type Handlers struct {
 	// suspensionLocks holds a lock per organization ID, see syncSuspensions.
 	suspensionLocks utils.Map[string, *sync.Mutex]
 	// google reads Google Workspace directories. Nil without Google login.
-	google  *gworkspace.Client
-	secrets *secretbox
+	google *gworkspace.Client
+	// github reads GitHub organizations. Nil unless GitHub login uses a
+	// GitHub App.
+	github              *ghapp.Client
+	githubWebhookSecret string
+	secrets             *secretbox
 	// directoryLocks holds a lock per organization ID, see lockDirectory.
 	directoryLocks utils.Map[string, *sync.Mutex]
 }
@@ -145,6 +151,18 @@ func New(
 	if g := cfg.Auth.Google; g.Enabled() {
 		h.google = gworkspace.New(g.ClientID, g.ClientSecret,
 			"https://"+orgs.ConsoleDomain(baseDomain)+GoogleDirectoryCallbackPath, auth.GoogleURLsFor(cfg.FakeProvidersURL))
+	}
+	if g := cfg.Auth.GitHub; g.AppEnabled() {
+		key, err := os.ReadFile(g.AppPrivateKeyPath)
+		if err != nil {
+			return nil, err
+		}
+		h.github, err = ghapp.New(g.ClientID, g.ClientSecret, key,
+			"https://"+orgs.ConsoleDomain(baseDomain)+GitHubDirectoryCallbackPath, auth.GitHubURLsFor(cfg.FakeProvidersURL))
+		if err != nil {
+			return nil, err
+		}
+		h.githubWebhookSecret = g.AppWebhookSecret
 	}
 	orgSvc.OnSleep(h.funnel.Evict)
 	orgSvc.OnStart(h.suspendOnStart)

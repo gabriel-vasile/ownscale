@@ -16,6 +16,7 @@ func main() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {})
 	microsoft{issuer: os.Getenv("PUBLIC_URL") + "/microsoft"}.register(mux)
 	new(google).register(mux)
+	(&github{publicURL: os.Getenv("PUBLIC_URL"), consoleURL: os.Getenv("CONSOLE_URL")}).register(mux)
 	log.Fatal(http.ListenAndServe(":8090", mux))
 }
 

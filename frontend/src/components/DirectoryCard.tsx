@@ -6,6 +6,7 @@ import {
   disconnectDirectory,
   errorMessage,
   getDirectory,
+  githubConnectURL,
   syncDirectory,
 } from '../api'
 import { useConfirm } from '../lib/confirm'
@@ -52,6 +53,8 @@ export default function DirectoryCard() {
   const directory = directoryQuery.data
 
   const google = directory?.connected && directory.provider === 'google'
+  const github = directory?.connected && directory.provider === 'github'
+  const polled = google || github
   const problem = failure
     ? errorMessage(failure)
     : directory?.connected
@@ -65,8 +68,9 @@ export default function DirectoryCard() {
       <div className="card-body">
         <h2 className="card-title text-base">Directory sync</h2>
         <p className="text-sm text-base-content/70">
-          Connect your company&apos;s directory. People it lists join without waiting for approval,
-          and people it deactivates are suspended here.{' '}
+          {github
+            ? 'People who leave the GitHub organization are suspended here. New people still wait for approval.'
+            : 'Connect your company’s directory. People it lists join without waiting for approval, and people it deactivates are suspended here.'}{' '}
           <a
             className="link"
             href={docPageURL('use-cases/directory-sync')}
@@ -92,13 +96,18 @@ export default function DirectoryCard() {
                   <dt className="text-base-content/60">Google Workspace</dt>
                   <dd className="break-all">Connected as {directory.connectedAs}</dd>
                 </>
+              ) : github ? (
+                <>
+                  <dt className="text-base-content/60">GitHub organization</dt>
+                  <dd className="break-all">{directory.connectedAs}</dd>
+                </>
               ) : (
                 <>
                   <dt className="text-base-content/60">SCIM URL</dt>
                   <dd className="font-mono break-all">{directory.url}</dd>
                 </>
               )}
-              <dt className="text-base-content/60">{google ? 'Last sync' : 'Last request'}</dt>
+              <dt className="text-base-content/60">{polled ? 'Last sync' : 'Last request'}</dt>
               <dd>
                 {directory.lastSyncAt ? (
                   <RelativeTime value={directory.lastSyncAt} />
@@ -129,7 +138,7 @@ export default function DirectoryCard() {
               </details>
             )}
             <div className="flex gap-2">
-              {google ? (
+              {polled ? (
                 <>
                   <button
                     type="button"
@@ -140,6 +149,14 @@ export default function DirectoryCard() {
                     Sync now
                   </button>
                   {directory.googleDomain && <ConnectGoogle label="Reconnect" />}
+                  {github && (
+                    <a
+                      className="btn btn-sm btn-outline"
+                      href={githubConnectURL(directory.connectedAs)}
+                    >
+                      Reconnect
+                    </a>
+                  )}
                 </>
               ) : (
                 <button
@@ -162,26 +179,28 @@ export default function DirectoryCard() {
                   Replace token
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-sm btn-outline btn-error"
-                disabled={busy}
-                onClick={async () => {
-                  const ok = await confirm({
-                    title: 'Disconnect the directory?',
-                    consequences: [
-                      'People who leave your company are no longer suspended here.',
-                      'Members it suspended stay suspended until an admin restores them.',
-                      'New people wait for approval again.',
-                    ],
-                    confirmLabel: 'Disconnect',
-                    tone: 'danger',
-                  })
-                  if (ok) disconnect.mutate()
-                }}
-              >
-                Disconnect
-              </button>
+              {!github && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline btn-error"
+                  disabled={busy}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Disconnect the directory?',
+                      consequences: [
+                        'People who leave your company are no longer suspended here.',
+                        'Members it suspended stay suspended until an admin restores them.',
+                        'New people wait for approval again.',
+                      ],
+                      confirmLabel: 'Disconnect',
+                      tone: 'danger',
+                    })
+                    if (ok) disconnect.mutate()
+                  }}
+                >
+                  Disconnect
+                </button>
+              )}
             </div>
           </>
         ) : (

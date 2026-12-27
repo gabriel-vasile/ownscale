@@ -16,3 +16,6 @@ WHERE organization_id = ? AND match_value != ?;
 -- name: DeleteJoinRule :execrows
 DELETE FROM org_join_rules
 WHERE organization_id = ? AND provider = ? AND match_value = ?;
+
+-- name: RenameJoinRuleCompany :exec
+UPDATE org_join_rules SET company_name = ? WHERE provider = ? AND match_value = ?;

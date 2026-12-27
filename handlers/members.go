@@ -328,9 +328,15 @@ func (h *Handlers) swapOwner(ctx context.Context, ownerID string, newOwner sqlcg
 	if err := q.UpdateUserRole(ctx, sqlcgen.UpdateUserRoleParams{Role: RoleAdmin, ID: ownerID}); err != nil {
 		return err
 	}
+	company := newOwner.JoinKey
+	if newOwner.Provider == auth.GitHubProviderName {
+		if company, err = githubCompany(ctx, q, newOwner); err != nil {
+			return err
+		}
+	}
 	if err := q.DeleteJoinRulesExceptDomain(ctx, sqlcgen.DeleteJoinRulesExceptDomainParams{
 		OrganizationID: newOwner.OrganizationID,
-		MatchValue:     newOwner.JoinKey,
+		MatchValue:     company,
 	}); err != nil {
 		return err
 	}

@@ -691,3 +691,25 @@ func TestDatabase(t *testing.T) {
 		t.Errorf("Database() = %q, want %q", got, want)
 	}
 }
+
+func TestGitHubConfigValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     GitHubConfig
+		wantErr bool
+	}{
+		{name: "off"},
+		{name: "OAuth app", cfg: GitHubConfig{ClientID: "id"}},
+		{name: "GitHub App", cfg: GitHubConfig{ClientID: "id", AppPrivateKeyPath: "key.pem", AppWebhookSecret: "secret"}},
+		{name: "no webhook secret", cfg: GitHubConfig{ClientID: "id", AppPrivateKeyPath: "key.pem"}, wantErr: true},
+		{name: "no key", cfg: GitHubConfig{ClientID: "id", AppWebhookSecret: "secret"}, wantErr: true},
+		{name: "no client ID", cfg: GitHubConfig{AppPrivateKeyPath: "key.pem", AppWebhookSecret: "secret"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.cfg.Validate(); (err != nil) != tt.wantErr {
+				t.Errorf("Validate() = %v, want error = %t", err, tt.wantErr)
+			}
+		})
+	}
+}

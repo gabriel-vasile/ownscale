@@ -109,14 +109,13 @@ func TestDirectoryAndJoining(t *testing.T) {
 			req.AddCookie(cookie)
 			rec := httptest.NewRecorder()
 			h.GetPendingSignUp(rec, req)
-			var preview struct {
-				Approved bool `json:"approved"`
-			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil || preview.Approved != tt.preapproved {
+			var preview struct{ Organizations []pendingSignUpOrganization }
+			if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil || len(preview.Organizations) != 1 ||
+				preview.Organizations[0].Approved != tt.preapproved {
 				t.Errorf("preview = %s, want approved = %t", rec.Body, tt.preapproved)
 			}
 
-			if rec := completePendingSignUp(t, h, cookie, signUpChoiceJoin); rec.Code != tt.wantStatus {
+			if rec := completePendingSignUp(t, h, cookie, signUpChoiceJoin, owner.OrganizationID); rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
 			}
 			user, err := newSignUpUser(t, h)

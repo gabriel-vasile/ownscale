@@ -3,6 +3,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -331,9 +332,28 @@ type GitHubConfig struct {
 	ClientID     string `env:"OWNSCALE_AUTH_GITHUB_CLIENT_ID"`
 	ClientSecret string `env:"OWNSCALE_AUTH_GITHUB_CLIENT_SECRET"`
 	CallbackURL  string `env:"OWNSCALE_AUTH_GITHUB_CALLBACK_URL"`
+	// AppPrivateKeyPath and AppWebhookSecret are set if the client is a
+	// GitHub App rather than an OAuth app. Only apps can use auto-join.
+	AppPrivateKeyPath string `env:"OWNSCALE_AUTH_GITHUB_APP_PRIVATE_KEY_PATH"`
+	AppWebhookSecret  string `env:"OWNSCALE_AUTH_GITHUB_APP_WEBHOOK_SECRET"`
 }
 
 func (g GitHubConfig) Enabled() bool { return g.ClientID != "" }
+
+// AppEnabled reports whether the client is a GitHub App.
+func (g GitHubConfig) AppEnabled() bool { return g.AppPrivateKeyPath != "" }
+
+// Validate checks that a GitHub App has all its settings. Without a webhook
+// secret, anyone could report people as gone.
+func (g GitHubConfig) Validate() error {
+	if g.AppEnabled() != (g.AppWebhookSecret != "") {
+		return errors.New("OWNSCALE_AUTH_GITHUB_APP_PRIVATE_KEY_PATH and OWNSCALE_AUTH_GITHUB_APP_WEBHOOK_SECRET must be set together")
+	}
+	if g.AppEnabled() && !g.Enabled() {
+		return errors.New("OWNSCALE_AUTH_GITHUB_APP_PRIVATE_KEY_PATH needs OWNSCALE_AUTH_GITHUB_CLIENT_ID")
+	}
+	return nil
+}
 
 type OIDCProviderConfig struct {
 	Issuer              string `env:"OWNSCALE_AUTH_OIDC_PROVIDER_ISSUER"`
@@ -425,6 +445,9 @@ func Load() (_ *Config, err error) {
 	if cfg.Auth.OIDCProvider.SigningKeyPath != "" && cfg.DataDir != "" && !filepath.IsAbs(cfg.Auth.OIDCProvider.SigningKeyPath) {
 		cfg.Auth.OIDCProvider.SigningKeyPath = filepath.Join(cfg.DataDir, cfg.Auth.OIDCProvider.SigningKeyPath)
 	}
+	if p := &cfg.Auth.GitHub.AppPrivateKeyPath; *p != "" && cfg.DataDir != "" && !filepath.IsAbs(*p) {
+		*p = filepath.Join(cfg.DataDir, *p)
+	}
 	// LocalCADir is stored under DataDir unless already absolute.
 	if cfg.LocalCADir != "" && cfg.DataDir != "" && !filepath.IsAbs(cfg.LocalCADir) {
 		cfg.LocalCADir = filepath.Join(cfg.DataDir, cfg.LocalCADir)
@@ -495,6 +518,9 @@ EOF`)
 		return fmt.Errorf("OWNSCALE_MAX_ORGS_PER_IP must not be negative, got %d", c.MaxOrgsPerIP)
 	}
 	if err := c.Backup.Validate(); err != nil {
+		return err
+	}
+	if err := c.Auth.GitHub.Validate(); err != nil {
 		return err
 	}
 	if err := c.Funnel.Validate(); err != nil {

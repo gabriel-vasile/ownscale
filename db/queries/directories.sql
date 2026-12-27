@@ -67,11 +67,15 @@ SELECT users.id, d.active FROM users
 JOIN directory_connections c ON c.organization_id = users.organization_id AND c.provider = users.provider
 JOIN directory_users d ON d.organization_id = users.organization_id AND d.directory_id = users.provider_user_id
 WHERE users.organization_id = ? AND d.directory_id != '' AND users.role != 'owner'
-  AND (users.suspended_by_directory = d.active OR (d.active != 0 AND users.pending_approval != 0));
+  AND (users.suspended_by_directory = d.active
+    OR (d.active != 0 AND users.pending_approval != 0 AND users.provider != 'github'));
 
 -- name: RestoreFromDirectory :exec
 -- The directory vouches for its active people, so they need no approval.
-UPDATE users SET suspended_by_directory = 0, pending_approval = 0 WHERE id = ? AND role != 'owner';
+-- GitHub organizations also hold people from elsewhere, so theirs do.
+UPDATE users SET suspended_by_directory = 0,
+  pending_approval = CASE WHEN provider = 'github' THEN pending_approval ELSE 0 END
+WHERE id = ? AND role != 'owner';
 
 -- name: SuspendFromDirectory :exec
 UPDATE users SET suspended_by_directory = 1 WHERE id = ? AND role != 'owner';
@@ -92,15 +96,21 @@ INSERT INTO directory_connections (organization_id, provider, refresh_token, con
 VALUES (?, 'google', ?, ?)
 ON CONFLICT(organization_id) DO UPDATE SET refresh_token = excluded.refresh_token, connected_as = excluded.connected_as, last_error = '';
 
+-- name: SetGitHubDirectory :exec
+INSERT INTO directory_connections (organization_id, provider, installation_id, connected_as)
+VALUES (?, 'github', ?, ?)
+ON CONFLICT(organization_id) DO UPDATE SET installation_id = excluded.installation_id, connected_as = excluded.connected_as, last_error = '';
+
 -- name: ListPolledDirectories :many
-SELECT organization_id FROM directory_connections WHERE refresh_token != '';
+SELECT organization_id FROM directory_connections WHERE refresh_token != '' OR installation_id != 0;
 
 -- name: SetDirectorySynced :execrows
 UPDATE directory_connections SET last_sync_at = CURRENT_TIMESTAMP, last_error = ''
-WHERE organization_id = ? AND refresh_token = ?;
+WHERE organization_id = ? AND refresh_token = ? AND installation_id = ?;
 
 -- name: SetDirectorySyncError :exec
-UPDATE directory_connections SET last_error = ? WHERE organization_id = ? AND refresh_token = ?;
+UPDATE directory_connections SET last_error = ?
+WHERE organization_id = ? AND refresh_token = ? AND installation_id = ?;
 
 -- name: ListEveryDirectoryUser :many
 -- Includes the deleted ones.

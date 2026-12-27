@@ -90,13 +90,13 @@ func (h *Handlers) followDirectory(ctx context.Context, orgID string) error {
 
 // directoryUserOf returns what orgID's directory reports about the person
 // provider knows as userID. ok is false if it doesn't know them.
-func (h *Handlers) directoryUserOf(ctx context.Context, orgID, provider, userID string) (u sqlcgen.DirectoryUser, ok bool, err error) {
-	conn, err := h.queries.GetDirectoryConnection(ctx, orgID)
+func directoryUserOf(ctx context.Context, q *sqlcgen.Queries, orgID, provider, userID string) (u sqlcgen.DirectoryUser, ok bool, err error) {
+	conn, err := q.GetDirectoryConnection(ctx, orgID)
 	if err == nil && conn.Provider != provider {
 		return sqlcgen.DirectoryUser{}, false, nil
 	}
 	if err == nil {
-		u, err = h.queries.GetDirectoryUserByDirectoryID(ctx, sqlcgen.GetDirectoryUserByDirectoryIDParams{
+		u, err = q.GetDirectoryUserByDirectoryID(ctx, sqlcgen.GetDirectoryUserByDirectoryIDParams{
 			OrganizationID: orgID,
 			DirectoryID:    userID,
 		})
@@ -178,11 +178,12 @@ type directoryResponse struct {
 	// Provider is the login provider the connected directory belongs to.
 	Provider string `json:"provider"`
 	URL      string `json:"url"`
-	// ConnectedAs is the address of the Google admin who gave access.
+	// ConnectedAs is the address of the Google admin who gave access, or the
+	// GitHub organization's name.
 	ConnectedAs string `json:"connectedAs"`
 	// LastSyncAt is empty until the directory's first request or listing.
 	LastSyncAt string `json:"lastSyncAt"`
-	// LastError is why Google's last sync failed, if it did.
+	// LastError is why the last sync failed, if it did.
 	LastError string `json:"lastError"`
 	Users     int64  `json:"users"`
 	// OwnerLeft is whether the directory reports the owner as inactive.
@@ -255,7 +256,7 @@ func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directo
 	if err != nil {
 		return res, err
 	}
-	d, ok, err := h.directoryUserOf(ctx, orgID, owner.Provider, owner.ProviderUserID)
+	d, ok, err := directoryUserOf(ctx, h.queries.Queries, orgID, owner.Provider, owner.ProviderUserID)
 	res.OwnerLeft = ok && d.Active == 0
 	return res, err
 }
@@ -308,7 +309,7 @@ func (h *Handlers) CreateDirectoryToken(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if errors.Is(err, errOtherDirectory) {
-		h.writeError(w, http.StatusConflict, "disconnect Google Workspace first")
+		h.writeError(w, http.StatusConflict, "disconnect the other directory first")
 		return
 	}
 	if err != nil {
@@ -324,7 +325,17 @@ func (h *Handlers) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := h.revokingDropped(r.Context(), org.ID, func() error {
+	conn, err := h.queries.GetDirectoryConnection(r.Context(), org.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		h.serverError(w, r, err)
+		return
+	}
+	// GitHub's rule relies on the directory to notice who left.
+	if conn.Provider == auth.GitHubProviderName {
+		h.writeError(w, http.StatusBadRequest, "turn off auto-join for GitHub instead")
+		return
+	}
+	err = h.revokingDropped(r.Context(), org.ID, func() error {
 		return h.changeDirectory(r.Context(), org.ID, func(q *sqlcgen.Queries) error {
 			return dropDirectory(r.Context(), q, org.ID)
 		})

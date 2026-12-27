@@ -241,12 +241,11 @@ func run() error {
 			baseURL)
 	}
 	if cfg.Auth.GitHub.Enabled() {
-		if err := auth.RegisterGitHub(
+		auth.RegisterGitHub(
 			cfg.Auth.GitHub.ClientID,
 			cfg.Auth.GitHub.ClientSecret,
-			cfg.Auth.GitHub.CallbackURL); err != nil {
-			return err
-		}
+			cfg.Auth.GitHub.CallbackURL,
+			auth.GitHubURLsFor(cfg.FakeProvidersURL))
 	}
 
 	select {

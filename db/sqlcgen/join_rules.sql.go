@@ -133,3 +133,18 @@ func (q *Queries) ListJoinRulesByOrganization(ctx context.Context, organizationI
 	}
 	return items, nil
 }
+
+const renameJoinRuleCompany = `-- name: RenameJoinRuleCompany :exec
+UPDATE org_join_rules SET company_name = ? WHERE provider = ? AND match_value = ?
+`
+
+type RenameJoinRuleCompanyParams struct {
+	CompanyName string
+	Provider    string
+	MatchValue  string
+}
+
+func (q *Queries) RenameJoinRuleCompany(ctx context.Context, arg RenameJoinRuleCompanyParams) error {
+	_, err := q.db.ExecContext(ctx, renameJoinRuleCompany, arg.CompanyName, arg.Provider, arg.MatchValue)
+	return err
+}

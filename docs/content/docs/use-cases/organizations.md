@@ -86,6 +86,7 @@ organization's owner, which comes from how the owner signs in:
 | --- | --- |
 | Google | The Google Workspace domain. Personal Gmail accounts never match. |
 | Microsoft | The Entra ID tenant, which Ownscale shows as the domain its owner signs in with. Personal Microsoft accounts never match. |
+| GitHub | The GitHub organization, which one of its owners [connects]({{< relref "directory-sync.md#github" >}}). |
 | SSO (OIDC) | The email domain, when the provider marks the email as verified. Public email domains such as `gmail.com` never match. |
 
 The first time a colleague signs in, Ownscale shows them your organization's
@@ -104,11 +105,14 @@ sign in.
 
 ### Limitations
 
-- **Only Google Workspace, Microsoft and SSO logins.** GitHub and passkey
-  accounts can't turn auto-join on or join through it; invite them instead.
+- **Passkey accounts can't use it.** They can't turn auto-join on or join
+  through it; invite them instead.
+- **GitHub needs a GitHub App on the server.** With an OAuth app, GitHub accounts
+  can sign in but can't use auto-join.
 - **The owner needs a company login.** An organization owned by a personal
-  account, such as `gmail.com`, or by a GitHub or passkey account
-  can't use auto-join, even if an admin has a company login. Transfer
+  account, such as `gmail.com`, or by a passkey account
+  can't use auto-join, even if an admin has a company login. For GitHub, the
+  owner must be a member of the GitHub organization. Transfer
   ownership to someone with a company login first.
 - **Transferring ownership can turn it off.** Auto-join stays on only if the
   new owner is at the same company. Members who already joined stay.

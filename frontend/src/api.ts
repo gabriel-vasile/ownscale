@@ -413,16 +413,21 @@ export interface PendingSignUpOwner {
   emailVerified: boolean
 }
 
-// PendingSignUp is a first login that matched a join rule and has no account
-// until the person makes a SignUpChoice.
-export interface PendingSignUp {
-  email: string
+export interface PendingSignUpOrganization {
+  id: string
   company: string
-  organizationDomain: string
+  domain: string
   owners: PendingSignUpOwner[]
   // Whether the company's directory vouches for the person, so nobody has to
   // approve them.
   approved: boolean
+}
+
+// PendingSignUp is a first login that matched join rules and has no account
+// until the person makes a SignUpChoice.
+export interface PendingSignUp {
+  email: string
+  organizations: PendingSignUpOrganization[]
 }
 
 export type SignUpChoice = 'join' | 'new-org'
@@ -431,10 +436,10 @@ export function getPendingSignUp(signal?: AbortSignal) {
   return request<PendingSignUp>('/api/pending-signup', { signal })
 }
 
-export function completePendingSignUp(choice: SignUpChoice) {
+export function completePendingSignUp(choice: SignUpChoice, organizationId: string) {
   return request<{ ok: boolean }>('/api/pending-signup', {
     method: 'POST',
-    body: JSON.stringify({ choice }),
+    body: JSON.stringify({ choice, organizationId }),
   })
 }
 
@@ -456,6 +461,8 @@ export interface JoinRulesResponse {
   claimable: JoinRule | null
   // The company of the owner's login, or '' if it proves none.
   ownerCompany: string
+  // Whether the organization can connect a GitHub organization.
+  github: boolean
 }
 
 export function listJoinRules(signal?: AbortSignal) {
@@ -483,11 +490,11 @@ export interface Directory {
   // The login provider the connected directory belongs to.
   provider: string
   url: string
-  // The Google admin who gave access.
+  // The Google admin who gave access, or the GitHub organization's name.
   connectedAs: string
   // Empty until the directory's first request or listing.
   lastSyncAt: string
-  // Why Google's last sync failed, or ''.
+  // Why the last sync failed, or ''.
   lastError: string
   users: number
   // Whether the directory says the owner left; owners are never suspended.
@@ -506,9 +513,14 @@ export function createDirectoryToken() {
   return request<{ token: string; url: string }>('/api/directory/token', { method: 'POST' })
 }
 
-// syncDirectory reads the connected Google Workspace now.
+// syncDirectory reads the connected Google Workspace or GitHub organization now.
 export function syncDirectory() {
   return request<Directory>('/api/directory/sync', { method: 'POST' })
+}
+
+// githubConnectURL starts connecting the GitHub organization with name.
+export function githubConnectURL(name: string) {
+  return `/api/directory/github/connect?org=${encodeURIComponent(name)}`
 }
 
 export function disconnectDirectory() {

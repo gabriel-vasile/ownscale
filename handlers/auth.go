@@ -359,17 +359,16 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			CompanyName:    company.name,
 		}
 		if _, isInvite := inviteTokenFromNext(next); !isInvite {
-			rule, ok, err := h.matchingJoinRule(ctx, params)
+			rules, err := h.matchingJoinRules(ctx, params, gothUser.AccessToken)
 			if err != nil {
 				h.serverError(w, r, err)
 				return
 			}
-			if ok {
+			if len(rules) > 0 {
 				h.askToJoin(w, r, pendingSignUp{
-					params:         params,
-					groups:         groupsFromGothUser(gothUser),
-					organizationID: rule.OrganizationID,
-					companyName:    rule.CompanyName,
+					params: params,
+					groups: groupsFromGothUser(gothUser),
+					rules:  rules,
 				})
 				return
 			}

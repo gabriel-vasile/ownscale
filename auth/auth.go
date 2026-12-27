@@ -15,7 +15,6 @@ import (
 	"github.com/gorilla/sessions"
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
-	"github.com/markbates/goth/providers/github"
 	"github.com/markbates/goth/providers/openidConnect"
 )
 
@@ -114,15 +113,4 @@ func scopesSupported(discoveryURL string) (_ []string, err error) {
 		return nil, err
 	}
 	return doc.ScopesSupported, nil
-}
-
-// RegisterGitHub enables GitHub login. The user:email scope lets goth fetch
-// the primary verified email of users who keep theirs private.
-func RegisterGitHub(clientID, clientSecret, callbackURL string) (err error) {
-	defer derrors.Wrap(&err, "auth.RegisterGitHub(%s)", clientID)
-	provider := github.New(clientID, clientSecret, callbackURL, "user:email")
-	provider.SetName(GitHubProviderName)
-
-	goth.UseProviders(provider)
-	return nil
 }

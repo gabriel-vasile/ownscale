@@ -19,12 +19,13 @@ having to remember it:
 The directory never deletes members or devices. After someone leaves for good,
 remove them on [Users](/console/users).
 
-It works with [Google Workspace](#google-workspace), and through SCIM with
+It works with [Google Workspace](#google-workspace) and
+[GitHub](#github), and through SCIM with
 [Microsoft Entra ID](#microsoft-entra-id) and [Okta](#okta). Any other identity provider that
 speaks SCIM 2.0 should work if it's also this server's SSO provider and sends the
 user's OIDC `sub` as `externalId`.
 
-In every case, turn on [auto-join]({{< relref "organizations.md#auto-join" >}})
+Except for GitHub, turn on [auto-join]({{< relref "organizations.md#auto-join" >}})
 first. An organization can connect one directory.
 
 ## Google Workspace
@@ -66,6 +67,65 @@ The access is stored encrypted with a key made from
 `OWNSCALE_AUTH_SESSION_SECRET`. After changing that secret, choose
 **Reconnect**.
 
+## GitHub
+
+Connecting a GitHub organization turns on auto-join and directory sync
+together. Your organization's owner must sign in with GitHub and be a member of
+the GitHub organization.
+
+1. If you run this server yourself, [register the GitHub
+   App](#register-the-github-app) first.
+2. Under **Auto-join** on [Invitations](/console/invitations), enter the GitHub
+   organization's name and choose **Connect GitHub**.
+3. If GitHub asks, install the app on that organization. Ownscale can only read
+   its members.
+4. Sign in with a GitHub account that owns the GitHub organization.
+
+GitHub differs from other directories in two ways:
+
+- **New people still wait for approval**, because GitHub organizations often
+  include people from outside the company.
+- **Someone in several connected GitHub organizations chooses** which one to
+  join.
+
+GitHub tells Ownscale right away when someone leaves, and Ownscale also checks
+every hour in case that message was lost. **Sync now** checks right away. If the
+app is uninstalled, the console says so and nobody is suspended.
+
+To disconnect it, turn auto-join off.
+
+### Register the GitHub App
+
+An OAuth app is enough for signing in, but auto-join needs a [GitHub
+App](https://github.com/settings/apps/new). People who already signed in
+through an OAuth app keep their accounts after you switch.
+
+1. Add two callback URLs:
+   - `https://console.<BASE_DOMAIN>/auth/github/callback`
+   - `https://console.<BASE_DOMAIN>/api/directory/github/callback`
+2. Leave **Request user authorization (OAuth) during installation** off, and set
+   the setup URL to
+   `https://console.<BASE_DOMAIN>/api/directory/github/installed`.
+3. Turn on the webhook, with the URL
+   `https://console.<BASE_DOMAIN>/api/directory/github/webhook` and a long random
+   secret.
+4. Under **Permissions**, set the organization permission **Members** and the
+   account permission **Email addresses** to **Read-only**.
+5. Subscribe to the **Organization** event.
+6. To let other companies on your server connect too, allow installing it on any
+   account.
+7. After creating the app, open its **Webhook** settings and check that the
+   content type is `application/json`.
+8. Create a client secret and a private key. Put the key file in Ownscale's data
+   directory, where Ownscale can read it, and set:
+
+```bash
+OWNSCALE_AUTH_GITHUB_CLIENT_ID=<the app's client ID>
+OWNSCALE_AUTH_GITHUB_CLIENT_SECRET=<client secret>
+OWNSCALE_AUTH_GITHUB_APP_PRIVATE_KEY_PATH=<key file name>
+OWNSCALE_AUTH_GITHUB_APP_WEBHOOK_SECRET=<webhook secret>
+```
+
 ## SCIM
 
 After turning on auto-join for Microsoft or SSO accounts, choose **Create SCIM token** under **Directory sync** on
@@ -101,6 +161,8 @@ This works only if this server's SSO provider is the same Okta organization.
 
 - **New Google accounts may wait up to an hour.** Someone who joins before the
   next sync waits for approval until then.
+- **GitHub changes can take up to an hour** if GitHub's message about them
+  doesn't arrive.
 - **Members are matched by their ID at the provider, not by email address.**
   The console lists every member the directory doesn't cover.
 - **The owner is never suspended.** The console warns you if the directory

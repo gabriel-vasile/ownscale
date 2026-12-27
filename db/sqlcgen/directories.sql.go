@@ -92,7 +92,7 @@ func (q *Queries) ForgetDeletedDirectoryUser(ctx context.Context, arg ForgetDele
 }
 
 const getDirectoryConnection = `-- name: GetDirectoryConnection :one
-SELECT organization_id, provider, token_hash, last_sync_at, created_at, refresh_token, connected_as, last_error FROM directory_connections WHERE organization_id = ?
+SELECT organization_id, provider, token_hash, last_sync_at, created_at, refresh_token, connected_as, last_error, installation_id FROM directory_connections WHERE organization_id = ?
 `
 
 func (q *Queries) GetDirectoryConnection(ctx context.Context, organizationID string) (DirectoryConnection, error) {
@@ -107,12 +107,13 @@ func (q *Queries) GetDirectoryConnection(ctx context.Context, organizationID str
 		&i.RefreshToken,
 		&i.ConnectedAs,
 		&i.LastError,
+		&i.InstallationID,
 	)
 	return i, err
 }
 
 const getDirectoryConnectionByToken = `-- name: GetDirectoryConnectionByToken :one
-SELECT organization_id, provider, token_hash, last_sync_at, created_at, refresh_token, connected_as, last_error FROM directory_connections WHERE token_hash = ? AND token_hash != ''
+SELECT organization_id, provider, token_hash, last_sync_at, created_at, refresh_token, connected_as, last_error, installation_id FROM directory_connections WHERE token_hash = ? AND token_hash != ''
 `
 
 func (q *Queries) GetDirectoryConnectionByToken(ctx context.Context, tokenHash string) (DirectoryConnection, error) {
@@ -127,6 +128,7 @@ func (q *Queries) GetDirectoryConnectionByToken(ctx context.Context, tokenHash s
 		&i.RefreshToken,
 		&i.ConnectedAs,
 		&i.LastError,
+		&i.InstallationID,
 	)
 	return i, err
 }
@@ -235,7 +237,8 @@ SELECT users.id, d.active FROM users
 JOIN directory_connections c ON c.organization_id = users.organization_id AND c.provider = users.provider
 JOIN directory_users d ON d.organization_id = users.organization_id AND d.directory_id = users.provider_user_id
 WHERE users.organization_id = ? AND d.directory_id != '' AND users.role != 'owner'
-  AND (users.suspended_by_directory = d.active OR (d.active != 0 AND users.pending_approval != 0))
+  AND (users.suspended_by_directory = d.active
+    OR (d.active != 0 AND users.pending_approval != 0 AND users.provider != 'github'))
 `
 
 type ListDirectoryChangesRow struct {
@@ -459,7 +462,7 @@ func (q *Queries) ListMembersOutsideDirectory(ctx context.Context, organizationI
 }
 
 const listPolledDirectories = `-- name: ListPolledDirectories :many
-SELECT organization_id FROM directory_connections WHERE refresh_token != ''
+SELECT organization_id FROM directory_connections WHERE refresh_token != '' OR installation_id != 0
 `
 
 func (q *Queries) ListPolledDirectories(ctx context.Context) ([]string, error) {
@@ -501,10 +504,13 @@ func (q *Queries) MarkDirectoryUserDeleted(ctx context.Context, arg MarkDirector
 }
 
 const restoreFromDirectory = `-- name: RestoreFromDirectory :exec
-UPDATE users SET suspended_by_directory = 0, pending_approval = 0 WHERE id = ? AND role != 'owner'
+UPDATE users SET suspended_by_directory = 0,
+  pending_approval = CASE WHEN provider = 'github' THEN pending_approval ELSE 0 END
+WHERE id = ? AND role != 'owner'
 `
 
 // The directory vouches for its active people, so they need no approval.
+// GitHub organizations also hold people from elsewhere, so theirs do.
 func (q *Queries) RestoreFromDirectory(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, restoreFromDirectory, id)
 	return err
@@ -544,32 +550,40 @@ func (q *Queries) SaveDirectoryUser(ctx context.Context, arg SaveDirectoryUserPa
 }
 
 const setDirectorySyncError = `-- name: SetDirectorySyncError :exec
-UPDATE directory_connections SET last_error = ? WHERE organization_id = ? AND refresh_token = ?
+UPDATE directory_connections SET last_error = ?
+WHERE organization_id = ? AND refresh_token = ? AND installation_id = ?
 `
 
 type SetDirectorySyncErrorParams struct {
 	LastError      string
 	OrganizationID string
 	RefreshToken   string
+	InstallationID int64
 }
 
 func (q *Queries) SetDirectorySyncError(ctx context.Context, arg SetDirectorySyncErrorParams) error {
-	_, err := q.db.ExecContext(ctx, setDirectorySyncError, arg.LastError, arg.OrganizationID, arg.RefreshToken)
+	_, err := q.db.ExecContext(ctx, setDirectorySyncError,
+		arg.LastError,
+		arg.OrganizationID,
+		arg.RefreshToken,
+		arg.InstallationID,
+	)
 	return err
 }
 
 const setDirectorySynced = `-- name: SetDirectorySynced :execrows
 UPDATE directory_connections SET last_sync_at = CURRENT_TIMESTAMP, last_error = ''
-WHERE organization_id = ? AND refresh_token = ?
+WHERE organization_id = ? AND refresh_token = ? AND installation_id = ?
 `
 
 type SetDirectorySyncedParams struct {
 	OrganizationID string
 	RefreshToken   string
+	InstallationID int64
 }
 
 func (q *Queries) SetDirectorySynced(ctx context.Context, arg SetDirectorySyncedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setDirectorySynced, arg.OrganizationID, arg.RefreshToken)
+	result, err := q.db.ExecContext(ctx, setDirectorySynced, arg.OrganizationID, arg.RefreshToken, arg.InstallationID)
 	if err != nil {
 		return 0, err
 	}
@@ -590,6 +604,23 @@ type SetDirectoryTokenParams struct {
 
 func (q *Queries) SetDirectoryToken(ctx context.Context, arg SetDirectoryTokenParams) error {
 	_, err := q.db.ExecContext(ctx, setDirectoryToken, arg.OrganizationID, arg.Provider, arg.TokenHash)
+	return err
+}
+
+const setGitHubDirectory = `-- name: SetGitHubDirectory :exec
+INSERT INTO directory_connections (organization_id, provider, installation_id, connected_as)
+VALUES (?, 'github', ?, ?)
+ON CONFLICT(organization_id) DO UPDATE SET installation_id = excluded.installation_id, connected_as = excluded.connected_as, last_error = ''
+`
+
+type SetGitHubDirectoryParams struct {
+	OrganizationID string
+	InstallationID int64
+	ConnectedAs    string
+}
+
+func (q *Queries) SetGitHubDirectory(ctx context.Context, arg SetGitHubDirectoryParams) error {
+	_, err := q.db.ExecContext(ctx, setGitHubDirectory, arg.OrganizationID, arg.InstallationID, arg.ConnectedAs)
 	return err
 }
 

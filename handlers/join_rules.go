@@ -103,7 +103,7 @@ func (h *Handlers) ownerCompany(ctx context.Context, orgID string) (company, err
 
 // ListJoinRules handles GET /api/join-rules. Managers only. claimable is
 // the rule the caller may add: their own login's company, if it's also the
-// owner's.
+// owner's. github is whether they can connect a GitHub organization instead.
 func (h *Handlers) ListJoinRules(w http.ResponseWriter, r *http.Request) {
 	caller, org, r, ok := h.callerAndOrg(w, r)
 	if !ok {
@@ -131,7 +131,13 @@ func (h *Handlers) ListJoinRules(w http.ResponseWriter, r *http.Request) {
 	if caller.JoinKey != "" && caller.JoinKey == owner.key {
 		claimable = &joinRule{Provider: caller.Provider, Key: caller.JoinKey, Company: caller.CompanyName}
 	}
+	canConnectGitHub, err := h.canConnectGitHub(r.Context(), org.ID, rows)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
+		"github":       canConnectGitHub,
 		"rules":        rules,
 		"claimable":    claimable,
 		"ownerCompany": owner.name,

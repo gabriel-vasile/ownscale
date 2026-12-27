@@ -24,6 +24,7 @@ type DirectoryConnection struct {
 	RefreshToken   string
 	ConnectedAs    string
 	LastError      string
+	InstallationID int64
 }
 
 type DirectoryUser struct {

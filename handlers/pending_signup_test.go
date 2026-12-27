@@ -49,9 +49,9 @@ func beginPendingSignUp(t *testing.T, h *Handlers, orgID string) *http.Cookie {
 	return nil
 }
 
-func completePendingSignUp(t *testing.T, h *Handlers, cookie *http.Cookie, choice string) *httptest.ResponseRecorder {
+func completePendingSignUp(t *testing.T, h *Handlers, cookie *http.Cookie, choice, orgID string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/api/pending-signup", strings.NewReader(`{"choice":"`+choice+`"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/pending-signup", strings.NewReader(`{"choice":"`+choice+`","organizationId":"`+orgID+`"}`))
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
@@ -88,7 +88,7 @@ func TestCompletePendingSignUp(t *testing.T) {
 				t.Fatal("an account exists before the person chose")
 			}
 
-			rec := completePendingSignUp(t, h, cookie, tt.choice)
+			rec := completePendingSignUp(t, h, cookie, tt.choice, owner.OrganizationID)
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusCreated, rec.Body)
 			}
@@ -117,7 +117,7 @@ func TestCompletePendingSignUp(t *testing.T) {
 				t.Errorf("UpstreamGroups = %s, want the login's groups", user.UpstreamGroups)
 			}
 
-			if rec := completePendingSignUp(t, h, cookie, tt.choice); rec.Code != http.StatusNotFound {
+			if rec := completePendingSignUp(t, h, cookie, tt.choice, owner.OrganizationID); rec.Code != http.StatusNotFound {
 				t.Errorf("second submit: status = %d, want %d", rec.Code, http.StatusNotFound)
 			}
 		})
@@ -141,7 +141,7 @@ func TestCompletePendingSignUpRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if rec := completePendingSignUp(t, h, tt.cookie, tt.choice); rec.Code != tt.wantStatus {
+			if rec := completePendingSignUp(t, h, tt.cookie, tt.choice, owner.OrganizationID); rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d; body=%s", rec.Code, tt.wantStatus, rec.Body)
 			}
 			if _, err := newSignUpUser(t, h); err == nil {
@@ -169,10 +169,10 @@ func TestCompletePendingSignUpRuleMoved(t *testing.T) {
 		t.Fatalf("CreateJoinRule: %v", err)
 	}
 
-	if rec := completePendingSignUp(t, h, cookie, signUpChoiceJoin); rec.Code != http.StatusGone {
+	if rec := completePendingSignUp(t, h, cookie, signUpChoiceJoin, owner.OrganizationID); rec.Code != http.StatusGone {
 		t.Fatalf("join: status = %d, want %d; body=%s", rec.Code, http.StatusGone, rec.Body)
 	}
-	if rec := completePendingSignUp(t, h, cookie, signUpChoiceNewOrg); rec.Code != http.StatusCreated {
+	if rec := completePendingSignUp(t, h, cookie, signUpChoiceNewOrg, owner.OrganizationID); rec.Code != http.StatusCreated {
 		t.Fatalf("new-org: status = %d, want %d; body=%s", rec.Code, http.StatusCreated, rec.Body)
 	}
 }
@@ -185,10 +185,10 @@ func TestCompletePendingSignUpMaxOrgs(t *testing.T) {
 	owner := createOwner(t, h)
 	cookie := beginPendingSignUp(t, h, owner.OrganizationID)
 
-	if rec := completePendingSignUp(t, h, cookie, signUpChoiceNewOrg); rec.Code != http.StatusForbidden {
+	if rec := completePendingSignUp(t, h, cookie, signUpChoiceNewOrg, owner.OrganizationID); rec.Code != http.StatusForbidden {
 		t.Fatalf("new-org: status = %d, want %d; body=%s", rec.Code, http.StatusForbidden, rec.Body)
 	}
-	if rec := completePendingSignUp(t, h, cookie, signUpChoiceJoin); rec.Code != http.StatusCreated {
+	if rec := completePendingSignUp(t, h, cookie, signUpChoiceJoin, owner.OrganizationID); rec.Code != http.StatusCreated {
 		t.Fatalf("join: status = %d, want %d; body=%s", rec.Code, http.StatusCreated, rec.Body)
 	}
 }
@@ -208,21 +208,23 @@ func TestGetPendingSignUp(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.GetPendingSignUp(rec, req)
 	var got struct {
-		Email              string
-		Company            string
-		OrganizationDomain string
-		Owners             []pendingSignUpOwner
+		Email         string
+		Organizations []pendingSignUpOrganization
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("status = %d, decode %s: %v", rec.Code, rec.Body, err)
 	}
-	if got.Email != "new@acme.com" || got.Company != "acme.com" {
-		t.Errorf("got %q from %q, want new@acme.com from acme.com", got.Email, got.Company)
+	if len(got.Organizations) != 1 {
+		t.Fatalf("got %+v, want one organization", got)
 	}
-	if want := org.Subdomain + "." + testBaseDomain; got.OrganizationDomain != want {
-		t.Errorf("OrganizationDomain = %q, want %q", got.OrganizationDomain, want)
+	shown := got.Organizations[0]
+	if got.Email != "new@acme.com" || shown.Company != "acme.com" {
+		t.Errorf("got %q from %q, want new@acme.com from acme.com", got.Email, shown.Company)
 	}
-	if len(got.Owners) != 1 || got.Owners[0].Email != owner.Email {
-		t.Errorf("Owners = %+v, want only %s", got.Owners, owner.Email)
+	if want := org.Subdomain + "." + testBaseDomain; shown.Domain != want {
+		t.Errorf("Domain = %q, want %q", shown.Domain, want)
+	}
+	if len(shown.Owners) != 1 || shown.Owners[0].Email != owner.Email {
+		t.Errorf("Owners = %+v, want only %s", shown.Owners, owner.Email)
 	}
 }

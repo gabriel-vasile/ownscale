@@ -84,6 +84,10 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux.HandleFunc("POST /api/directory/sync", requireAuthAPI(h.SyncDirectory))
 	mux.HandleFunc("GET /api/directory/google/connect", requireAuthAPI(h.ConnectGoogleDirectory))
 	mux.HandleFunc("GET "+handlers.GoogleDirectoryCallbackPath, requireAuthAPI(h.GoogleDirectoryCallback))
+	mux.HandleFunc("GET /api/directory/github/connect", requireAuthAPI(h.ConnectGitHub))
+	mux.HandleFunc("GET /api/directory/github/installed", requireAuthAPI(h.GitHubInstalled))
+	mux.HandleFunc("GET "+handlers.GitHubDirectoryCallbackPath, requireAuthAPI(h.GitHubDirectoryCallback))
+	mux.HandleFunc("POST /api/directory/github/webhook", h.GitHubWebhook) // public: checks GitHub's signature
 	// Called by the company directory, with its token.
 	mux.Handle(handlers.SCIMPath+"/", h.SCIMHandler())
 

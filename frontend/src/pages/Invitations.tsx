@@ -1,7 +1,7 @@
 import { RelativeTime } from '../components/RelativeTime'
 import { Ban, Copy, Link, UserPlus } from 'lucide-react'
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { usePageTitle } from '../hooks/usePageTitle'
 import {
@@ -11,6 +11,7 @@ import {
   deleteInvite,
   deleteJoinRule,
   errorMessage,
+  githubConnectURL,
   listInvites,
   listJoinRules,
   listMembers,
@@ -210,16 +211,35 @@ export default function Invitations() {
   )
 }
 
+// GITHUB_RESULTS explains how connecting GitHub ended. The keys must match
+// the constants in handlers/github_directory.go.
+const GITHUB_RESULTS: Record<string, string> = {
+  denied: 'GitHub wasn’t connected, because access wasn’t given.',
+  'not-installed':
+    'The GitHub App isn’t installed on that organization. Check the name, and install the app when GitHub asks.',
+  requested:
+    'GitHub asked an owner of that organization to install the app. Connect it here after they approve.',
+  'not-owner': 'Only an owner of that GitHub organization can connect it.',
+  'owner-outside':
+    'This organization’s owner must sign in with GitHub and be a member of that GitHub organization.',
+  taken:
+    'That GitHub organization already uses auto-join with another organization on this server.',
+  'other-directory':
+    'Another GitHub organization or directory is already connected. Turn off its auto-join first.',
+  failed: 'GitHub couldn’t be connected. Try again.',
+}
+
 const accountKinds: Record<string, string> = {
   google: 'Google Workspace accounts',
   microsoft: 'Microsoft accounts',
+  github: 'GitHub accounts',
 }
 
 // companyLabel describes who a join rule lets in, e.g. "Google Workspace
 // accounts at acme.com".
 function companyLabel(rule: JoinRule): string {
   const accounts = accountKinds[rule.provider] ?? 'SSO accounts'
-  return `${accounts} at ${rule.company}`
+  return `${accounts} ${rule.provider === 'github' ? 'in' : 'at'} ${rule.company}`
 }
 
 // AutoJoinCard manages join rules: people whose login proves the
@@ -240,6 +260,8 @@ function AutoJoinCard() {
         queryClient.invalidateQueries({ queryKey: ['directory'] }),
       ]),
   })
+  const [searchParams] = useSearchParams()
+  const githubResult = searchParams.get('github') ?? ''
   const rules = rulesQuery.data?.rules ?? []
   const claimable = rulesQuery.data?.claimable ?? null
   const claimed = rules.some((r) => r.provider === claimable?.provider && r.key === claimable?.key)
@@ -247,7 +269,9 @@ function AutoJoinCard() {
     ? errorMessage(action.error)
     : rulesQuery.error
       ? errorMessage(rulesQuery.error)
-      : null
+      : Object.hasOwn(GITHUB_RESULTS, githubResult)
+        ? GITHUB_RESULTS[githubResult]
+        : null
 
   return (
     <div className="card bg-base-100 shadow mb-8">
@@ -303,7 +327,8 @@ function AutoJoinCard() {
             </button>
           </div>
         )}
-        {!claimable && rules.length === 0 && rulesQuery.isSuccess && (
+        {rulesQuery.data?.github && <ConnectGitHub />}
+        {!claimable && !rulesQuery.data?.github && rules.length === 0 && rulesQuery.isSuccess && (
           <p className="text-sm text-base-content/70">
             {rulesQuery.data.ownerCompany
               ? `Only admins who sign in with a company account at ${rulesQuery.data.ownerCompany}, the company of this organization's owner, can turn it on.`
@@ -312,6 +337,36 @@ function AutoJoinCard() {
         )}
       </div>
     </div>
+  )
+}
+
+// ConnectGitHub leaves the console for GitHub, where an owner of the named
+// organization installs the app and proves they own it.
+function ConnectGitHub() {
+  const [name, setName] = useState('')
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        window.location.assign(githubConnectURL(name.trim()))
+      }}
+    >
+      <label className="fieldset">
+        <span className="fieldset-legend">GitHub organization</span>
+        <input
+          type="text"
+          required
+          className="input input-sm input-bordered"
+          placeholder="acme-inc"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <button type="submit" className="btn btn-sm btn-outline mb-1">
+        Connect GitHub
+      </button>
+    </form>
   )
 }
 
