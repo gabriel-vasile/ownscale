@@ -11,7 +11,6 @@ import {
   Monitor,
   Network,
   Settings as SettingsIcon,
-  ShieldCheck,
   UserCog,
   Users,
 } from 'lucide-react'
@@ -37,7 +36,6 @@ const navGroups: { title: string; links: { to: string; label: string; icon: Reac
     links: [
       { to: '/users', label: 'Users', icon: <Users /> },
       { to: '/access-control', label: 'Access Control', icon: <ListChecks /> },
-      { to: '/auth-restrictions', label: 'Auth Restrictions', icon: <ShieldCheck /> },
       { to: '/pre-auth-keys', label: 'Pre-auth Keys', icon: <SettingsIcon /> },
     ],
   },

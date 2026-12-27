@@ -32,7 +32,7 @@ func beginPendingSignUp(t *testing.T, h *Handlers, orgID string) *http.Cookie {
 			UserID:   "new-user-id",
 			Email:    "new@acme.com",
 			Name:     "New",
-			RawData:  map[string]any{"email_verified": true, "groups": []any{"eng"}},
+			RawData:  map[string]any{"email_verified": true},
 		}, nil
 	}
 	rec := httptest.NewRecorder()
@@ -112,9 +112,6 @@ func TestCompletePendingSignUp(t *testing.T) {
 			}
 			if pending := user.PendingApproval != 0; pending != tt.wantPending {
 				t.Errorf("pending = %v, want %v", pending, tt.wantPending)
-			}
-			if user.UpstreamGroups != `["eng"]` {
-				t.Errorf("UpstreamGroups = %s, want the login's groups", user.UpstreamGroups)
 			}
 
 			if rec := completePendingSignUp(t, h, cookie, tt.choice, owner.OrganizationID); rec.Code != http.StatusNotFound {

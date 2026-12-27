@@ -1,14 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import { test as setup } from '@playwright/test'
 import { baseDomain, baseURL, localTLS } from './connectivity/environment'
-import {
-  accounts,
-  emailOf,
-  removeInvitee,
-  resetAuthRestrictions,
-  signIn,
-  storageStateOf,
-} from './support/account'
+import { accounts, emailOf, removeInvitee, signIn, storageStateOf } from './support/account'
 
 // Each config's setup project picks the accounts it needs (setupProject).
 setup.describe.configure({ mode: 'parallel' })
@@ -29,8 +22,7 @@ for (const account of accounts) {
       }
       await context.storageState({ path: storageStateOf(account.name) })
       await checkHost(org)
-      // A previous interrupted run may have left a restrictive allowlist or invitee behind.
-      await resetAuthRestrictions(page)
+      // A previous interrupted run may have left an invitee behind.
       if ('invitee' in account) await removeInvitee(page, account.invitee)
     } finally {
       await context.close()

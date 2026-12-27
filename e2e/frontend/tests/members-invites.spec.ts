@@ -280,7 +280,7 @@ test('a plain member cannot see owner/admin-only management controls', async ({
     await memberPage.goto('/invitations')
     await expect(memberPage).toHaveURL(/\/devices$/)
 
-    // Pre-auth keys, DNS, access control and auth restrictions pages are
+    // Pre-auth keys, DNS and access control pages are
     // read-only / inaccessible for a plain member.
     await memberPage.goto('/pre-auth-keys')
     await expect(memberPage.getByRole('heading', { name: 'Pre-auth Keys', level: 1 })).toBeVisible()

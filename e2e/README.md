@@ -149,9 +149,8 @@ Other useful commands (from `e2e/frontend/`):
 - `settings-apply.spec.ts` checks that saved settings take effect inside the
   organization's headscale (which restarts on every save). DNS changes are
   read back from a real enrolled device's netmap (via `tscl-bridge`'s `dns`
-  op), and the login allowlist is checked by starting a registration login
-  on the worker's org: headscale's OIDC callback answers 401 when the
-  signed-in user is excluded and 303 when admitted.
+  op). It also checks that signing in from a device reuses the person's
+  Headscale user.
 - CI typechecks the suite and runs the connectivity contract tests, which
   need no stack. Every release is deployed to beastbb.bond (staging) and
   `make e2e-remote` runs against it before the release goes to prod (by

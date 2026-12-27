@@ -22,7 +22,6 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
-	"github.com/gabriel-vasile/ownscale/auth/oidcprovider"
 	"github.com/gabriel-vasile/ownscale/db"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
@@ -249,13 +248,10 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 			}},
 		},
 		OIDC: types.OIDCConfig{
-			Issuer:         types.HTTPURL(hsCfg.OIDC.Issuer),
-			ClientID:       hsCfg.OIDC.ClientID,
-			ClientSecret:   types.Secret(hsCfg.OIDC.ClientSecret),
-			Scope:          []string{"openid", "profile", "email", "offline_access", oidcprovider.ScopeGroups},
-			AllowedDomains: hsCfg.OIDC.AllowedDomains,
-			AllowedGroups:  hsCfg.OIDC.AllowedGroups,
-			AllowedEmails:  hsCfg.OIDC.AllowedUsers,
+			Issuer:       types.HTTPURL(hsCfg.OIDC.Issuer),
+			ClientID:     hsCfg.OIDC.ClientID,
+			ClientSecret: types.Secret(hsCfg.OIDC.ClientSecret),
+			Scope:        []string{"openid", "profile", "email", "offline_access"},
 			// ownscale trusts the email each login provider reports, which
 			// ownscale's OIDC provider passes on, verified or not.
 			RequireVerifiedEmail: false,

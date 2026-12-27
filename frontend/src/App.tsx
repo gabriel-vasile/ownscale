@@ -11,7 +11,6 @@ import SSH from './pages/SSH'
 import Users from './pages/Users'
 import Invitations from './pages/Invitations'
 import AccessControl from './pages/AccessControl'
-import AuthRestrictions from './pages/AuthRestrictions'
 import DNS from './pages/DNS'
 import Funnel from './pages/Funnel'
 import PreAuthKeys from './pages/PreAuthKeys'
@@ -64,7 +63,6 @@ function AppRoutes() {
         <Route path="users" element={<Users />} />
         <Route path="invitations" element={<Invitations />} />
         <Route path="access-control" element={<AccessControl />} />
-        <Route path="auth-restrictions" element={<AuthRestrictions />} />
         <Route path="dns" element={<DNS />} />
         <Route path="funnels" element={<Funnel />} />
 

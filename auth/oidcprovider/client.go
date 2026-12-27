@@ -77,5 +77,5 @@ func (c *client) RestrictAdditionalAccessTokenScopes() func([]string) []string {
 }
 
 func (c *client) IsScopeAllowed(scope string) bool {
-	return slices.Contains([]string{oidc.ScopeOpenID, oidc.ScopeProfile, oidc.ScopeEmail, oidc.ScopeOfflineAccess, ScopeGroups}, scope)
+	return slices.Contains([]string{oidc.ScopeOpenID, oidc.ScopeProfile, oidc.ScopeEmail, oidc.ScopeOfflineAccess}, scope)
 }

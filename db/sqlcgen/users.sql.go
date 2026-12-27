@@ -52,7 +52,7 @@ func (q *Queries) CountOrgUsers(ctx context.Context, organizationID string) (int
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id, join_key, company_name, pending_approval)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended
+RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended
 `
 
 type CreateUserParams struct {
@@ -102,7 +102,6 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.LastLoginAt,
 		&i.Role,
 		&i.HeadscaleUserID,
-		&i.UpstreamGroups,
 		&i.JoinKey,
 		&i.PendingApproval,
 		&i.SuspendedByAdmin,
@@ -123,7 +122,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 }
 
 const getOrganizationOwner = `-- name: GetOrganizationOwner :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE organization_id = ? AND role = 'owner'
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE organization_id = ? AND role = 'owner'
 `
 
 func (q *Queries) GetOrganizationOwner(ctx context.Context, organizationID string) (User, error) {
@@ -143,7 +142,6 @@ func (q *Queries) GetOrganizationOwner(ctx context.Context, organizationID strin
 		&i.LastLoginAt,
 		&i.Role,
 		&i.HeadscaleUserID,
-		&i.UpstreamGroups,
 		&i.JoinKey,
 		&i.PendingApproval,
 		&i.SuspendedByAdmin,
@@ -155,7 +153,7 @@ func (q *Queries) GetOrganizationOwner(ctx context.Context, organizationID strin
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE id = ?
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -175,7 +173,6 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.LastLoginAt,
 		&i.Role,
 		&i.HeadscaleUserID,
-		&i.UpstreamGroups,
 		&i.JoinKey,
 		&i.PendingApproval,
 		&i.SuspendedByAdmin,
@@ -187,7 +184,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 }
 
 const getUserByProvider = `-- name: GetUserByProvider :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE provider = ? AND provider_user_id = ?
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE provider = ? AND provider_user_id = ?
 `
 
 type GetUserByProviderParams struct {
@@ -212,7 +209,6 @@ func (q *Queries) GetUserByProvider(ctx context.Context, arg GetUserByProviderPa
 		&i.LastLoginAt,
 		&i.Role,
 		&i.HeadscaleUserID,
-		&i.UpstreamGroups,
 		&i.JoinKey,
 		&i.PendingApproval,
 		&i.SuspendedByAdmin,
@@ -224,7 +220,7 @@ func (q *Queries) GetUserByProvider(ctx context.Context, arg GetUserByProviderPa
 }
 
 const listUsersByOrganization = `-- name: ListUsersByOrganization :many
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE organization_id = ? ORDER BY created_at
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users WHERE organization_id = ? ORDER BY created_at
 `
 
 func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID string) ([]User, error) {
@@ -250,7 +246,6 @@ func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID st
 			&i.LastLoginAt,
 			&i.Role,
 			&i.HeadscaleUserID,
-			&i.UpstreamGroups,
 			&i.JoinKey,
 			&i.PendingApproval,
 			&i.SuspendedByAdmin,
@@ -272,7 +267,7 @@ func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID st
 }
 
 const listUsersWithOrganization = `-- name: ListUsersWithOrganization :many
-SELECT users.id, users.organization_id, users.provider, users.provider_user_id, users.email, users.name, users.avatar_url, users.created_at, users.updated_at, users.email_verified, users.last_login_at, users.role, users.headscale_user_id, users.upstream_groups, users.join_key, users.pending_approval, users.suspended_by_admin, users.company_name, users.suspended_by_directory, users.suspended, organizations.subdomain AS org_subdomain
+SELECT users.id, users.organization_id, users.provider, users.provider_user_id, users.email, users.name, users.avatar_url, users.created_at, users.updated_at, users.email_verified, users.last_login_at, users.role, users.headscale_user_id, users.join_key, users.pending_approval, users.suspended_by_admin, users.company_name, users.suspended_by_directory, users.suspended, organizations.subdomain AS org_subdomain
 FROM users
 LEFT JOIN organizations ON users.organization_id = organizations.id
 ORDER BY organizations.subdomain, users.email
@@ -292,7 +287,6 @@ type ListUsersWithOrganizationRow struct {
 	LastLoginAt          sql.NullTime
 	Role                 string
 	HeadscaleUserID      string `json:"-"`
-	UpstreamGroups       string
 	JoinKey              string
 	PendingApproval      int64
 	SuspendedByAdmin     int64
@@ -325,7 +319,6 @@ func (q *Queries) ListUsersWithOrganization(ctx context.Context) ([]ListUsersWit
 			&i.LastLoginAt,
 			&i.Role,
 			&i.HeadscaleUserID,
-			&i.UpstreamGroups,
 			&i.JoinKey,
 			&i.PendingApproval,
 			&i.SuspendedByAdmin,
@@ -416,19 +409,5 @@ type UpdateUserRoleParams struct {
 
 func (q *Queries) UpdateUserRole(ctx context.Context, arg UpdateUserRoleParams) error {
 	_, err := q.db.ExecContext(ctx, updateUserRole, arg.Role, arg.ID)
-	return err
-}
-
-const updateUserUpstreamGroups = `-- name: UpdateUserUpstreamGroups :exec
-UPDATE users SET upstream_groups = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
-`
-
-type UpdateUserUpstreamGroupsParams struct {
-	UpstreamGroups string
-	ID             string
-}
-
-func (q *Queries) UpdateUserUpstreamGroups(ctx context.Context, arg UpdateUserUpstreamGroupsParams) error {
-	_, err := q.db.ExecContext(ctx, updateUserUpstreamGroups, arg.UpstreamGroups, arg.ID)
 	return err
 }

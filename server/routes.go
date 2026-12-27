@@ -112,9 +112,6 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	mux.HandleFunc("PUT /api/access-control", requireAuthAPI(h.RequireHeadscaleClient(h.UpdateAccessControlPolicy)))
 	mux.HandleFunc("POST /api/hujson/format", requireAuthAPI(h.FormatHuJSON))
 
-	mux.HandleFunc("GET /api/auth-restrictions", requireAuthAPI(h.GetAuthRestrictions))
-	mux.HandleFunc("PUT /api/auth-restrictions", requireAuthAPI(h.UpdateAuthRestrictions))
-
 	mux.HandleFunc("GET /api/dns", requireAuthAPI(h.GetDNSSettings))
 	mux.HandleFunc("PUT /api/dns", requireAuthAPI(h.UpdateDNSSettings))
 	mux.HandleFunc("PUT /api/dns/derp", requireAuthAPI(h.UpdateDERPSettings))

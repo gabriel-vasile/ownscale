@@ -3,7 +3,6 @@ package oidcprovider
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -455,10 +454,6 @@ func (s *Storage) ValidateJWTProfileScopes(ctx context.Context, userID string, s
 
 func (s *Storage) Health(ctx context.Context) error { return nil }
 
-// ScopeGroups asks for the "groups" claim: the groups the user's upstream
-// OIDC provider reported at their last console login.
-const ScopeGroups = "groups"
-
 func (s *Storage) setUserinfo(ctx context.Context, userinfo *oidc.UserInfo, userID, clientID string, scopes []string) error {
 	user, err := s.queries.GetUserByID(ctx, userID)
 	if err != nil {
@@ -481,12 +476,6 @@ func (s *Storage) setUserinfo(ctx context.Context, userinfo *oidc.UserInfo, user
 		case oidc.ScopeProfile:
 			userinfo.Name = user.Name
 			userinfo.Picture = user.AvatarUrl
-		case ScopeGroups:
-			var groups []string
-			if err := json.Unmarshal([]byte(user.UpstreamGroups), &groups); err != nil {
-				return fmt.Errorf("decode upstream groups of user %q: %w", user.ID, err)
-			}
-			userinfo.AppendClaims("groups", groups)
 		}
 	}
 	return nil

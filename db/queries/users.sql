@@ -40,9 +40,6 @@ ORDER BY organizations.subdomain, users.email;
 -- name: CountOrgUsers :one
 SELECT COUNT(*) FROM users WHERE organization_id = ?;
 
--- name: UpdateUserUpstreamGroups :exec
-UPDATE users SET upstream_groups = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
-
 -- name: ApproveUser :exec
 UPDATE users SET pending_approval = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 

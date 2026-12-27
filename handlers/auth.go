@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -295,24 +294,6 @@ func emailVerifiedFromGothUser(gothUser goth.User) bool {
 	return false
 }
 
-// groupsFromGothUser returns the "groups" claim of an OIDC login, which
-// providers send either as a list or as a single string. Other providers
-// have no such claim and get no groups.
-func groupsFromGothUser(gothUser goth.User) []string {
-	groups := []string{}
-	switch v := gothUser.RawData["groups"].(type) {
-	case string:
-		groups = append(groups, v)
-	case []any:
-		for _, g := range v {
-			if s, ok := g.(string); ok {
-				groups = append(groups, s)
-			}
-		}
-	}
-	return groups
-}
-
 func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	gothUser, err := gothic.CompleteUserAuth(w, r)
 	if err != nil {
@@ -367,7 +348,6 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			if len(rules) > 0 {
 				h.askToJoin(w, r, pendingSignUp{
 					params: params,
-					groups: groupsFromGothUser(gothUser),
 					rules:  rules,
 				})
 				return
@@ -396,11 +376,8 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Failing the login keeps a user removed from a group from passing
-	// headscale's allowed_groups check with stale groups.
-	if err := h.recordOAuthLogin(ctx, user.ID, groupsFromGothUser(gothUser)); err != nil {
-		h.serverError(w, r, err)
-		return
+	if err := h.queries.TouchUserLastLogin(ctx, user.ID); err != nil {
+		h.logger.Error("touch user last login", "error", err)
 	}
 
 	// Someone who joined by invitation may already be in the directory.
@@ -410,25 +387,6 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.finishLogin(w, r, user, next)
-}
-
-// recordOAuthLogin saves the groups userID's login reported and when it
-// happened.
-func (h *Handlers) recordOAuthLogin(ctx context.Context, userID string, groups []string) error {
-	groupsJSON, err := json.Marshal(groups)
-	if err != nil {
-		return err
-	}
-	if err := h.queries.UpdateUserUpstreamGroups(ctx, sqlcgen.UpdateUserUpstreamGroupsParams{
-		UpstreamGroups: string(groupsJSON),
-		ID:             userID,
-	}); err != nil {
-		return err
-	}
-	if err := h.queries.TouchUserLastLogin(ctx, userID); err != nil {
-		h.logger.Error("touch user last login", "error", err)
-	}
-	return nil
 }
 
 // isSafeNext reports whether next is a same-origin path that is safe to

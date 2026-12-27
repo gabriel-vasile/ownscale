@@ -34,7 +34,6 @@ var errJoinRuleGone = errors.New("join rule no longer applies")
 // until the person chooses between that organization and their own.
 type pendingSignUp struct {
 	params sqlcgen.CreateUserParams
-	groups []string
 	// rules are the ones they were shown, so a rule that changes hands
 	// meanwhile can't send them to another organization. Only GitHub logins
 	// match several.
@@ -221,9 +220,8 @@ func (h *Handlers) CompletePendingSignUp(w http.ResponseWriter, r *http.Request)
 	}
 	setPendingSignUpCookie(w, "", -1)
 
-	if err := h.recordOAuthLogin(ctx, user.ID, p.groups); err != nil {
-		h.serverError(w, r, err)
-		return
+	if err := h.queries.TouchUserLastLogin(ctx, user.ID); err != nil {
+		h.logger.Error("touch user last login", "error", err)
 	}
 	if err := h.followDirectory(ctx, user.OrganizationID); err != nil {
 		h.serverError(w, r, err)

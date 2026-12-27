@@ -32,8 +32,8 @@ service or from a standalone Headscale.
 - **Global nameservers are fallbacks only.** Ownscale doesn't set Headscale's
   `override_local_dns`.
 - **The tailnet name can't be changed.**
-- **Settings changes restart the instance.** Saving [DNS settings](/console/dns) or
-  [auth restrictions](/console/auth-restrictions) restarts the organization's Headscale. [Policy](/console/access-control) changes don't.
+- **Settings changes restart the instance.** Saving [DNS settings](/console/dns)
+  restarts the organization's Headscale. [Policy](/console/access-control) changes don't.
 
 ## Ownscale itself
 

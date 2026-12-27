@@ -595,30 +595,6 @@ export function formatHuJSON(content: string) {
   })
 }
 
-export interface AuthRestrictionsResponse {
-  domains: string[]
-  groups: string[]
-  users: string[]
-  notes: string
-  canManage: boolean
-}
-
-export type AuthRestrictionsUpdate = Pick<
-  AuthRestrictionsResponse,
-  'domains' | 'groups' | 'users' | 'notes'
->
-
-export function getAuthRestrictions(signal?: AbortSignal) {
-  return request<AuthRestrictionsResponse>('/api/auth-restrictions', { signal })
-}
-
-export function updateAuthRestrictions(update: AuthRestrictionsUpdate) {
-  return request<{ ok: boolean }>('/api/auth-restrictions', {
-    method: 'PUT',
-    body: JSON.stringify(update),
-  })
-}
-
 export interface DNSRecord {
   name: string
   type: string

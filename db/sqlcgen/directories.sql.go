@@ -406,7 +406,7 @@ func (q *Queries) ListEveryDirectoryUser(ctx context.Context, organizationID str
 }
 
 const listMembersOutsideDirectory = `-- name: ListMembersOutsideDirectory :many
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, company_name, suspended_by_directory, suspended FROM users
 WHERE users.organization_id = ? AND users.suspended = 0
   AND NOT EXISTS (
     SELECT 1 FROM directory_users d
@@ -440,7 +440,6 @@ func (q *Queries) ListMembersOutsideDirectory(ctx context.Context, organizationI
 			&i.LastLoginAt,
 			&i.Role,
 			&i.HeadscaleUserID,
-			&i.UpstreamGroups,
 			&i.JoinKey,
 			&i.PendingApproval,
 			&i.SuspendedByAdmin,

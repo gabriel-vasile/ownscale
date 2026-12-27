@@ -44,9 +44,10 @@ errors behind serious vulnerabilities.
   reuse. Sign in with a passkey, OpenID Connect, Google, Microsoft or GitHub.
   Passkeys only work for accounts created with one, so someone disabled at
   their identity provider can't use a passkey to sign back in.
-- **Sign-in restrictions:** [limit by email domain, group or
-  user](/docs/reference/terminology/#authentication-restrictions) who can join
-  your network through single sign-on.
+- **Control over who joins:** people need an invitation or
+  [auto-join]({{< relref "/docs/use-cases/organizations.md#auto-join" >}}) for
+  your company. [Directory sync]({{< relref "/docs/use-cases/directory-sync.md" >}})
+  suspends the ones who leave it.
 - **Access controls:** write [ACLs and grants](/console/access-control), and
   test them in the editor.
 - **User roles:** owners and admins manage the organization; members manage
@@ -78,8 +79,8 @@ unreadable data.
 Running the service does involve metadata reaching the ownscale servers:
 
 - **Your account:** your username or name, and when you last signed in. If you
-  sign in through an identity provider, also the email address, picture URL
-  and groups it reports.
+  sign in through an identity provider, also the email address and picture
+  URL it reports.
 - **Your network:** your devices, their names and network addresses, and your
   settings, such as access controls, DNS and funnels.
 - **Server logs:** requests to the server are logged, including the IP address

@@ -11,8 +11,6 @@ import (
 
 	"github.com/juanfont/headscale/hscontrol"
 	"github.com/juanfont/headscale/hscontrol/types"
-
-	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
 // newTestOrgService creates and starts organization "acme" on a
@@ -28,114 +26,6 @@ func assertStatus(t *testing.T, svc *Service, want string) {
 	t.Helper()
 	if got := svc.Status("acme"); got != want {
 		t.Errorf("status = %q, want %q", got, want)
-	}
-}
-
-// TestGetAuthRestrictionsDefaultsToEmptyWhenMissing verifies
-// GetAuthRestrictions returns defaultAuthRestrictions for an organization
-// that never saved any.
-func TestGetAuthRestrictionsDefaultsToEmptyWhenMissing(t *testing.T) {
-	svc := newTestService(t)
-
-	content, err := svc.ForOrg(sqlcgen.Organization{ID: "nonexistent-org-id"}).GetAuthRestrictions(t.Context())
-	if err != nil {
-		t.Fatalf("GetAuthRestrictions: %v", err)
-	}
-	if content != defaultAuthRestrictions {
-		t.Fatalf("content = %q, want default", content)
-	}
-}
-
-func TestSetAuthRestrictionsRejectsInvalidHuJSON(t *testing.T) {
-	_, o := newTestOrgService(t)
-
-	if err := o.SetAuthRestrictions(t.Context(), "not valid hujson {{{"); err == nil {
-		t.Fatal("SetAuthRestrictions: want error for invalid HuJSON, got nil")
-	}
-}
-
-// TestSetAuthRestrictions verifies the last saved allowlist is returned
-// as written.
-func TestSetAuthRestrictions(t *testing.T) {
-	tests := []struct {
-		name  string
-		saves []string
-	}{
-		{"persists", []string{`{"domains":["example.com"],"groups":["group:eng"],"users":["alice@example.com"]}`}},
-		{"clears allowlist", []string{`{"domains":["example.com"]}`, `{"domains":[],"groups":[],"users":[]}`}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, o := newTestOrgService(t)
-			for _, content := range tt.saves {
-				if err := o.SetAuthRestrictions(t.Context(), content); err != nil {
-					t.Fatalf("SetAuthRestrictions(%q): %v", content, err)
-				}
-			}
-
-			got, err := o.GetAuthRestrictions(t.Context())
-			if err != nil {
-				t.Fatalf("GetAuthRestrictions: %v", err)
-			}
-			if want := tt.saves[len(tt.saves)-1]; got != want {
-				t.Errorf("GetAuthRestrictions = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-// TestSetAuthRestrictionsNormalizesCase verifies domains and users are
-// lowercased before being stored, since headscale matches them against the
-// OIDC email claim with a case-sensitive comparison.
-func TestSetAuthRestrictionsNormalizesCase(t *testing.T) {
-	_, o := newTestOrgService(t)
-	if err := o.SetAuthRestrictions(t.Context(), `{"domains":["Example.COM"],"groups":["Group:Eng"],"users":["Alice@Example.com"]}`); err != nil {
-		t.Fatalf("SetAuthRestrictions: %v", err)
-	}
-
-	got, err := o.GetAuthRestrictions(t.Context())
-	if err != nil {
-		t.Fatalf("GetAuthRestrictions: %v", err)
-	}
-	want := `{"domains":["example.com"],"groups":["Group:Eng"],"users":["alice@example.com"]}`
-	if got != want {
-		t.Errorf("GetAuthRestrictions = %q, want %q", got, want)
-	}
-}
-
-func TestSetAuthRestrictionsRejectsInvalidEntries(t *testing.T) {
-	_, o := newTestOrgService(t)
-	original, err := o.GetAuthRestrictions(t.Context())
-	if err != nil {
-		t.Fatalf("GetAuthRestrictions: %v", err)
-	}
-
-	tests := []struct {
-		name    string
-		content string
-	}{
-		{"invalid domain", `{"domains":["not a domain!"]}`},
-		{"duplicate domain case-insensitive", `{"domains":["example.com","EXAMPLE.com"]}`},
-		{"blank group", `{"groups":["  "]}`},
-		{"duplicate group", `{"groups":["group:eng","group:eng"]}`},
-		{"invalid user", `{"users":["not-an-email"]}`},
-		{"user with display name", `{"users":["Alice <alice@example.com>"]}`},
-		{"duplicate user case-insensitive", `{"users":["alice@example.com","ALICE@example.com"]}`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := o.SetAuthRestrictions(t.Context(), tt.content)
-			if _, ok := errors.AsType[*InvalidConfigError](err); !ok {
-				t.Fatalf("SetAuthRestrictions(%q) error = %v, want *InvalidConfigError", tt.content, err)
-			}
-			got, err := o.GetAuthRestrictions(t.Context())
-			if err != nil {
-				t.Fatalf("GetAuthRestrictions: %v", err)
-			}
-			if got != original {
-				t.Errorf("GetAuthRestrictions after rejected update = %q, want unchanged %q", got, original)
-			}
-		})
 	}
 }
 
@@ -271,8 +161,8 @@ func TestSettingsRestartFailureLeavesUnavailable(t *testing.T) {
 		return nil, errors.New("headscale failed (injected)")
 	}
 
-	if err := o.SetAuthRestrictions(t.Context(), `{"domains":["example.com"]}`); err == nil {
-		t.Fatal("SetAuthRestrictions: want error when restart fails, got nil")
+	if err := o.SetDNSSettings(t.Context(), DNSConfig{MagicDNS: true}); err == nil {
+		t.Fatal("SetDNSSettings: want error when restart fails, got nil")
 	}
 	assertStatus(t, svc, StatusUnavailable)
 }
@@ -305,9 +195,6 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SetDNSSettings: %v", err)
 	}
-	if err := o.SetAuthRestrictions(t.Context(), `{"domains":["example.com"]}`); err != nil {
-		t.Fatalf("SetAuthRestrictions: %v", err)
-	}
 	assertStatus(t, svc, StatusActive)
 
 	second, _ := svc.running("acme")
@@ -329,9 +216,6 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 	// Nameservers map to FallbackResolvers when OverrideLocalDNS is false.
 	if dns := hs.TailcfgDNSConfig(); dns == nil || len(dns.FallbackResolvers) != 1 || dns.FallbackResolvers[0].Addr != "1.2.3.4" {
 		t.Errorf("TailcfgDNSConfig = %+v, want resolver 1.2.3.4", dns)
-	}
-	if !slices.Equal(hs.OIDC.AllowedDomains, []string{"example.com"}) {
-		t.Errorf("OIDC allowed domains = %v, want [example.com]", hs.OIDC.AllowedDomains)
 	}
 	// Only ownscale's own proxy needs to reach an org's headscale.
 	if !strings.HasPrefix(string(hs.Addr), "127.0.0.1:") {

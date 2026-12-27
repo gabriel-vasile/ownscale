@@ -9,7 +9,7 @@ import { retryUntil } from './support/retry'
 // Saving settings restarts the organization's headscale from its stored
 // config. These specs check the settings actually take effect *inside*
 // headscale, from the outside: what a real enrolled device receives from the
-// control server, and how headscale's login endpoint treats a signed-in user.
+// control server.
 
 test('DNS settings reach a running device', async ({ page, account }) => {
   test.setTimeout(300_000)
@@ -162,97 +162,35 @@ test('DNS settings reach a running device', async ({ page, account }) => {
   }
 })
 
-// Headscale checks the OIDC allowlist in its /oidc/callback: an excluded user
-// gets 401, an admitted one a 303 to the page confirming the registration.
-// The test never confirms, so no device is registered and the login stays
-// pending for the next attempt. The console finishes its part of the login
-// client-side, so the outcome is the status of the callback navigation, not
-// of the first page load.
-async function registerLoginStatus(page: Page, org: string, authURL: string): Promise<number> {
-  // A separate tab (sharing the signed-in session), so the console's
-  // client-side redirects can't interfere with the page the test drives.
-  const tab = await page.context().newPage()
-  try {
-    // An auth ID read just before a headscale restart gets a 410 instead of
-    // the redirect to the login, so return that for the caller to poll again.
-    const callback = tab.waitForResponse(
-      (r) =>
-        r.request().isNavigationRequest() &&
-        (r.url().startsWith(`https://${org}.${baseDomain}/oidc/callback`) ||
-          (r.url().startsWith(`https://${org}.${baseDomain}/register/`) && r.status() !== 302)),
-      { timeout: 30_000 },
-    )
-    // goto itself may report "interrupted by another navigation" as the
-    // console redirects client-side; only the callback's status matters.
-    void tab.goto(authURL).catch(() => {})
-    return (await callback).status()
-  } finally {
-    void tab.close().catch(() => {})
-  }
-}
-
-test('login restrictions are enforced by headscale', async ({ page, account }) => {
-  test.setTimeout(240_000)
-  const converge = { timeout: 90_000, intervals: [2_000] }
-
-  await page.goto('/auth-restrictions')
-  await expect(page.getByRole('heading', { name: 'Authentication Restrictions' })).toBeVisible()
-  const domainsInput = page.getByPlaceholder('example.com', { exact: true })
-  const saveButton = page.getByRole('button', { name: 'Save' })
-
-  // Headscale creates a user for an OIDC login it doesn't already know; the
-  // logins below must reuse the person's existing headscale user instead.
+// Headscale creates a user for an OIDC login it doesn't know, so a sign-in it
+// fails to match would leave the person with a second one. The test never
+// confirms the registration, so no device is added.
+test('signing in from a device reuses the headscale user', async ({ page, account }) => {
   const headscaleUsers = async () => {
     const response = await page.request.get('/api/auth-keys')
     const body = (await response.json()) as { users: { name: string }[] }
     return body.users.map((u) => u.name).sort()
   }
 
-  const addDomain = async (domain: string) => {
-    await page.goto('/auth-restrictions')
-    await retryUntil(
-      page,
-      async () => {
-        await domainsInput.fill(domain)
-        await domainsInput.press('Enter')
-        await saveButton.click()
-      },
-      async () => expect(page.getByText(domain)).toBeVisible({ timeout: 8_000 }),
-    )
-  }
-
-  const removeDomain = async (domain: string) => {
-    await page.goto('/auth-restrictions')
-    await retryUntil(
-      page,
-      async () => {
-        await page.getByRole('button', { name: `Remove ${domain}` }).click()
-        await saveButton.click()
-      },
-      async () => expect(page.getByText(domain)).not.toBeVisible({ timeout: 8_000 }),
-    )
-  }
-
-  // The pending login also starts the org's headscale if nothing used it
-  // yet, which links its members to headscale users, so the users are
-  // counted after the baseline login.
   const login = await startPendingLogin(account.org)
-  const status = async () => registerLoginStatus(page, account.org, await login.authURL())
+  const tab = await page.context().newPage()
   try {
-    // Baseline: the current allowlist admits this user.
-    await expect.poll(status, converge).toBe(303)
     const usersBefore = await headscaleUsers()
+    expect(usersBefore).not.toEqual([])
 
-    try {
-      await addDomain('example.org')
-      await expect.poll(status, converge).toBe(401)
-    } finally {
-      await removeDomain('example.org')
-    }
-    await expect.poll(status, converge).toBe(303)
+    const callback = tab.waitForResponse(
+      (r) =>
+        r.request().isNavigationRequest() &&
+        r.url().startsWith(`https://${account.org}.${baseDomain}/oidc/callback`),
+      { timeout: 30_000 },
+    )
+    // The console redirects client-side, which can interrupt goto.
+    void tab.goto(await login.authURL()).catch(() => {})
+    expect((await callback).status()).toBe(303)
 
     expect(await headscaleUsers()).toEqual(usersBefore)
   } finally {
+    await tab.close()
     await login.close()
   }
 })

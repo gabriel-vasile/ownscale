@@ -4,7 +4,7 @@ import { rawTextProps } from '../lib/inputProps'
 
 // ListEditor renders a simple list of chips with per-item remove buttons
 // plus an inline add form, for editing plain string lists (e.g.
-// nameservers, search domains, OIDC allowlist entries).
+// nameservers, search domains).
 export default function ListEditor({
   items,
   placeholder,

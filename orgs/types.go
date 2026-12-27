@@ -96,14 +96,11 @@ type Nameservers struct {
 	Split  map[string][]string `json:"split" yaml:"split"`
 }
 
-// OIDCConfig is an organization's headscale OIDC client and login allowlist.
+// OIDCConfig is an organization's headscale OIDC client.
 type OIDCConfig struct {
-	Issuer         string   `yaml:"issuer"`
-	ClientID       string   `yaml:"client_id"`
-	ClientSecret   string   `yaml:"client_secret"`
-	AllowedDomains []string `yaml:"allowed_domains,omitempty"`
-	AllowedGroups  []string `yaml:"allowed_groups,omitempty"`
-	AllowedUsers   []string `yaml:"allowed_users,omitempty"`
+	Issuer       string `yaml:"issuer"`
+	ClientID     string `yaml:"client_id"`
+	ClientSecret string `yaml:"client_secret"`
 }
 
 func parseHeadscaleConfig(content string) (*HeadscaleConfig, error) {

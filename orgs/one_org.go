@@ -2,18 +2,13 @@ package orgs
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"net/mail"
 	"net/netip"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/rs/xid"
-	"github.com/tailscale/hujson"
 	"tailscale.com/util/dnsname"
 
 	"github.com/gabriel-vasile/ownscale/db"
@@ -89,12 +84,7 @@ func (o *OrgService) getHeadscaleConfig(ctx context.Context) (_ *HeadscaleConfig
 // applyHeadscaleConfig persists cfg to the orgconfigs row and restarts its
 // headscale instance so the new config takes effect. If the restart fails
 // the org is unavailable until a later save or start succeeds.
-// extraWrites runs within the same short transaction as the config row
-// write.
-//
-// This function is NOT a single big transaction because restarting
-// headscale might take time and we don't want to block the db on it.
-func (o *OrgService) applyHeadscaleConfig(ctx context.Context, cfg *HeadscaleConfig, extraWrites func(ctx context.Context, txQueries *sqlcgen.Queries) error) (err error) {
+func (o *OrgService) applyHeadscaleConfig(ctx context.Context, cfg *HeadscaleConfig) (err error) {
 	defer derrors.Wrap(&err, "o.applyHeadscaleConfig(%q, %q)", o.orgID, o.subdomain)
 
 	if err := validateDNSSettings(cfg.DNS); err != nil {
@@ -105,7 +95,7 @@ func (o *OrgService) applyHeadscaleConfig(ctx context.Context, cfg *HeadscaleCon
 		return err
 	}
 
-	if err := o.persistConfig(ctx, updated, extraWrites); err != nil {
+	if err := o.persistConfig(ctx, updated); err != nil {
 		return err
 	}
 	if err := o.restart(ctx); err != nil {
@@ -114,159 +104,15 @@ func (o *OrgService) applyHeadscaleConfig(ctx context.Context, cfg *HeadscaleCon
 	return nil
 }
 
-// persistConfig runs extraWrites (if non-nil) and upserts o's
-// HeadscaleConfigKey orgconfigs row to updated, in one transaction.
-func (o *OrgService) persistConfig(
-	ctx context.Context,
-	updated string,
-	extraWrites func(ctx context.Context, txQueries *sqlcgen.Queries) error,
-) (err error) {
+// persistConfig saves updated as o's HeadscaleConfigKey orgconfigs row.
+func (o *OrgService) persistConfig(ctx context.Context, updated string) (err error) {
 	defer derrors.Wrap(&err, "o.persistConfig(%q)", o.orgID)
-
-	txQueries, commit, rollback, err := o.queries.StartTx(ctx)
-	if err != nil {
-		return fmt.Errorf("start transaction: %w", err)
-	}
-	defer rollback()
-
-	if extraWrites != nil {
-		if err := extraWrites(ctx, txQueries); err != nil {
-			return err
-		}
-	}
-
-	if _, err := txQueries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
-		ID:             xid.New().String(),
-		OrganizationID: o.orgID,
-		Path:           HeadscaleConfigKey,
-		Content:        updated,
-	}); err != nil {
-		return fmt.Errorf("save config: %w", err)
-	}
-
-	if err := commit(); err != nil {
-		return fmt.Errorf("commit config: %w", err)
-	}
-	return nil
-}
-
-// authRestrictionsConfigKey is the orgconfigs key under which the HuJSON
-// OIDC login allowlist is stored as the user wrote it.
-const authRestrictionsConfigKey = "oidc_restrictions"
-
-// authRestrictionsNotesConfigKey is the orgconfigs key under which
-// free-form notes about the OIDC login allowlist are stored.
-const authRestrictionsNotesConfigKey = "oidc_restrictions_notes"
-
-const defaultAuthRestrictions = `{
-	// Start a line with // to leave a comment.
-	"domains": [],
-	"groups":  [],
-	"users":   [],
-}
-
-`
-
-type authRestrictions struct {
-	Domains []string `json:"domains"`
-	Groups  []string `json:"groups"`
-	Users   []string `json:"users"`
-}
-
-// GetAuthRestrictions returns o's stored OIDC login allowlist as HuJSON.
-func (o *OrgService) GetAuthRestrictions(ctx context.Context) (_ string, err error) {
-	defer derrors.Wrap(&err, "o.GetAuthRestrictions(%q)", o.orgID)
-
-	cfg, err := o.queries.GetOrgConfig(ctx, sqlcgen.GetOrgConfigParams{
-		OrganizationID: o.orgID,
-		Path:           authRestrictionsConfigKey,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return defaultAuthRestrictions, nil
-		}
-		return "", err
-	}
-	return cfg.Content, nil
-}
-
-// SetAuthRestrictions validates content as HuJSON, persists it as o's
-// OIDC login allowlist (orgconfigs), then patches the equivalent
-// domains/groups/users into o's HeadscaleConfig and restarts headscale.
-func (o *OrgService) SetAuthRestrictions(ctx context.Context, content string) (err error) {
-	defer derrors.Wrap(&err, "o.SetAuthRestrictions(%q)", o.orgID)
-
-	val, err := hujson.Parse([]byte(content))
-	if err != nil {
-		return err
-	}
-	val.Standardize()
-	var r authRestrictions
-	if err := json.Unmarshal(val.Pack(), &r); err != nil {
-		return err
-	}
-	r, err = validateAuthRestrictions(r)
-	if err != nil {
-		return err
-	}
-
-	cfg, err := o.getHeadscaleConfig(ctx)
-	if err != nil {
-		return err
-	}
-	cfg.OIDC.AllowedDomains = r.Domains
-	cfg.OIDC.AllowedGroups = r.Groups
-	cfg.OIDC.AllowedUsers = r.Users
-
-	normalized, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-
-	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyHeadscaleConfigTimeout)
-	defer cancel()
-
-	return o.applyHeadscaleConfig(applyCtx, cfg, func(ctx context.Context, txQueries *sqlcgen.Queries) error {
-		_, err := txQueries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
-			ID:             xid.New().String(),
-			OrganizationID: o.orgID,
-			Path:           authRestrictionsConfigKey,
-			Content:        string(normalized),
-		})
-		return err
-	})
-}
-
-// GetAuthRestrictionsNotes returns o's stored free-form notes about its
-// OIDC login allowlist, or "" if none are stored yet.
-func (o *OrgService) GetAuthRestrictionsNotes(ctx context.Context) (_ string, err error) {
-	defer derrors.Wrap(&err, "o.GetAuthRestrictionsNotes(%q)", o.orgID)
-
-	cfg, err := o.queries.GetOrgConfig(ctx, sqlcgen.GetOrgConfigParams{
-		OrganizationID: o.orgID,
-		Path:           authRestrictionsNotesConfigKey,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil
-		}
-		return "", err
-	}
-	return cfg.Content, nil
-}
-
-// SetAuthRestrictionsNotes persists notes as o's free-form notes about
-// its OIDC login allowlist. Unlike SetAuthRestrictions, this doesn't
-// affect headscale's config, so it's a plain orgconfigs write with no
-// restart.
-func (o *OrgService) SetAuthRestrictionsNotes(ctx context.Context, notes string) (err error) {
-	defer derrors.Wrap(&err, "o.SetAuthRestrictionsNotes(%q)", o.orgID)
 
 	_, err = o.queries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
 		ID:             xid.New().String(),
 		OrganizationID: o.orgID,
-		Path:           authRestrictionsNotesConfigKey,
-		Content:        notes,
+		Path:           HeadscaleConfigKey,
+		Content:        updated,
 	})
 	return err
 }
@@ -313,72 +159,7 @@ func (o *OrgService) SetDNSSettings(ctx context.Context, dns DNSConfig) (err err
 	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyHeadscaleConfigTimeout)
 	defer cancel()
 
-	return o.applyHeadscaleConfig(applyCtx, cfg, nil)
-}
-
-// maxAuthRestrictionsEntryLen bounds a single domain/group/user entry in
-// the OIDC login allowlist.
-const maxAuthRestrictionsEntryLen = 256
-
-// validateAuthRestrictions rejects malformed or duplicate entries in r and
-// returns a normalized copy: domains must be valid domain names and users
-// must be valid email addresses, both lowercased since headscale matches
-// them against the OIDC email claim with a case-sensitive comparison.
-// Groups are left as-is (trimmed only), since IdP group names are
-// case-sensitive by convention and headscale matches them verbatim.
-func validateAuthRestrictions(r authRestrictions) (authRestrictions, error) {
-	domains := make([]string, len(r.Domains))
-	seenDomains := make(map[string]bool, len(r.Domains))
-	for i, d := range r.Domains {
-		fqdn, ok := parseDomain(d)
-		if !ok {
-			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("invalid email domain %q", d))
-		}
-		key := fqdn.WithoutTrailingDot()
-		if seenDomains[key] {
-			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("duplicate email domain %q", d))
-		}
-		seenDomains[key] = true
-		domains[i] = key
-	}
-
-	groups := make([]string, len(r.Groups))
-	seenGroups := make(map[string]bool, len(r.Groups))
-	for i, g := range r.Groups {
-		g = strings.TrimSpace(g)
-		if g == "" {
-			return authRestrictions{}, NewInvalidConfigError("group must not be empty")
-		}
-		if len(g) > maxAuthRestrictionsEntryLen {
-			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("group %q is too long", g))
-		}
-		if seenGroups[g] {
-			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("duplicate group %q", g))
-		}
-		seenGroups[g] = true
-		groups[i] = g
-	}
-
-	users := make([]string, len(r.Users))
-	seenUsers := make(map[string]bool, len(r.Users))
-	for i, u := range r.Users {
-		trimmed := strings.TrimSpace(u)
-		addr, err := mail.ParseAddress(trimmed)
-		if err != nil || addr.Address != trimmed || addr.Name != "" {
-			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("invalid email address %q", u))
-		}
-		if len(u) > maxAuthRestrictionsEntryLen {
-			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("email address %q is too long", u))
-		}
-		key := strings.ToLower(addr.Address)
-		if seenUsers[key] {
-			return authRestrictions{}, NewInvalidConfigError(fmt.Sprintf("duplicate email address %q", u))
-		}
-		seenUsers[key] = true
-		users[i] = key
-	}
-
-	return authRestrictions{Domains: domains, Groups: groups, Users: users}, nil
+	return o.applyHeadscaleConfig(applyCtx, cfg)
 }
 
 // validateDNSSettings rejects an empty base domain, invalid nameservers and
@@ -556,7 +337,7 @@ func (o *OrgService) SetDERPSettings(ctx context.Context, d DERPSettings) (err e
 	if err != nil {
 		return err
 	}
-	if err := o.persistConfig(ctx, updated, nil); err != nil {
+	if err := o.persistConfig(ctx, updated); err != nil {
 		return err
 	}
 	return o.pushDERP(ctx, d)
