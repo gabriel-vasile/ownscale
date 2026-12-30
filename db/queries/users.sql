@@ -1,7 +1,7 @@
 -- name: CreateUser :one
 -- Creates the account of somebody signing in, see CreateDirectoryUser for others.
-INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id, join_key, pending_approval, last_login_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id, join_key, tenant_id, pending_approval, last_login_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 RETURNING *;
 
 -- name: GetUserByProvider :one
@@ -18,7 +18,7 @@ SELECT * FROM users WHERE id = ?;
 DELETE FROM users WHERE id = ?;
 
 -- name: UpdateUserProfile :exec
-UPDATE users SET email = ?, name = ?, avatar_url = ?, email_verified = ?, join_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
+UPDATE users SET email = ?, name = ?, avatar_url = ?, email_verified = ?, join_key = ?, tenant_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: TouchUserLastLogin :exec
 UPDATE users SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?;

@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/rs/xid"
 	"github.com/scim2/filter-parser/v2"
 
+	"github.com/gabriel-vasile/ownscale/auth"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/orgs"
 )
@@ -71,9 +74,7 @@ func newSCIMServer(h *Handlers) (scim.Server, error) {
 			Name:     "User",
 			Endpoint: "/Users",
 			Schema:   schema.CoreUserSchema(),
-			// Unused, but without it a PATCH of a department is refused.
-			SchemaExtensions: []scim.SchemaExtension{{Schema: schema.ExtensionEnterpriseUser()}},
-			Handler:          scimUsers{h},
+			Handler:  scimUsers{h},
 		}},
 	}, scim.WithBaseURL(h.scimURL()))
 }
@@ -112,8 +113,123 @@ func (h *Handlers) requireSCIMToken(next http.Handler) http.Handler {
 			h.writeSCIMError(w, h.scimError(r, err))
 			return
 		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			h.writeSCIMError(w, scimerrors.ScimErrorInvalidSyntax)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(normalizeSCIM(r.Method, body)))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// normalizeSCIM makes up for what Entra sends that the library refuses, such
+// as "active" as text, and shortens the full names of attributes. Entra's
+// provisioning on demand ignores the flag in directoryURL. Malformed bodies
+// are left for the library to report.
+func normalizeSCIM(method string, body []byte) []byte {
+	var normalized any
+	if method == http.MethodPatch {
+		var patch scimPatch
+		if json.Unmarshal(body, &patch) != nil {
+			return body
+		}
+		patch.normalize()
+		normalized = patch
+	} else {
+		var attributes map[string]any
+		if json.Unmarshal(body, &attributes) != nil {
+			return body
+		}
+		for name, value := range attributes {
+			if strings.EqualFold(name, scimActive) {
+				attributes[name] = scimBool(value)
+			}
+		}
+		normalized = attributes
+	}
+	b, err := json.Marshal(normalized)
+	if err != nil {
+		return body
+	}
+	return b
+}
+
+type scimPatch struct {
+	Schemas    []string             `json:"schemas"`
+	Operations []scimPatchOperation `json:"Operations"`
+}
+
+type scimPatchOperation struct {
+	Op    string `json:"op"`
+	Path  string `json:"path,omitempty"`
+	Value any    `json:"value,omitempty"`
+}
+
+// normalize gives each attribute its own operation, and drops those that
+// applySCIM doesn't use. The library refuses all of a PATCH for a mistake in
+// one attribute, which would keep somebody who left active.
+func (p *scimPatch) normalize() {
+	if len(p.Operations) == 0 {
+		return
+	}
+	var used []scimPatchOperation
+	for _, whole := range p.Operations {
+		for _, op := range whole.split() {
+			op.Path = shortSCIMName(op.Path)
+			switch {
+			case strings.EqualFold(op.Path, scimActive):
+				op.Value = scimBool(op.Value)
+			case op.Path == "", strings.EqualFold(op.Path, scimUserName), strings.EqualFold(op.Path, scimExternalID):
+			default:
+				continue
+			}
+			used = append(used, op)
+		}
+	}
+	if len(used) == 0 {
+		// The library needs at least one operation.
+		used = []scimPatchOperation{{Op: "replace", Path: scimDisplayName, Value: "unused"}}
+	}
+	p.Operations = used
+}
+
+// split returns an operation for each attribute in o's value if o has no
+// path. If they aren't directly in the value, it returns o for Patch to refuse.
+func (o scimPatchOperation) split() []scimPatchOperation {
+	attributes, ok := o.Value.(map[string]any)
+	if o.Path != "" || !ok || strings.EqualFold(o.Op, "remove") {
+		return []scimPatchOperation{o}
+	}
+	var operations []scimPatchOperation
+	for name, value := range attributes {
+		if strings.EqualFold(name, schema.CoreUserSchema().ID) {
+			return []scimPatchOperation{o}
+		}
+		operations = append(operations, scimPatchOperation{Op: o.Op, Path: name, Value: value})
+	}
+	return operations
+}
+
+// shortSCIMName returns name without the core user schema's prefix.
+func shortSCIMName(name string) string {
+	prefix := schema.CoreUserSchema().ID + ":"
+	if len(name) > len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+		return name[len(prefix):]
+	}
+	return name
+}
+
+// scimBool returns the boolean that value spells, or else value.
+func scimBool(value any) any {
+	s, _ := value.(string)
+	switch strings.ToLower(s) {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	return value
 }
 
 func (h *Handlers) writeSCIMError(w http.ResponseWriter, scimErr scimerrors.ScimError) {
@@ -143,6 +259,15 @@ func scimConflict(detail string) error {
 
 func scimInvalid(detail string) error {
 	return scimerrors.ScimError{Status: http.StatusBadRequest, ScimType: scimerrors.ScimTypeInvalidValue, Detail: detail}
+}
+
+// directoryUserID returns id as provider's logins have it. Microsoft's IDs are
+// the same in either case, but logins have them in lower case.
+func directoryUserID(provider, id string) string {
+	if provider == auth.MicrosoftProviderName {
+		return strings.ToLower(id)
+	}
+	return id
 }
 
 // scimUsers implements scim.ResourceHandler. The directory's users are the
@@ -180,8 +305,13 @@ func (s scimUsers) Create(r *http.Request, attributes scim.ResourceAttributes) (
 
 func (s scimUsers) create(ctx context.Context, d scimDirectory, attributes scim.ResourceAttributes) (sqlcgen.User, error) {
 	id, _ := attributes[scimExternalID].(string)
+	id = directoryUserID(d.provider, id)
 	if id == "" {
 		return sqlcgen.User{}, scimInvalid("externalId is required, and must be the user's ID at the login provider")
+	}
+	// Entra sends another attribute by default, which nobody signs in with.
+	if d.provider == auth.MicrosoftProviderName && !auth.IsMicrosoftObjectID(id) {
+		return sqlcgen.User{}, scimInvalid("externalId must be the user's object ID, map objectId to externalId in Entra's attribute mappings")
 	}
 	u, err := s.h.queries.GetUserByProvider(ctx, sqlcgen.GetUserByProviderParams{Provider: d.provider, ProviderUserID: id})
 	if err == nil {
@@ -198,7 +328,7 @@ func (s scimUsers) create(ctx context.Context, d scimDirectory, attributes scim.
 		return sqlcgen.User{}, err
 	}
 
-	u = sqlcgen.User{ProviderUserID: id}
+	u = sqlcgen.User{Provider: d.provider, ProviderUserID: id}
 	if err := applySCIM(&u, attributes); err != nil {
 		return sqlcgen.User{}, err
 	}
@@ -285,7 +415,7 @@ func applySCIM(u *sqlcgen.User, attributes map[string]any) error {
 			u.DirectoryInactive = boolToInt64(!active)
 		case strings.EqualFold(name, scimExternalID):
 			// It decides who can sign in to the account.
-			if id, _ := value.(string); id != "" && id != u.ProviderUserID {
+			if id, _ := value.(string); id != "" && directoryUserID(u.Provider, id) != u.ProviderUserID {
 				return scimerrors.ScimError{Status: http.StatusBadRequest, ScimType: scimerrors.ScimTypeMutability, Detail: "externalId can't be changed"}
 			}
 		}
@@ -392,15 +522,12 @@ func (s scimUsers) Replace(r *http.Request, id string, attributes scim.ResourceA
 func (s scimUsers) Patch(r *http.Request, id string, operations []scim.PatchOperation) (scim.Resource, error) {
 	var changes []map[string]any
 	for _, op := range operations {
-		switch {
-		case op.Path == nil:
-			attributes, _ := op.Value.(map[string]any)
-			changes = append(changes, attributes)
-		case op.Path.ValueExpression == nil && op.Path.SubAttribute == nil:
-			// Removing an attribute has a nil value, which applySCIM refuses
-			// for the required ones.
-			changes = append(changes, map[string]any{op.Path.AttributePath.AttributeName: op.Value})
+		if op.Path == nil {
+			return scim.Resource{}, scimInvalid("attributes must be directly in the value")
 		}
+		// Removing an attribute has a nil value, which applySCIM refuses for
+		// the required ones.
+		changes = append(changes, map[string]any{op.Path.AttributePath.AttributeName: op.Value})
 	}
 	return s.update(r, id, changes...)
 }
@@ -475,7 +602,7 @@ func (s scimUsers) find(ctx context.Context, d scimDirectory, expression filter.
 	case strings.EqualFold(attribute, scimUserName):
 		u, err = s.h.queries.GetDirectoryUserByUserName(ctx, sqlcgen.GetDirectoryUserByUserNameParams{OrganizationID: d.org.ID, DirectoryUserName: value})
 	case strings.EqualFold(attribute, scimExternalID):
-		u, err = s.h.queries.GetUserByProvider(ctx, sqlcgen.GetUserByProviderParams{Provider: d.provider, ProviderUserID: value})
+		u, err = s.h.queries.GetUserByProvider(ctx, sqlcgen.GetUserByProviderParams{Provider: d.provider, ProviderUserID: directoryUserID(d.provider, value)})
 	case strings.EqualFold(attribute, schema.CommonAttributeID):
 		u, err = s.h.queries.GetDirectoryUser(ctx, sqlcgen.GetDirectoryUserParams{OrganizationID: d.org.ID, ID: value})
 	default:

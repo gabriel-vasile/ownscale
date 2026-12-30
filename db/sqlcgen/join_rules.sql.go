@@ -10,22 +10,26 @@ import (
 )
 
 const createJoinRule = `-- name: CreateJoinRule :one
-INSERT INTO org_join_rules (provider, match_value, organization_id, role)
-VALUES (?, ?, ?, ?)
-RETURNING provider, match_value, organization_id, role, created_at
+INSERT INTO org_join_rules (provider, match_value, tenant_id, organization_id, role)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT DO NOTHING
+RETURNING provider, match_value, organization_id, role, created_at, tenant_id
 `
 
 type CreateJoinRuleParams struct {
 	Provider       string
 	MatchValue     string
+	TenantID       string
 	OrganizationID string
 	Role           string
 }
 
+// Returns no rows if the domain or the tenant has a rule already.
 func (q *Queries) CreateJoinRule(ctx context.Context, arg CreateJoinRuleParams) (OrgJoinRule, error) {
 	row := q.db.QueryRowContext(ctx, createJoinRule,
 		arg.Provider,
 		arg.MatchValue,
+		arg.TenantID,
 		arg.OrganizationID,
 		arg.Role,
 	)
@@ -36,6 +40,7 @@ func (q *Queries) CreateJoinRule(ctx context.Context, arg CreateJoinRuleParams) 
 		&i.OrganizationID,
 		&i.Role,
 		&i.CreatedAt,
+		&i.TenantID,
 	)
 	return i, err
 }
@@ -59,45 +64,8 @@ func (q *Queries) DeleteJoinRule(ctx context.Context, arg DeleteJoinRuleParams) 
 	return result.RowsAffected()
 }
 
-const deleteJoinRulesExceptDomain = `-- name: DeleteJoinRulesExceptDomain :exec
-DELETE FROM org_join_rules
-WHERE organization_id = ? AND match_value != ?
-`
-
-type DeleteJoinRulesExceptDomainParams struct {
-	OrganizationID string
-	MatchValue     string
-}
-
-func (q *Queries) DeleteJoinRulesExceptDomain(ctx context.Context, arg DeleteJoinRulesExceptDomainParams) error {
-	_, err := q.db.ExecContext(ctx, deleteJoinRulesExceptDomain, arg.OrganizationID, arg.MatchValue)
-	return err
-}
-
-const getJoinRule = `-- name: GetJoinRule :one
-SELECT provider, match_value, organization_id, role, created_at FROM org_join_rules WHERE provider = ? AND match_value = ?
-`
-
-type GetJoinRuleParams struct {
-	Provider   string
-	MatchValue string
-}
-
-func (q *Queries) GetJoinRule(ctx context.Context, arg GetJoinRuleParams) (OrgJoinRule, error) {
-	row := q.db.QueryRowContext(ctx, getJoinRule, arg.Provider, arg.MatchValue)
-	var i OrgJoinRule
-	err := row.Scan(
-		&i.Provider,
-		&i.MatchValue,
-		&i.OrganizationID,
-		&i.Role,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const listJoinRulesByOrganization = `-- name: ListJoinRulesByOrganization :many
-SELECT provider, match_value, organization_id, role, created_at FROM org_join_rules WHERE organization_id = ? ORDER BY created_at
+SELECT provider, match_value, organization_id, role, created_at, tenant_id FROM org_join_rules WHERE organization_id = ? ORDER BY created_at
 `
 
 func (q *Queries) ListJoinRulesByOrganization(ctx context.Context, organizationID string) ([]OrgJoinRule, error) {
@@ -115,6 +83,7 @@ func (q *Queries) ListJoinRulesByOrganization(ctx context.Context, organizationI
 			&i.OrganizationID,
 			&i.Role,
 			&i.CreatedAt,
+			&i.TenantID,
 		); err != nil {
 			return nil, err
 		}
@@ -127,4 +96,33 @@ func (q *Queries) ListJoinRulesByOrganization(ctx context.Context, organizationI
 		return nil, err
 	}
 	return items, nil
+}
+
+const matchJoinRule = `-- name: MatchJoinRule :one
+SELECT provider, match_value, organization_id, role, created_at, tenant_id FROM org_join_rules
+WHERE provider = ?1 AND (
+    (tenant_id = '' AND match_value = ?2)
+    OR (tenant_id != '' AND tenant_id = ?3)
+)
+`
+
+type MatchJoinRuleParams struct {
+	Provider string
+	Domain   string
+	TenantID string
+}
+
+// The rule that lets in a login from the given company.
+func (q *Queries) MatchJoinRule(ctx context.Context, arg MatchJoinRuleParams) (OrgJoinRule, error) {
+	row := q.db.QueryRowContext(ctx, matchJoinRule, arg.Provider, arg.Domain, arg.TenantID)
+	var i OrgJoinRule
+	err := row.Scan(
+		&i.Provider,
+		&i.MatchValue,
+		&i.OrganizationID,
+		&i.Role,
+		&i.CreatedAt,
+		&i.TenantID,
+	)
+	return i, err
 }

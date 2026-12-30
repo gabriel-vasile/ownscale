@@ -37,8 +37,8 @@ export default function DirectoryCard() {
       <div className="card-body">
         <h2 className="card-title text-base">Directory sync</h2>
         <p className="text-sm text-base-content/70">
-          Connect Okta with SCIM. People it lists become members right away, and people it
-          deactivates are suspended here.{' '}
+          Connect Okta or Microsoft Entra ID with SCIM. People it lists become members right away,
+          and people it deactivates are suspended here.{' '}
           <a
             className="link"
             href={docPageURL('use-cases/directory-sync')}

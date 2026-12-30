@@ -53,8 +53,14 @@ func dropUnusedDirectory(ctx context.Context, q *sqlcgen.Queries, orgID string) 
 	return dropDirectory(ctx, q, orgID)
 }
 
+// supportsDirectory reports whether provider's logins have the same user IDs
+// as a directory that speaks SCIM.
+func supportsDirectory(provider string) bool {
+	return auth.IsUpstreamOIDCProvider(provider) || provider == auth.MicrosoftProviderName
+}
+
 // directoryProviders returns the login providers whose directory orgID can
-// connect: the SSO ones it has auto-join on for, which proves the company.
+// connect: those it has auto-join on for, which proves the company.
 func directoryProviders(ctx context.Context, q *sqlcgen.Queries, orgID string) ([]string, error) {
 	rules, err := q.ListJoinRulesByOrganization(ctx, orgID)
 	if err != nil {
@@ -62,7 +68,7 @@ func directoryProviders(ctx context.Context, q *sqlcgen.Queries, orgID string) (
 	}
 	var providers []string
 	for _, r := range rules {
-		if auth.IsUpstreamOIDCProvider(r.Provider) && !slices.Contains(providers, r.Provider) {
+		if supportsDirectory(r.Provider) && !slices.Contains(providers, r.Provider) {
 			providers = append(providers, r.Provider)
 		}
 	}
@@ -71,6 +77,15 @@ func directoryProviders(ctx context.Context, q *sqlcgen.Queries, orgID string) (
 
 func (h *Handlers) scimURL() string {
 	return "https://" + orgs.ConsoleDomain(h.baseDomain) + SCIMPath
+}
+
+// directoryURL returns the SCIM URL to enter in provider's directory.
+func (h *Handlers) directoryURL(provider string) string {
+	if provider == auth.MicrosoftProviderName {
+		// Entra reads this flag and then sends PATCH requests as SCIM defines them.
+		return h.scimURL() + "?aadOptscim062020"
+	}
+	return h.scimURL()
 }
 
 // directoryManager is callerAndOrg for endpoints only managers may use.
@@ -92,7 +107,8 @@ type directoryResponse struct {
 	Providers []oidcProviderStatus `json:"providers"`
 	// Connected is the provider of the connected directory, if there is one.
 	Connected *oidcProviderStatus `json:"connected"`
-	URL       string              `json:"url"`
+	// URL is the connected directory's SCIM URL.
+	URL string `json:"url"`
 	// LastSyncAt is empty until the directory's first request.
 	LastSyncAt string `json:"lastSyncAt"`
 	Users      int64  `json:"users"`
@@ -120,9 +136,12 @@ func (h *Handlers) GetDirectory(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, res)
 }
 
-// providerStatus returns the SSO provider name with the label its login
+// providerStatus returns the login provider name with the label its login
 // button has.
 func (h *Handlers) providerStatus(name string) oidcProviderStatus {
+	if name == auth.MicrosoftProviderName {
+		return oidcProviderStatus{Name: name, Label: "Microsoft"}
+	}
 	for _, p := range h.authProviders.OIDC {
 		if p.Name == name {
 			return p
@@ -132,7 +151,7 @@ func (h *Handlers) providerStatus(name string) oidcProviderStatus {
 }
 
 func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directoryResponse, error) {
-	res := directoryResponse{URL: h.scimURL(), Providers: []oidcProviderStatus{}, Unmatched: []directoryMember{}}
+	res := directoryResponse{Providers: []oidcProviderStatus{}, Unmatched: []directoryMember{}}
 	providers, err := directoryProviders(ctx, h.queries.Queries, orgID)
 	if err != nil {
 		return res, err
@@ -149,6 +168,7 @@ func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directo
 	}
 	connected := h.providerStatus(conn.Provider)
 	res.Connected = &connected
+	res.URL = h.directoryURL(conn.Provider)
 	if conn.LastSyncAt.Valid {
 		res.LastSyncAt = conn.LastSyncAt.Time.Format(time.RFC3339)
 	}
@@ -188,13 +208,13 @@ func (h *Handlers) CreateDirectoryToken(w http.ResponseWriter, r *http.Request) 
 	err := h.setDirectoryToken(r.Context(), org.ID, req.Provider, hashDirectoryToken(token))
 	switch {
 	case errors.Is(err, errNoDirectoryProvider):
-		h.writeError(w, http.StatusBadRequest, "turn on auto-join for this SSO provider first")
+		h.writeError(w, http.StatusBadRequest, "turn on auto-join for this login provider first")
 	case errors.Is(err, errOtherDirectory):
 		h.writeError(w, http.StatusConflict, "disconnect the current directory first")
 	case err != nil:
 		h.serverError(w, r, err)
 	default:
-		h.writeJSON(w, http.StatusCreated, map[string]string{"token": token, "url": h.scimURL()})
+		h.writeJSON(w, http.StatusCreated, map[string]string{"token": token, "url": h.directoryURL(req.Provider)})
 	}
 }
 

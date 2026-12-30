@@ -434,7 +434,8 @@ export function completePendingSignUp(choice: SignUpChoice) {
 }
 
 // JoinRule lets anyone whose login proves domain through provider sign up
-// into the organization, pending approval.
+// into the organization, pending approval. Microsoft rules let in the whole
+// tenant, and domain only names it.
 export interface JoinRule {
   provider: string
   domain: string
@@ -444,8 +445,7 @@ export interface JoinRule {
 
 export interface JoinRulesResponse {
   rules: JoinRule[]
-  // The rule the caller may add, if any: their own login's domain, when it's
-  // also the owner's.
+  // The rule the caller may add, if any: when they're at the owner's company.
   claimable: JoinRule | null
   // The company domain of the owner's login, or '' if it proves none.
   ownerDomain: string
@@ -474,7 +474,7 @@ export interface DirectoryProvider {
 // Directory is the company directory that adds the organization's members and
 // suspends the ones who leave.
 export interface Directory {
-  // The SSO providers whose directory can be connected.
+  // The login providers whose directory can be connected.
   providers: DirectoryProvider[]
   // The connected directory's provider, if there is one.
   connected: DirectoryProvider | null

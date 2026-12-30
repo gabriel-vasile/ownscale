@@ -89,7 +89,7 @@ organization's owner, which comes from how the owner signs in:
 | Login | Company |
 | --- | --- |
 | Google | The Google Workspace domain. Personal Gmail accounts never match. |
-| Microsoft | The domain of the work or school account's sign-in name, when the company verified it with Microsoft. Personal accounts and `onmicrosoft.com` domains never match. |
+| Microsoft | The Microsoft Entra tenant of the work or school account, at any of its domains. Personal and guest accounts never match. |
 | SSO (OIDC) | The email domain, when the provider marks the email as verified. Public email domains such as `gmail.com` never match. |
 
 The first time a colleague signs in, Ownscale shows them your organization's
@@ -112,22 +112,20 @@ sign in.
   can't turn auto-join on or join through it; invite them instead.
 - **Each login provider is separate.** Turning it on for Google doesn't let in
   Microsoft accounts at the same domain. An admin who signs in with Microsoft
-  has to turn it on for those.
+  has to turn it on for those, and must sign in at the same domain as the owner
+  if the owner uses another provider.
 - **The owner needs a company login.** An organization owned by a personal
   account, such as `gmail.com`, or by a GitHub or passkey account
-  can't use auto-join, even if an admin has a company login. Transfer
-  ownership to someone with a company login first.
+  can't use auto-join, even if an admin has a company login. Transfer ownership
+  to someone with a company login first.
 - **Transferring ownership can turn it off.** Auto-join stays on only if the
   new owner is at the same company. Members who already joined stay.
 - **Public domains emails can't auto-join.** Ownscale has a list of public and
   disposable email domains. A new user from one of these domains will not
   auto-join existing organizations.
 - **One company, one organization.** An admin can turn it on only while signed
-  in with a login at the owner's company, and each company can auto-join only
-  one organization.
-- **Sign in again after upgrading.** Owners and admins who signed in before
-  auto-join supported their login must sign in once more before the option
-  appears.
+  in with a login at the owner's company, and each domain or Microsoft tenant can
+  auto-join only one organization.
 - **One account per login.** Someone who signs in with Google and then with
   SSO gets two separate accounts.
 - **A domain isn't a team.** Everyone at the company is offered the same

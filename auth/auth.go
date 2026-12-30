@@ -14,7 +14,6 @@ import (
 	"github.com/markbates/goth/gothic"
 	"github.com/markbates/goth/providers/github"
 	"github.com/markbates/goth/providers/google"
-	"github.com/markbates/goth/providers/microsoftonline"
 	"github.com/markbates/goth/providers/openidConnect"
 )
 
@@ -98,7 +97,7 @@ func RegisterGoogle(clientID, clientSecret, callbackURL string) (err error) {
 
 func RegisterMicrosoft(clientID, clientSecret, callbackURL string) (err error) {
 	defer derrors.Wrap(&err, "auth.RegisterMicrosoft(%s)", clientID)
-	provider := microsoftonline.New(clientID, clientSecret, callbackURL)
+	provider := newMicrosoftProvider(clientID, clientSecret, callbackURL)
 	provider.SetName(MicrosoftProviderName)
 
 	goth.UseProviders(provider)

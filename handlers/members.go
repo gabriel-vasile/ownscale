@@ -334,10 +334,7 @@ func (h *Handlers) swapOwner(ctx context.Context, ownerID string, newOwner sqlcg
 	if err := q.UpdateUserRole(ctx, sqlcgen.UpdateUserRoleParams{Role: RoleAdmin, ID: ownerID}); err != nil {
 		return err
 	}
-	if err := q.DeleteJoinRulesExceptDomain(ctx, sqlcgen.DeleteJoinRulesExceptDomainParams{
-		OrganizationID: newOwner.OrganizationID,
-		MatchValue:     newOwner.JoinKey,
-	}); err != nil {
+	if err := dropOtherCompaniesRules(ctx, q, newOwner); err != nil {
 		return err
 	}
 	if err := dropUnusedDirectory(ctx, q, newOwner.OrganizationID); err != nil {

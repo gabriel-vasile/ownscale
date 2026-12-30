@@ -408,11 +408,14 @@ func TestCreateDirectoryToken(t *testing.T) {
 		connected  string
 		provider   string
 		wantStatus int
+		// wantFlag is what the SCIM URL ends with after its path.
+		wantFlag string
 	}{
 		{name: "member", role: RoleMember, rules: []string{oidc1}, provider: oidc1, wantStatus: http.StatusForbidden},
 		{name: "without auto-join", role: RoleOwner, provider: oidc1, wantStatus: http.StatusBadRequest},
 		{name: "auto-join for another provider", role: RoleOwner, rules: []string{oidc2}, provider: oidc1, wantStatus: http.StatusBadRequest},
 		{name: "not an SSO provider", role: RoleOwner, rules: []string{"google"}, provider: "google", wantStatus: http.StatusBadRequest},
+		{name: "microsoft", role: RoleOwner, rules: []string{"microsoft"}, provider: "microsoft", wantStatus: http.StatusCreated, wantFlag: "?aadOptscim062020"},
 		{name: "the chosen one of two", role: RoleOwner, rules: []string{oidc1, oidc2}, provider: oidc2, wantStatus: http.StatusCreated},
 		{name: "new token", role: RoleOwner, rules: []string{oidc1, oidc2}, connected: oidc2, provider: oidc2, wantStatus: http.StatusCreated},
 		{name: "another one is connected", role: RoleOwner, rules: []string{oidc1, oidc2}, connected: oidc1, provider: oidc2, wantStatus: http.StatusConflict},
@@ -443,8 +446,18 @@ func TestCreateDirectoryToken(t *testing.T) {
 			if rec.Code != http.StatusCreated {
 				return
 			}
-			if res := getDirectory(t, h, users[0]); res.Connected == nil || res.Connected.Name != tt.provider || len(res.Providers) != len(tt.rules) {
+			res := getDirectory(t, h, users[0])
+			if res.Connected == nil || res.Connected.Name != tt.provider || len(res.Providers) != len(tt.rules) {
 				t.Errorf("directory = %+v, want %s connected", res, tt.provider)
+			}
+			var created struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+				t.Fatal(err)
+			}
+			if want := h.scimURL() + tt.wantFlag; created.URL != want || res.URL != want {
+				t.Errorf("SCIM URL = %q when created and %q later, want %q", created.URL, res.URL, want)
 			}
 		})
 	}

@@ -351,10 +351,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	if err := h.addVerifiedDomains(ctx, gothUser); err != nil {
-		h.writeLoginErrorPage(w, r, signInFailedTitle, next, fmt.Errorf("%w: %w", errProviderSignIn, err))
-		return
-	}
+	employer := loginCompany(gothUser)
 	params := sqlcgen.CreateUserParams{
 		ID:             xid.New().String(),
 		Provider:       gothUser.Provider,
@@ -363,7 +360,8 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 		Name:           gothUser.Name,
 		AvatarUrl:      gothUser.AvatarURL,
 		EmailVerified:  boolToInt64(emailVerifiedFromGothUser(gothUser)),
-		JoinKey:        joinKey(gothUser),
+		JoinKey:        employer.domain,
+		TenantID:       employer.tenantID,
 	}
 	user, err := h.existingUser(ctx, params)
 	switch {
@@ -377,6 +375,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			if ok {
 				if err := h.askToJoin(w, r, pendingSignUp{
 					params:         params,
+					domain:         rule.MatchValue,
 					organizationID: rule.OrganizationID,
 				}); err != nil {
 					h.writeLoginErrorPage(w, r, signInFailedTitle, next, err)
@@ -400,6 +399,7 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 			AvatarUrl:     params.AvatarUrl,
 			EmailVerified: params.EmailVerified,
 			JoinKey:       params.JoinKey,
+			TenantID:      params.TenantID,
 			ID:            user.ID,
 		}); updErr != nil {
 			h.logger.Error("update user profile", "error", updErr)

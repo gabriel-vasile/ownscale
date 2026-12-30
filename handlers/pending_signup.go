@@ -32,6 +32,8 @@ var errJoinRuleGone = errors.New("join rule no longer applies")
 // until the person chooses between that organization and their own.
 type pendingSignUp struct {
 	params sqlcgen.CreateUserParams
+	// domain is the matching rule's.
+	domain string
 	// organizationID is the organization shown to the person, so a rule
 	// that changes hands meanwhile can't send them to another one.
 	organizationID string
@@ -39,12 +41,10 @@ type pendingSignUp struct {
 
 // matchingJoinRule returns the join rule matching params' login, if any.
 func (h *Handlers) matchingJoinRule(ctx context.Context, params sqlcgen.CreateUserParams) (rule sqlcgen.OrgJoinRule, ok bool, err error) {
-	if params.JoinKey == "" {
-		return sqlcgen.OrgJoinRule{}, false, nil
-	}
-	rule, err = h.queries.GetJoinRule(ctx, sqlcgen.GetJoinRuleParams{
-		Provider:   params.Provider,
-		MatchValue: params.JoinKey,
+	rule, err = h.queries.MatchJoinRule(ctx, sqlcgen.MatchJoinRuleParams{
+		Provider: params.Provider,
+		Domain:   params.JoinKey,
+		TenantID: params.TenantID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return sqlcgen.OrgJoinRule{}, false, nil
@@ -123,7 +123,7 @@ func (h *Handlers) GetPendingSignUp(w http.ResponseWriter, r *http.Request) {
 	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"email":              p.params.Email,
-		"domain":             p.params.JoinKey,
+		"domain":             p.domain,
 		"organizationDomain": org.Subdomain + "." + h.baseDomain,
 		"owners":             owners,
 	})
@@ -155,7 +155,7 @@ func (h *Handlers) CompletePendingSignUp(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		restore()
 		if errors.Is(err, errJoinRuleGone) {
-			h.writeError(w, http.StatusGone, "this organization no longer accepts people from "+p.params.JoinKey)
+			h.writeError(w, http.StatusGone, "this organization no longer accepts people from "+p.domain)
 			return
 		}
 		h.writeLoginError(w, r, err)

@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,16 +18,16 @@ import (
 	"github.com/rs/xid"
 )
 
-func TestJoinKey(t *testing.T) {
+func TestLoginCompany(t *testing.T) {
 	tests := []struct {
 		name string
 		user goth.User
-		want string
+		want company
 	}{
 		{
 			name: "google workspace",
 			user: goth.User{Provider: "google", Email: "a@acme.com", RawData: map[string]any{"hd": "Acme.com", "verified_email": true}},
-			want: "acme.com",
+			want: company{domain: "acme.com"},
 		},
 		{
 			name: "google consumer account with a company address",
@@ -37,7 +36,7 @@ func TestJoinKey(t *testing.T) {
 		{
 			name: "oidc verified",
 			user: goth.User{Provider: "oidc1", Email: "a@Acme.com", RawData: map[string]any{"email_verified": true}},
-			want: "acme.com",
+			want: company{domain: "acme.com"},
 		},
 		{
 			name: "oidc public email domain",
@@ -61,29 +60,25 @@ func TestJoinKey(t *testing.T) {
 		},
 		{
 			name: "microsoft work account",
-			user: goth.User{Provider: "microsoft", RawData: map[string]any{"userPrincipalName": "a@Acme.com", "verifiedDomains": []string{"acme.onmicrosoft.com", "ACME.com"}}},
-			want: "acme.com",
-		},
-		{
-			name: "microsoft personal account with a company address",
-			user: goth.User{Provider: "microsoft", Email: "a@acme.com", RawData: map[string]any{"userPrincipalName": "a@acme.com"}},
+			user: goth.User{Provider: "microsoft", RawData: map[string]any{"userPrincipalName": "a@Acme.com", "tid": acmeTenant}},
+			want: company{domain: "acme.com", tenantID: acmeTenant},
 		},
 		{
 			name: "microsoft email at another company",
-			user: goth.User{Provider: "microsoft", Email: "ceo@acme.com", RawData: map[string]any{"userPrincipalName": "a@evil.com", "verifiedDomains": []string{"evil.com"}}},
-			want: "evil.com",
+			user: goth.User{Provider: "microsoft", Email: "ceo@acme.com", RawData: map[string]any{"userPrincipalName": "a@evil.com", "tid": otherTenant}},
+			want: company{domain: "evil.com", tenantID: otherTenant},
 		},
 		{
-			name: "microsoft unverified domain",
-			user: goth.User{Provider: "microsoft", RawData: map[string]any{"userPrincipalName": "a@acme.com", "verifiedDomains": []string{"other.com"}}},
+			name: "microsoft personal account with a company address",
+			user: goth.User{Provider: "microsoft", Email: "a@acme.com", RawData: map[string]any{"userPrincipalName": "a@acme.com", "tid": auth.MicrosoftPersonalTenantID}},
 		},
 		{
 			name: "microsoft guest",
-			user: goth.User{Provider: "microsoft", RawData: map[string]any{"userPrincipalName": "a_gmail.com#EXT#@acme.onmicrosoft.com", "verifiedDomains": []string{"acme.onmicrosoft.com"}}},
+			user: goth.User{Provider: "microsoft", RawData: map[string]any{"userPrincipalName": "a_evil.com#ext#@acme.onmicrosoft.com", "tid": acmeTenant}},
 		},
 		{
-			name: "microsoft without a sign-in name",
-			user: goth.User{Provider: "microsoft", RawData: map[string]any{"verifiedDomains": []string{""}}},
+			name: "microsoft without a tenant",
+			user: goth.User{Provider: "microsoft", RawData: map[string]any{"userPrincipalName": "a@acme.com"}},
 		},
 		{
 			name: "github",
@@ -92,89 +87,8 @@ func TestJoinKey(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := joinKey(tt.user); got != tt.want {
-				t.Errorf("joinKey() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestAuthCallbackMicrosoft verifies where a first Microsoft login lands when
-// an organization has an auto-join rule for acme.com, by what Microsoft says
-// about the person's tenant.
-func TestAuthCallbackMicrosoft(t *testing.T) {
-	const acme = `{"value":[{"verifiedDomains":[{"name":"acme.onmicrosoft.com"},{"name":"acme.com"}]}]}`
-	tests := []struct {
-		name         string
-		signInName   string
-		graphStatus  int
-		graphBody    string
-		wantStatus   int
-		wantLocation string
-		wantUser     bool
-	}{
-		{name: "colleague is asked", signInName: "new@acme.com", graphStatus: http.StatusOK, graphBody: acme, wantStatus: http.StatusSeeOther, wantLocation: joinPath},
-		{name: "personal account", signInName: "new@acme.com", graphStatus: http.StatusForbidden, wantStatus: http.StatusSeeOther, wantLocation: "/", wantUser: true},
-		{name: "personal account without organizations", signInName: "new@acme.com", graphStatus: http.StatusOK, graphBody: `{"value":[]}`, wantStatus: http.StatusSeeOther, wantLocation: "/", wantUser: true},
-		{name: "public domain doesn't need Microsoft's answer", signInName: "new@outlook.com", graphStatus: http.StatusInternalServerError, wantStatus: http.StatusSeeOther, wantLocation: "/", wantUser: true},
-		{name: "Microsoft is down", signInName: "new@acme.com", graphStatus: http.StatusServiceUnavailable, wantStatus: http.StatusBadRequest},
-		{name: "Microsoft is throttling", signInName: "new@acme.com", graphStatus: http.StatusTooManyRequests, wantStatus: http.StatusBadRequest},
-		{name: "malformed answer", signInName: "new@acme.com", graphStatus: http.StatusOK, graphBody: "<html>", wantStatus: http.StatusBadRequest},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			setupSessions()
-			h, queries := newTestHandlers(t)
-			graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/organization" || r.Header.Get("Authorization") != "Bearer token" {
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-				w.WriteHeader(tt.graphStatus)
-				_, _ = w.Write([]byte(tt.graphBody))
-			}))
-			t.Cleanup(graph.Close)
-			h.graphURL = graph.URL
-			owner := createOwner(t, h)
-			if _, err := queries.CreateJoinRule(t.Context(), sqlcgen.CreateJoinRuleParams{
-				Provider:       "microsoft",
-				MatchValue:     "acme.com",
-				OrganizationID: owner.OrganizationID,
-				Role:           RoleMember,
-			}); err != nil {
-				t.Fatalf("CreateJoinRule: %v", err)
-			}
-
-			orig := gothic.CompleteUserAuth
-			t.Cleanup(func() { gothic.CompleteUserAuth = orig })
-			gothic.CompleteUserAuth = func(http.ResponseWriter, *http.Request) (goth.User, error) {
-				return goth.User{
-					Provider:    "microsoft",
-					UserID:      "new-user-id",
-					Email:       tt.signInName,
-					Name:        "New",
-					AccessToken: "token",
-					RawData:     map[string]any{"userPrincipalName": tt.signInName},
-				}, nil
-			}
-
-			rec := httptest.NewRecorder()
-			h.AuthCallback(rec, httptest.NewRequest(http.MethodGet, "/auth/microsoft/callback", nil))
-			if rec.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tt.wantStatus, rec.Body)
-			}
-			if got := rec.Header().Get("Location"); got != tt.wantLocation {
-				t.Errorf("Location = %q, want %q", got, tt.wantLocation)
-			}
-			_, err := queries.GetUserByProvider(t.Context(), sqlcgen.GetUserByProviderParams{
-				Provider:       "microsoft",
-				ProviderUserID: "new-user-id",
-			})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				t.Fatalf("GetUserByProvider: %v", err)
-			}
-			if got := err == nil; got != tt.wantUser {
-				t.Errorf("account created = %v, want %v", got, tt.wantUser)
+			if got := loginCompany(tt.user); got != tt.want {
+				t.Errorf("loginCompany() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
@@ -409,7 +323,7 @@ func TestDeleteJoinRule(t *testing.T) {
 			}
 		})
 	}
-	if _, err := h.queries.GetJoinRule(t.Context(), sqlcgen.GetJoinRuleParams{Provider: "oidc1", MatchValue: "acme.com." + other.ID}); err != nil {
+	if _, err := h.queries.MatchJoinRule(t.Context(), sqlcgen.MatchJoinRuleParams{Provider: "oidc1", Domain: "acme.com." + other.ID}); err != nil {
 		t.Errorf("other org's rule: %v, want it kept", err)
 	}
 }

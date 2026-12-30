@@ -61,6 +61,7 @@ type OrgJoinRule struct {
 	OrganizationID string
 	Role           string
 	CreatedAt      time.Time
+	TenantID       string
 }
 
 type Organization struct {
@@ -101,6 +102,7 @@ type User struct {
 	DirectoryUserName string
 	DirectoryInactive int64
 	Suspended         int64
+	TenantID          string `json:"-"`
 }
 
 type WebauthnCredential struct {

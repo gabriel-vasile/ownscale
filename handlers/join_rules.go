@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,30 +14,58 @@ import (
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 )
 
-// joinKey returns the company a login proves, matched against join rules,
-// or "" if it proves none. Email domains alone aren't trusted: a Google
-// account can have any verified address, so Google uses the Workspace
-// domain (hd), which consumer accounts don't have. A Microsoft tenant can
-// give its users any email address, so Microsoft uses the sign-in name, at a
-// domain the tenant verified.
-func joinKey(u goth.User) string {
+// company identifies the company behind a login or a join rule.
+type company struct {
+	domain string
+	// tenantID is only known for Microsoft.
+	tenantID string
+}
+
+func (c company) is(other company) bool {
+	if c.tenantID != "" && other.tenantID != "" {
+		return c.tenantID == other.tenantID
+	}
+	return c.domain != "" && c.domain == other.domain
+}
+
+func companyOfUser(u sqlcgen.User) company {
+	return company{domain: u.JoinKey, tenantID: u.TenantID}
+}
+
+func companyOfRule(r sqlcgen.OrgJoinRule) company {
+	return company{domain: r.MatchValue, tenantID: r.TenantID}
+}
+
+// loginCompany returns the company a login proves, matched against join
+// rules, or an empty one if it proves none. Email domains alone aren't
+// trusted: a Google account can have any verified address, so Google uses the
+// Workspace domain (hd), which consumer accounts don't have. A Microsoft
+// tenant can give its users any email address, so Microsoft uses the tenant
+// and the sign-in name, at a domain the tenant verified.
+func loginCompany(u goth.User) company {
 	switch {
-	case u.Provider == "google":
+	case u.Provider == auth.GoogleProviderName:
 		hd, _ := u.RawData["hd"].(string)
-		return strings.ToLower(hd)
+		return company{domain: strings.ToLower(hd)}
 	case auth.IsUpstreamOIDCProvider(u.Provider):
 		if verified, _ := u.RawData["email_verified"].(bool); !verified {
-			return ""
+			return company{}
 		}
-		return companyDomain(u.Email)
+		return company{domain: companyDomain(u.Email)}
 	case u.Provider == auth.MicrosoftProviderName:
-		domain := microsoftDomain(u)
-		verified, _ := u.RawData[verifiedDomainsKey].([]string)
-		if slices.ContainsFunc(verified, func(d string) bool { return strings.EqualFold(d, domain) }) {
-			return domain
+		tenantID, _ := u.RawData[auth.MicrosoftTenantKey].(string)
+		if tenantID == "" || tenantID == auth.MicrosoftPersonalTenantID {
+			return company{}
 		}
+		name, _ := u.RawData["userPrincipalName"].(string)
+		domain := companyDomain(name)
+		// #EXT# marks a tenant's guests, who aren't the company's people.
+		if domain == "" || strings.Contains(strings.ToUpper(name), "#EXT#") {
+			return company{}
+		}
+		return company{domain: domain, tenantID: tenantID}
 	}
-	return ""
+	return company{}
 }
 
 // companyDomain returns the domain of address, or "" if it has none or
@@ -53,37 +80,6 @@ func companyDomain(address string) string {
 		return ""
 	}
 	return domain
-}
-
-// verifiedDomainsKey is where addVerifiedDomains stores the domains in a
-// user's RawData.
-const verifiedDomainsKey = "verifiedDomains"
-
-// microsoftDomain returns the company domain of u's sign-in name, which
-// proves nothing until it's found among their tenant's verified domains.
-func microsoftDomain(u goth.User) string {
-	name, _ := u.RawData["userPrincipalName"].(string)
-	domain := companyDomain(name)
-	// Microsoft's own domain, which every tenant and its guests have.
-	if strings.HasSuffix(domain, ".onmicrosoft.com") {
-		return ""
-	}
-	return domain
-}
-
-// addVerifiedDomains adds what joinKey needs to know about a Microsoft
-// login. It fails if Microsoft can't tell, as someone taken for having no
-// company would get an organization of their own instead of their company's.
-func (h *Handlers) addVerifiedDomains(ctx context.Context, u goth.User) error {
-	if u.Provider != auth.MicrosoftProviderName || microsoftDomain(u) == "" {
-		return nil
-	}
-	domains, err := auth.MicrosoftVerifiedDomains(ctx, h.graphURL, u.AccessToken)
-	if err != nil {
-		return err
-	}
-	u.RawData[verifiedDomainsKey] = domains
-	return nil
 }
 
 // joinRule is the JSON shape of an org_join_rules row.
@@ -103,20 +99,61 @@ func toJoinRule(r sqlcgen.OrgJoinRule) joinRule {
 	}
 }
 
-// ownerDomain returns the company domain of orgID's owner, or "" if their
-// login proves none. An organization's company is its owner's, so one owned
-// by a personal account can't take in a company's people.
-func (h *Handlers) ownerDomain(ctx context.Context, orgID string) (string, error) {
-	owner, err := h.queries.GetOrganizationOwner(ctx, orgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+// claimableDomain returns the domain to name caller's auto-join rule after in
+// the organization with owner and rules, or "" if they can't have one. Caller
+// must be at the owner's company, so an organization owned by a personal
+// account can't take in a company's people. If a rule already lets in
+// caller's company, it's that rule's.
+func claimableDomain(caller, owner sqlcgen.User, rules []sqlcgen.OrgJoinRule) string {
+	if !companyOfUser(caller).is(companyOfUser(owner)) {
+		return ""
 	}
-	return owner.JoinKey, err
+	for _, r := range rules {
+		if r.Provider == caller.Provider && companyOfRule(r).is(companyOfUser(caller)) {
+			return r.MatchValue
+		}
+	}
+	return owner.JoinKey
+}
+
+// dropOtherCompaniesRules turns off auto-join in owner's organization for
+// companies that aren't owner's.
+func dropOtherCompaniesRules(ctx context.Context, q *sqlcgen.Queries, owner sqlcgen.User) error {
+	rules, err := q.ListJoinRulesByOrganization(ctx, owner.OrganizationID)
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if companyOfRule(r).is(companyOfUser(owner)) {
+			continue
+		}
+		if _, err := q.DeleteJoinRule(ctx, sqlcgen.DeleteJoinRuleParams{
+			OrganizationID: r.OrganizationID,
+			Provider:       r.Provider,
+			MatchValue:     r.MatchValue,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// joinRulesAndOwner returns orgID's join rules and owner, who is empty if it
+// has none.
+func (h *Handlers) joinRulesAndOwner(ctx context.Context, orgID string) (rules []sqlcgen.OrgJoinRule, owner sqlcgen.User, err error) {
+	rules, err = h.queries.ListJoinRulesByOrganization(ctx, orgID)
+	if err != nil {
+		return nil, sqlcgen.User{}, err
+	}
+	owner, err = h.queries.GetOrganizationOwner(ctx, orgID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, sqlcgen.User{}, err
+	}
+	return rules, owner, nil
 }
 
 // ListJoinRules handles GET /api/join-rules. Managers only. claimable is
-// the rule the caller may add: their own login's company, if it's also the
-// owner's.
+// the rule the caller may add, see claimableDomain.
 func (h *Handlers) ListJoinRules(w http.ResponseWriter, r *http.Request) {
 	caller, org, r, ok := h.callerAndOrg(w, r)
 	if !ok {
@@ -126,7 +163,7 @@ func (h *Handlers) ListJoinRules(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusForbidden, "only owners and admins can manage auto-join")
 		return
 	}
-	rows, err := h.queries.ListJoinRulesByOrganization(r.Context(), org.ID)
+	rows, owner, err := h.joinRulesAndOwner(r.Context(), org.ID)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
@@ -135,19 +172,14 @@ func (h *Handlers) ListJoinRules(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		rules = append(rules, toJoinRule(row))
 	}
-	ownerDomain, err := h.ownerDomain(r.Context(), org.ID)
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
 	var claimable *joinRule
-	if caller.JoinKey != "" && caller.JoinKey == ownerDomain {
-		claimable = &joinRule{Provider: caller.Provider, Domain: caller.JoinKey}
+	if domain := claimableDomain(*caller, owner, rows); domain != "" {
+		claimable = &joinRule{Provider: caller.Provider, Domain: domain}
 	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"rules":       rules,
 		"claimable":   claimable,
-		"ownerDomain": ownerDomain,
+		"ownerDomain": owner.JoinKey,
 	})
 }
 
@@ -168,36 +200,33 @@ func (h *Handlers) CreateJoinRule(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, "your login doesn't identify a company domain")
 		return
 	}
-	ownerDomain, err := h.ownerDomain(r.Context(), org.ID)
+	rules, owner, err := h.joinRulesAndOwner(r.Context(), org.ID)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	if caller.JoinKey != ownerDomain {
+	domain := claimableDomain(*caller, owner, rules)
+	if domain == "" {
 		h.writeError(w, http.StatusForbidden, "auto-join is only available for the company of the organization's owner")
 		return
 	}
-	existing, err := h.queries.GetJoinRule(r.Context(), sqlcgen.GetJoinRuleParams{
-		Provider:   caller.Provider,
-		MatchValue: caller.JoinKey,
-	})
-	switch {
-	case err == nil && existing.OrganizationID == org.ID:
-		h.writeJSON(w, http.StatusOK, map[string]any{"rule": toJoinRule(existing)})
-		return
-	case err == nil:
-		h.writeError(w, http.StatusConflict, "another organization already uses auto-join for "+caller.JoinKey)
-		return
-	case !errors.Is(err, sql.ErrNoRows):
-		h.serverError(w, r, err)
-		return
+	for _, r := range rules {
+		if r.Provider == caller.Provider && r.MatchValue == domain {
+			h.writeJSON(w, http.StatusOK, map[string]any{"rule": toJoinRule(r)})
+			return
+		}
 	}
 	rule, err := h.queries.CreateJoinRule(r.Context(), sqlcgen.CreateJoinRuleParams{
 		Provider:       caller.Provider,
-		MatchValue:     caller.JoinKey,
+		MatchValue:     domain,
+		TenantID:       caller.TenantID,
 		OrganizationID: org.ID,
 		Role:           RoleMember,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		h.writeError(w, http.StatusConflict, "another organization already uses auto-join for "+domain)
+		return
+	}
 	if err != nil {
 		h.serverError(w, r, err)
 		return

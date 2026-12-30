@@ -12,3 +12,5 @@ sql:
         overrides:
           - column: "users.headscale_user_id"
             go_struct_tag: 'json:"-"'
+          - column: "users.tenant_id"
+            go_struct_tag: 'json:"-"'

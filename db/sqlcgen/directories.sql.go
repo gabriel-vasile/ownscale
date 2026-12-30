@@ -23,7 +23,7 @@ func (q *Queries) CountDirectoryUsers(ctx context.Context, organizationID string
 const createDirectoryUser = `-- name: CreateDirectoryUser :one
 INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, headscale_user_id, directory_user_name, directory_inactive)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended
+RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended, tenant_id
 `
 
 type CreateDirectoryUserParams struct {
@@ -74,6 +74,7 @@ func (q *Queries) CreateDirectoryUser(ctx context.Context, arg CreateDirectoryUs
 		&i.DirectoryUserName,
 		&i.DirectoryInactive,
 		&i.Suspended,
+		&i.TenantID,
 	)
 	return i, err
 }
@@ -144,7 +145,7 @@ func (q *Queries) GetDirectoryConnectionByToken(ctx context.Context, tokenHash s
 }
 
 const getDirectoryUser = `-- name: GetDirectoryUser :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended FROM users WHERE organization_id = ? AND id = ? AND directory_user_name != ''
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended, tenant_id FROM users WHERE organization_id = ? AND id = ? AND directory_user_name != ''
 `
 
 type GetDirectoryUserParams struct {
@@ -175,12 +176,13 @@ func (q *Queries) GetDirectoryUser(ctx context.Context, arg GetDirectoryUserPara
 		&i.DirectoryUserName,
 		&i.DirectoryInactive,
 		&i.Suspended,
+		&i.TenantID,
 	)
 	return i, err
 }
 
 const getDirectoryUserByUserName = `-- name: GetDirectoryUserByUserName :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended FROM users
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended, tenant_id FROM users
 WHERE organization_id = ? AND directory_user_name = ? COLLATE NOCASE AND directory_user_name != ''
 `
 
@@ -212,12 +214,13 @@ func (q *Queries) GetDirectoryUserByUserName(ctx context.Context, arg GetDirecto
 		&i.DirectoryUserName,
 		&i.DirectoryInactive,
 		&i.Suspended,
+		&i.TenantID,
 	)
 	return i, err
 }
 
 const listDirectoryUsers = `-- name: ListDirectoryUsers :many
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended FROM users WHERE organization_id = ? AND directory_user_name != ''
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended, tenant_id FROM users WHERE organization_id = ? AND directory_user_name != ''
 ORDER BY created_at, id LIMIT ? OFFSET ?
 `
 
@@ -256,6 +259,7 @@ func (q *Queries) ListDirectoryUsers(ctx context.Context, arg ListDirectoryUsers
 			&i.DirectoryUserName,
 			&i.DirectoryInactive,
 			&i.Suspended,
+			&i.TenantID,
 		); err != nil {
 			return nil, err
 		}
@@ -271,7 +275,7 @@ func (q *Queries) ListDirectoryUsers(ctx context.Context, arg ListDirectoryUsers
 }
 
 const listMembersOutsideDirectory = `-- name: ListMembersOutsideDirectory :many
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended FROM users
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, join_key, pending_approval, suspended_by_admin, directory_user_name, directory_inactive, suspended, tenant_id FROM users
 WHERE organization_id = ? AND suspended = 0 AND directory_user_name = ''
 ORDER BY created_at
 `
@@ -306,6 +310,7 @@ func (q *Queries) ListMembersOutsideDirectory(ctx context.Context, organizationI
 			&i.DirectoryUserName,
 			&i.DirectoryInactive,
 			&i.Suspended,
+			&i.TenantID,
 		); err != nil {
 			return nil, err
 		}
