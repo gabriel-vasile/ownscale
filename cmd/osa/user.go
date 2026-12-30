@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"text/tabwriter"
 
 	"github.com/peterbourgon/ff/v4"
 
@@ -67,7 +68,9 @@ func listUsers(ctx context.Context, out io.Writer, queries *db.TxQueries) error 
 		return nil
 	}
 
-	_, _ = fmt.Fprintf(out, "%-38s %-30s %-15s %-10s %-10s %-12s %-20s %s\n",
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	const row = "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n"
+	_, _ = fmt.Fprintf(w, row,
 		"ID", "EMAIL", "ORGANIZATION", "ROLE", "PROVIDER", "HEADSCALEID", "CREATED", "LAST LOGIN")
 	for _, u := range users {
 		org := "-"
@@ -78,11 +81,11 @@ func listUsers(ctx context.Context, out io.Writer, queries *db.TxQueries) error 
 		if u.LastLoginAt.Valid {
 			lastLogin = u.LastLoginAt.Time.Format("2006-01-02 15:04:05")
 		}
-		_, _ = fmt.Fprintf(out, "%-38s %-30s %-15s %-10s %-10s %-12s %-20s %s\n",
+		_, _ = fmt.Fprintf(w, row,
 			u.ID, u.Email, org, u.Role, u.Provider, u.HeadscaleUserID,
 			u.CreatedAt.Format("2006-01-02 15:04:05"), lastLogin)
 	}
-	return nil
+	return w.Flush()
 }
 
 func newUserDeleteCommand(parent *ff.FlagSet) *ff.Command {

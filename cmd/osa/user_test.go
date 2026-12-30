@@ -47,6 +47,29 @@ func TestListUsers(t *testing.T) {
 		}
 	})
 
+	t.Run("long email keeps columns aligned", func(t *testing.T) {
+		_, queries := dbtest.New(t)
+		org := dbtest.CreateOrg(t, queries.Queries, "acme")
+		const longEmail = "alexandra.sullivan@example.test"
+		insertUser(t, queries.Queries, t.Context(), longEmail, org, "owner", "1")
+		insertUser(t, queries.Queries, t.Context(), "b@example.test", org, "member", "2")
+
+		var out strings.Builder
+		if err := listUsers(t.Context(), &out, queries); err != nil {
+			t.Fatalf("listUsers: %v", err)
+		}
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if len(lines) != 3 || !strings.Contains(out.String(), longEmail) {
+			t.Fatalf("expected both users with full email addresses, got %q", out.String())
+		}
+		want := strings.Index(lines[0], "ORGANIZATION")
+		for _, line := range lines[1:] {
+			if got := strings.LastIndex(line, org.Subdomain); got != want {
+				t.Errorf("organization starts at %d, want %d in %q", got, want, line)
+			}
+		}
+	})
+
 	t.Run("mix of users", func(t *testing.T) {
 		_, queries := dbtest.New(t)
 
