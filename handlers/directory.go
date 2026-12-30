@@ -56,7 +56,9 @@ func dropUnusedDirectory(ctx context.Context, q *sqlcgen.Queries, orgID string) 
 // supportsDirectory reports whether provider's logins have the same user IDs
 // as a directory that speaks SCIM.
 func supportsDirectory(provider string) bool {
-	return auth.IsUpstreamOIDCProvider(provider) || provider == auth.MicrosoftProviderName
+	return auth.IsUpstreamOIDCProvider(provider) ||
+		provider == auth.MicrosoftProviderName ||
+		provider == auth.GoogleProviderName
 }
 
 // directoryProviders returns the login providers whose directory orgID can
@@ -141,6 +143,9 @@ func (h *Handlers) GetDirectory(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) providerStatus(name string) oidcProviderStatus {
 	if name == auth.MicrosoftProviderName {
 		return oidcProviderStatus{Name: name, Label: "Microsoft"}
+	}
+	if name == auth.GoogleProviderName {
+		return oidcProviderStatus{Name: name, Label: "Google"}
 	}
 	for _, p := range h.authProviders.OIDC {
 		if p.Name == name {
