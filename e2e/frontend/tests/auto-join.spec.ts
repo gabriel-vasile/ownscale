@@ -171,7 +171,7 @@ test('only a company account can turn it on, in an organization its company owns
   await joinAsAdmin(ownerPage, personalPage, personal)
   await expectCannotTurnOn(
     personalPage,
-    'Only admins who sign in with a Google Workspace or SSO account at autojoin.test',
+    'Only admins who sign in with a Google Workspace, Microsoft work or SSO account at autojoin.test',
     400,
   )
   await turnOnAutoJoin(ownerPage)

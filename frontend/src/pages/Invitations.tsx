@@ -213,8 +213,11 @@ export default function Invitations() {
 // companyLabel describes who a join rule lets in, e.g. "Google Workspace
 // accounts at acme.com".
 function companyLabel(rule: JoinRule): string {
-  const accounts = rule.provider === 'google' ? 'Google Workspace accounts' : 'SSO accounts'
-  return `${accounts} at ${rule.domain}`
+  const accounts: Record<string, string> = {
+    google: 'Google Workspace accounts',
+    microsoft: 'Microsoft work accounts',
+  }
+  return `${accounts[rule.provider] ?? 'SSO accounts'} at ${rule.domain}`
 }
 
 // AutoJoinCard manages join rules: people whose login proves the
@@ -303,8 +306,8 @@ function AutoJoinCard() {
         {!claimable && rules.length === 0 && rulesQuery.isSuccess && (
           <p className="text-sm text-base-content/70">
             {rulesQuery.data.ownerDomain
-              ? `Only admins who sign in with a Google Workspace or SSO account at ${rulesQuery.data.ownerDomain}, the company of this organization's owner, can turn it on.`
-              : "Unavailable because this organization's owner doesn't sign in with a company account: Google Workspace, or SSO with a verified email address at the company. Public email domains such as gmail.com don't count."}
+              ? `Only admins who sign in with a Google Workspace, Microsoft work or SSO account at ${rulesQuery.data.ownerDomain}, the company of this organization's owner, can turn it on.`
+              : "Unavailable because this organization's owner doesn't sign in with a company account: Google Workspace, Microsoft work, or SSO with a verified email address at the company. Public email domains such as gmail.com don't count."}
           </p>
         )}
       </div>

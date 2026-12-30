@@ -51,6 +51,8 @@ type Handlers struct {
 	passkeySessions *onetimeStore[passkeyCeremony]
 	pendingSignUps  *onetimeStore[pendingSignUp]
 	authProviders   authProvidersStatus
+	// graphURL is the Microsoft Graph API, asked about Microsoft logins.
+	graphURL string
 	// logOutLocks holds a lock per organization ID, see lockLogOuts.
 	logOutLocks utils.Map[string, *sync.Mutex]
 	scimServer  scim.Server
@@ -142,6 +144,7 @@ func New(
 		webauthn:        wa,
 		passkeySessions: newOnetimeStore[passkeyCeremony](passkeyCeremonyTTL, maxPasskeyCeremonies),
 		pendingSignUps:  newOnetimeStore[pendingSignUp](pendingSignUpTTL, maxPendingSignUps),
+		graphURL:        auth.MicrosoftGraphURL,
 		authProviders: authProvidersStatus{
 			OIDC:      oidcProviders,
 			Google:    cfg.Auth.Google.Enabled(),

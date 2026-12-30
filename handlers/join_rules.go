@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +18,9 @@ import (
 // joinKey returns the company a login proves, matched against join rules,
 // or "" if it proves none. Email domains alone aren't trusted: a Google
 // account can have any verified address, so Google uses the Workspace
-// domain (hd), which consumer accounts don't have.
+// domain (hd), which consumer accounts don't have. A Microsoft tenant can
+// give its users any email address, so Microsoft uses the sign-in name, at a
+// domain the tenant verified.
 func joinKey(u goth.User) string {
 	switch {
 	case u.Provider == "google":
@@ -27,17 +30,60 @@ func joinKey(u goth.User) string {
 		if verified, _ := u.RawData["email_verified"].(bool); !verified {
 			return ""
 		}
-		at := strings.LastIndexByte(u.Email, '@')
-		if at < 0 {
-			return ""
+		return companyDomain(u.Email)
+	case u.Provider == auth.MicrosoftProviderName:
+		domain := microsoftDomain(u)
+		verified, _ := u.RawData[verifiedDomainsKey].([]string)
+		if slices.ContainsFunc(verified, func(d string) bool { return strings.EqualFold(d, domain) }) {
+			return domain
 		}
-		domain := strings.ToLower(u.Email[at+1:])
-		if isPublicDomain(domain) {
-			return ""
-		}
-		return domain
 	}
 	return ""
+}
+
+// companyDomain returns the domain of address, or "" if it has none or
+// anyone can get an address there.
+func companyDomain(address string) string {
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 {
+		return ""
+	}
+	domain := strings.ToLower(address[at+1:])
+	if isPublicDomain(domain) {
+		return ""
+	}
+	return domain
+}
+
+// verifiedDomainsKey is where addVerifiedDomains stores the domains in a
+// user's RawData.
+const verifiedDomainsKey = "verifiedDomains"
+
+// microsoftDomain returns the company domain of u's sign-in name, which
+// proves nothing until it's found among their tenant's verified domains.
+func microsoftDomain(u goth.User) string {
+	name, _ := u.RawData["userPrincipalName"].(string)
+	domain := companyDomain(name)
+	// Microsoft's own domain, which every tenant and its guests have.
+	if strings.HasSuffix(domain, ".onmicrosoft.com") {
+		return ""
+	}
+	return domain
+}
+
+// addVerifiedDomains adds what joinKey needs to know about a Microsoft
+// login. It fails if Microsoft can't tell, as someone taken for having no
+// company would get an organization of their own instead of their company's.
+func (h *Handlers) addVerifiedDomains(ctx context.Context, u goth.User) error {
+	if u.Provider != auth.MicrosoftProviderName || microsoftDomain(u) == "" {
+		return nil
+	}
+	domains, err := auth.MicrosoftVerifiedDomains(ctx, h.graphURL, u.AccessToken)
+	if err != nil {
+		return err
+	}
+	u.RawData[verifiedDomainsKey] = domains
+	return nil
 }
 
 // joinRule is the JSON shape of an org_join_rules row.

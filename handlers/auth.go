@@ -351,6 +351,10 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	if err := h.addVerifiedDomains(ctx, gothUser); err != nil {
+		h.writeLoginErrorPage(w, r, signInFailedTitle, next, fmt.Errorf("%w: %w", errProviderSignIn, err))
+		return
+	}
 	params := sqlcgen.CreateUserParams{
 		ID:             xid.New().String(),
 		Provider:       gothUser.Provider,
