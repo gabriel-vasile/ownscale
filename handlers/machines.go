@@ -19,21 +19,17 @@ import (
 )
 
 // matchesFilters reports whether m satisfies the optional q (case
-// insensitive substring match against name/givenName/IP addresses), user
+// insensitive substring match against name, given name, IPs, or tags), user
 // (exact match against the owning HeadscaleUser's name), and status
 // ("online"/"offline"/"expired") filters.
 func matchesFilters(m hscl.Node, q, userFilter, status string) bool {
 	if q != "" {
 		q = strings.ToLower(q)
-		matched := strings.Contains(strings.ToLower(m.Name), q) ||
-			strings.Contains(strings.ToLower(m.GivenName), q)
-		for _, ip := range m.IPAddresses {
-			if strings.Contains(strings.ToLower(ip), q) {
-				matched = true
-				break
-			}
+		matches := func(s string) bool {
+			return strings.Contains(strings.ToLower(s), q)
 		}
-		if !matched {
+		if !matches(m.Name) && !matches(m.GivenName) &&
+			!slices.ContainsFunc(m.IPAddresses, matches) && !slices.ContainsFunc(m.Tags, matches) {
 			return false
 		}
 	}

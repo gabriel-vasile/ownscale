@@ -279,7 +279,7 @@ export default function Machines() {
             <input
               {...rawTextProps}
               type="text"
-              placeholder="Search by name or IP…"
+              placeholder="Search by name, IP, or tag…"
               className="input input-bordered input-sm w-full sm:w-64"
               value={qInput}
               onChange={(e) => setQInput(e.target.value)}

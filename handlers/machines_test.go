@@ -315,6 +315,11 @@ func TestListMachinesFiltersByQUserStatus(t *testing.T) {
 		wantIDs   []string
 	}{
 		{"q matches name", "q=node1", 1, []string{"1"}},
+		{"q matches IP", "q=100.64.0.2", 1, []string{"2"}},
+		{"q matches tag without prefix", "q=server", 1, []string{"1"}},
+		{"q matches full tag", "q=tag%3Aserver", 1, []string{"1"}},
+		{"q matches partial tag ignoring case", "q=ErV", 1, []string{"1"}},
+		{"tag match respects status", "q=server&status=expired", 0, nil},
 		{"user filter", "user=alice", 1, []string{"1"}},
 		{"status online", "status=online", 1, []string{"1"}},
 		{"status expired", "status=expired", 1, []string{"2"}},
