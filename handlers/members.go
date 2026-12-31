@@ -23,7 +23,8 @@ type member struct {
 	// Pending members joined through a join rule and await approval.
 	Pending   bool `json:"pending"`
 	Suspended bool `json:"suspended"`
-	// SuspendedByDirectory members are inactive in the company directory.
+	// SuspendedByDirectory members are listed as inactive by the company
+	// directory, which has to restore them.
 	SuspendedByDirectory bool `json:"suspendedByDirectory"`
 	// AwaitingSignIn members were added by the directory and never signed in.
 	AwaitingSignIn bool `json:"awaitingSignIn"`
@@ -60,7 +61,7 @@ func toMember(u sqlcgen.User) member {
 		Pending:   u.PendingApproval != 0,
 		Suspended: u.Suspended != 0,
 
-		SuspendedByDirectory: u.DirectoryInactive != 0,
+		SuspendedByDirectory: u.DirectoryInactive != 0 && u.DirectoryUserName != "",
 		AwaitingSignIn:       !u.LastLoginAt.Valid,
 	}
 }

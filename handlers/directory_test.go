@@ -75,12 +75,15 @@ func TestDirectorySuspendsMembers(t *testing.T) {
 			if _, err := h.queries.GetInviteByToken(t.Context(), "their-invite"); !errors.Is(err, sql.ErrNoRows) {
 				t.Errorf("their invite: %v, want it deleted", err)
 			}
+			if !tt.wantBack {
+				mustSetSuspended(t, h, owner, member, false)
+				if isSuspended(t, h.queries, member.ID) {
+					t.Error("still suspended after an admin restored them")
+				}
+				return
+			}
 			if rec := setSuspended(t, h, owner, member, false); rec.Code != http.StatusConflict {
 				t.Errorf("admin restores them: status = %d, want %d", rec.Code, http.StatusConflict)
-			}
-
-			if !tt.wantBack {
-				return
 			}
 			mustCallSCIM(t, h, token, http.MethodPatch, "/Users/"+id, patchPrefix+`{"op":"replace","value":{"active":true}}]}`, http.StatusOK)
 			if isSuspended(t, h.queries, member.ID) {
@@ -88,6 +91,58 @@ func TestDirectorySuspendsMembers(t *testing.T) {
 			}
 			if !getNode(t, o.client, node.ID).Expired {
 				t.Error("the device was logged in again")
+			}
+		})
+	}
+}
+
+// TestDirectoryDeletesUnused: a directory deletes the accounts it created that
+// nobody signed in to, unless an admin suspended them.
+func TestDirectoryDeletesUnused(t *testing.T) {
+	tests := []struct {
+		name string
+		// inactive is whether the directory deactivated them first.
+		inactive bool
+		// suspended is whether an admin suspended them first.
+		suspended bool
+	}{
+		{name: "active"},
+		{name: "inactive", inactive: true},
+		{name: "suspended by an admin", suspended: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, o := newRealOrgTestHandlers(t)
+			owner := o.createEmployee(t, h, RoleOwner, "oidc1", "id-owner")
+			token := connectDirectory(t, h, owner)
+			created := getUser(t, h, createSCIMUser(t, h, token, "id-ana", "ana").ID)
+			if tt.inactive {
+				mustCallSCIM(t, h, token, http.MethodPatch, "/Users/"+created.ID, patchPrefix+`{"op":"replace","value":{"active":false}}]}`, http.StatusOK)
+			}
+			if tt.suspended {
+				mustSetSuspended(t, h, owner, created, true)
+			}
+			mustCallSCIM(t, h, token, http.MethodDelete, "/Users/"+created.ID, "", http.StatusNoContent)
+			if tt.suspended {
+				if !isSuspended(t, h.queries, created.ID) {
+					t.Error("no longer suspended")
+				}
+				return
+			}
+			if _, err := h.queries.GetUserByID(t.Context(), created.ID); !errors.Is(err, sql.ErrNoRows) {
+				t.Errorf("GetUserByID: %v, want the account deleted", err)
+			}
+			users, err := o.client.ListUsers(t.Context())
+			if err != nil {
+				t.Fatalf("ListUsers: %v", err)
+			}
+			for _, u := range users {
+				if u.ID == created.HeadscaleUserID {
+					t.Error("their headscale user is left")
+				}
+			}
+			if again := createSCIMUser(t, h, token, "id-ana", "ana"); !again.Active {
+				t.Errorf("created again: %+v, want them active", again)
 			}
 		})
 	}

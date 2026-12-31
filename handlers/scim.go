@@ -532,10 +532,26 @@ func (s scimUsers) Patch(r *http.Request, id string, operations []scim.PatchOper
 	return s.update(r, id, changes...)
 }
 
-// Delete implements scim.ResourceHandler. The account is kept, suspended,
-// for an admin to remove. The directory still finds it until its devices are
-// logged out, so that it can try again.
+// Delete implements scim.ResourceHandler. An account nobody has signed in to
+// is deleted, so that a provider testing its connection leaves nothing behind.
+// Others are kept, suspended, for an admin to restore or remove. The directory
+// still finds them until their devices are logged out, so that it can try again.
 func (s scimUsers) Delete(r *http.Request, id string) error {
+	u, err := getSCIMUser(r.Context(), s.h.queries.Queries, scimDirectoryOf(r).org.ID, id)
+	if err != nil {
+		return s.h.scimError(r, err)
+	}
+	// Deleting the account would undo an admin's suspension.
+	if u.SuspendedByAdmin == 0 {
+		n, err := s.h.queries.DeleteUserWithoutLogin(r.Context(), id)
+		if err != nil {
+			return s.h.scimError(r, err)
+		}
+		if n > 0 {
+			s.h.deleteUnusedHeadscaleUser(r.Context(), u)
+			return nil
+		}
+	}
 	if _, err := s.update(r, id, map[string]any{scimActive: false}); err != nil {
 		return err
 	}
