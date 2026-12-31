@@ -25,6 +25,7 @@ import {
   SSHNodeBadge,
   StatusBadge,
   SubnetRouterBadge,
+  TagBadge,
 } from '../components/ui'
 import { docPageURL } from '../lib/faq'
 const refreshIntervalMs = 10_000
@@ -148,7 +149,9 @@ function Header({
       <div className="card-body">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-[22px] font-semibold tracking-tight font-mono">{m.givenName}</h1>
+            <h1 className="text-[22px] font-semibold tracking-tight font-mono wrap-anywhere">
+              {m.givenName}
+            </h1>
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <StatusBadge status={status} />
               {m.internal && <AgentBadge />}
@@ -158,9 +161,7 @@ function Header({
               {m.sshNode && <SSHNodeBadge />}
               {m.ephemeral && <EphemeralBadge />}
               {(m.tags ?? []).map((t) => (
-                <span key={t} className="badge badge-outline badge-sm font-mono">
-                  {t}
-                </span>
+                <TagBadge key={t} tag={t} />
               ))}
             </div>
           </div>

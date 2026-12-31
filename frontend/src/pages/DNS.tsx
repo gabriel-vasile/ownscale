@@ -127,8 +127,8 @@ export default function DNS() {
             <p className="text-sm text-base-content/70">
               Static DNS records resolved for every device on this tailnet.
             </p>
-            <div className="overflow-x-auto">
-              <table className="table table-sm">
+            <div className="@4xl:overflow-x-auto">
+              <table className="table table-sm table-stack [--stack-pad:0px]">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -149,8 +149,8 @@ export default function DNS() {
                           <CopyIcon text={r.name} label="record name" />
                         </span>
                       </td>
-                      <td>{r.type}</td>
-                      <td className="font-mono">
+                      <td data-label="Type">{r.type}</td>
+                      <td data-label="Value" className="font-mono">
                         <span className="inline-flex items-center gap-1">
                           {r.value}
                           <CopyIcon text={r.value} label="record value" />
@@ -160,7 +160,7 @@ export default function DNS() {
                         <td>
                           <button
                             type="button"
-                            className="btn btn-ghost btn-xs"
+                            className="btn btn-ghost btn-xs @max-4xl:-ml-2"
                             disabled={saving}
                             onClick={() => removeRecord(r)}
                           >
@@ -179,7 +179,7 @@ export default function DNS() {
                 <input
                   {...rawTextProps}
                   type="text"
-                  className="input input-bordered input-sm flex-1"
+                  className="input input-bordered input-sm flex-1 min-w-40"
                   placeholder="Name (e.g. server.example.com)"
                   value={newRecordName}
                   onChange={(e) => {
@@ -188,7 +188,7 @@ export default function DNS() {
                   }}
                 />
                 <select
-                  className="select select-bordered select-sm"
+                  className="select select-bordered select-sm sm:w-24"
                   value={newRecordType}
                   onChange={(e) => setNewRecordType(e.target.value)}
                 >
@@ -201,7 +201,7 @@ export default function DNS() {
                 <input
                   {...rawTextProps}
                   type="text"
-                  className="input input-bordered input-sm flex-1"
+                  className="input input-bordered input-sm flex-1 min-w-40"
                   placeholder="Value (e.g. 10.0.0.1)"
                   value={newRecordValue}
                   onChange={(e) => setNewRecordValue(e.target.value)}
@@ -368,7 +368,7 @@ function DERPRelays({ saved, canManage }: { saved: DERPSettings; canManage: bool
                 <input
                   {...rawTextProps}
                   type="text"
-                  className="input input-bordered input-sm flex-1 min-w-32 font-mono"
+                  className="input input-bordered input-sm flex-1 min-w-32 font-mono max-sm:order-2 max-sm:basis-full"
                   aria-label={`DERP server ${i + 1} IPv4`}
                   placeholder="IPv4 (optional)"
                   value={srv.ipv4}
@@ -378,7 +378,7 @@ function DERPRelays({ saved, canManage }: { saved: DERPSettings; canManage: bool
                 <input
                   {...rawTextProps}
                   type="text"
-                  className="input input-bordered input-sm flex-1 min-w-32 font-mono"
+                  className="input input-bordered input-sm flex-1 min-w-32 font-mono max-sm:order-2 max-sm:basis-full"
                   aria-label={`DERP server ${i + 1} IPv6`}
                   placeholder="IPv6 (optional)"
                   value={srv.ipv6}
@@ -388,7 +388,7 @@ function DERPRelays({ saved, canManage }: { saved: DERPSettings; canManage: bool
                 {canManage && (
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    className="btn btn-ghost btn-sm max-sm:order-1"
                     aria-label={`Remove DERP server ${i + 1}`}
                     disabled={saving}
                     onClick={() =>
@@ -484,8 +484,8 @@ function SplitDNS({
           </a>
           .
         </p>
-        <div className="overflow-x-auto">
-          <table className="table table-sm">
+        <div className="@4xl:overflow-x-auto">
+          <table className="table table-sm table-stack [--stack-pad:0px]">
             <thead>
               <tr>
                 <th>Domain</th>
@@ -500,12 +500,14 @@ function SplitDNS({
               {entries.map(([d, ns]) => (
                 <tr key={d}>
                   <td className="font-mono">{d}</td>
-                  <td className="font-mono">{ns.join(', ')}</td>
+                  <td data-label="Nameservers" className="font-mono">
+                    {ns.join(', ')}
+                  </td>
                   {canManage && (
                     <td>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-xs"
+                        className="btn btn-ghost btn-xs @max-4xl:-ml-2"
                         disabled={saving}
                         onClick={() => remove(d)}
                       >
@@ -524,7 +526,7 @@ function SplitDNS({
             <input
               {...rawTextProps}
               type="text"
-              className="input input-bordered input-sm flex-1"
+              className="input input-bordered input-sm flex-1 min-w-40"
               placeholder="Domain (e.g. corp.example.com)"
               value={domain}
               onChange={(e) => setDomain(e.target.value)}
@@ -532,7 +534,7 @@ function SplitDNS({
             <input
               {...rawTextProps}
               type="text"
-              className="input input-bordered input-sm flex-1"
+              className="input input-bordered input-sm flex-1 min-w-40"
               placeholder="Nameservers (e.g. 10.0.0.53, 10.0.0.54)"
               value={nameservers}
               onChange={(e) => setNameservers(e.target.value)}
@@ -583,7 +585,7 @@ function TailnetName({
           .
         </p>
         <div className="flex items-center gap-2">
-          <span className="font-mono">{dns.baseDomain}</span>
+          <span className="font-mono wrap-anywhere">{dns.baseDomain}</span>
           <CopyIcon text={dns.baseDomain} label="tailnet name" />
         </div>
         <h3 className="font-semibold mt-4">HTTPS Certificates</h3>

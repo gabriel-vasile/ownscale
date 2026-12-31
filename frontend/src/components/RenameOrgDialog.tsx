@@ -49,7 +49,7 @@ export default function RenameOrgDialog({ userID, blocked }: { userID: string; b
       <form className="mt-4" onSubmit={submit}>
         <ErrorAlert error={rename.error ? errorMessage(rename.error) : null} />
         <label className="input input-bordered w-full">
-          <span className="opacity-60">https://</span>
+          <span className="opacity-60 max-sm:hidden">https://</span>
           <input
             {...rawTextProps}
             type="text"

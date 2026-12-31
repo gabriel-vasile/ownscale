@@ -91,8 +91,8 @@ export default function Users() {
 
       <div className="card bg-base-100 shadow mb-8">
         <div className="card-body p-0">
-          <div className="overflow-x-auto">
-            <table className="table">
+          <div className="@4xl:overflow-x-auto">
+            <table className="table table-stack">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -143,31 +143,33 @@ function MemberRow({
   return (
     <tr>
       <td className="font-medium">
-        <span className="inline-flex items-center gap-1">
-          {m.name}
-          <CopyIcon text={m.name} label="name" />
-        </span>
-        {caller && <span className="badge badge-ghost badge-sm ml-2">You</span>}
-        {m.pending && <span className="badge badge-warning badge-sm ml-2">Pending approval</span>}
-        {m.awaitingSignIn && (
-          <span className="badge badge-ghost badge-sm ml-2">Hasn&apos;t signed in</span>
-        )}
-        {m.suspended && (
-          <span className="badge badge-error badge-sm ml-2">
-            {m.suspendedByDirectory ? 'Suspended by directory' : 'Suspended'}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="inline-flex items-center gap-1">
+            {m.name}
+            <CopyIcon text={m.name} label="name" />
           </span>
-        )}
+          {caller && <span className="badge badge-ghost badge-sm">You</span>}
+          {m.pending && <span className="badge badge-warning badge-sm">Pending approval</span>}
+          {m.awaitingSignIn && (
+            <span className="badge badge-ghost badge-sm">Hasn&apos;t signed in</span>
+          )}
+          {m.suspended && (
+            <span className="badge badge-error badge-sm">
+              {m.suspendedByDirectory ? 'Suspended by directory' : 'Suspended'}
+            </span>
+          )}
+        </div>
       </td>
-      <td>
-        <span className="inline-flex items-center gap-1">
+      <td data-label="Email" className="wrap-anywhere">
+        <span className="inline-flex items-center gap-1 @4xl:min-w-44">
           {m.email}
           <CopyIcon text={m.email} label="email" />
         </span>
       </td>
-      <td>
+      <td data-label="Role">
         {canManage && m.role !== 'owner' ? (
           <select
-            className="select select-bordered select-sm"
+            className="select select-bordered select-sm min-w-36 @max-4xl:min-w-40"
             value={m.role}
             disabled={busy}
             onChange={(e) => {
@@ -187,11 +189,11 @@ function MemberRow({
         )}
       </td>
       {canManage && (
-        <td className="text-right whitespace-nowrap">
+        <td className="@4xl:text-right @4xl:whitespace-nowrap @max-4xl:flex @max-4xl:flex-wrap @max-4xl:gap-2">
           {m.pending && (
             <button
               type="button"
-              className="btn btn-xs btn-outline btn-success mr-2"
+              className="btn btn-xs btn-outline btn-success @4xl:mr-2"
               disabled={busy}
               onClick={() => run(() => approveMember(m.id))}
             >
@@ -202,7 +204,7 @@ function MemberRow({
           {isOwner && !caller && !m.pending && !m.suspended && !m.awaitingSignIn && (
             <button
               type="button"
-              className="btn btn-xs btn-outline mr-2"
+              className="btn btn-xs btn-outline @4xl:mr-2"
               disabled={busy}
               onClick={async () => {
                 const ok = await confirm({
@@ -223,7 +225,7 @@ function MemberRow({
           {canRemove && m.suspended && !m.suspendedByDirectory && (
             <button
               type="button"
-              className="btn btn-xs btn-outline btn-success mr-2"
+              className="btn btn-xs btn-outline btn-success @4xl:mr-2"
               disabled={busy}
               onClick={() => run(() => setMemberSuspended(m.id, false))}
             >
@@ -234,7 +236,7 @@ function MemberRow({
           {canRemove && !m.suspended && !m.pending && (
             <button
               type="button"
-              className="btn btn-xs btn-outline btn-warning mr-2"
+              className="btn btn-xs btn-outline btn-warning @4xl:mr-2"
               disabled={busy}
               onClick={async () => {
                 const ok = await confirm({

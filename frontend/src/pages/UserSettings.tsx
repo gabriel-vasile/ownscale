@@ -184,8 +184,8 @@ function PasskeysCard() {
         )}
 
         {passkeys.length > 0 ? (
-          <div className="overflow-x-auto mt-2">
-            <table className="table">
+          <div className="@4xl:overflow-x-auto mt-2">
+            <table className="table table-stack [--stack-pad:0px]">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -198,16 +198,16 @@ function PasskeysCard() {
                 {passkeys.map((p) => (
                   <tr key={p.id}>
                     <td>{p.name || 'Passkey'}</td>
-                    <td className="whitespace-nowrap">
+                    <td data-label="Created" className="whitespace-nowrap">
                       <RelativeTime value={p.createdAt} />
                     </td>
-                    <td className="whitespace-nowrap">
+                    <td data-label="Last used" className="whitespace-nowrap">
                       {p.lastUsedAt ? <RelativeTime value={p.lastUsedAt} /> : '—'}
                     </td>
-                    <td className="text-right whitespace-nowrap">
+                    <td className="@4xl:text-right @4xl:whitespace-nowrap">
                       <button
                         type="button"
-                        className="btn btn-sm btn-ghost text-error"
+                        className="btn btn-sm btn-ghost text-error @max-4xl:-ml-3"
                         disabled={busy}
                         onClick={() => void handleDelete(p)}
                       >

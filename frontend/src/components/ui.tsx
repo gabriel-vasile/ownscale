@@ -17,7 +17,7 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
       <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight wrap-anywhere">{title}</h1>
         {subtitle && <p className="text-sm text-base-content/60 mt-0.5">{subtitle}</p>}
       </div>
       {children}
@@ -50,6 +50,16 @@ export function StatusBadge({ status }: { status: keyof typeof statusStyles }) {
     <span className={`badge badge-sm gap-1.5 ${st.badge}`}>
       <span className={st.marker} aria-hidden="true" />
       {st.label}
+    </span>
+  )
+}
+
+// TagBadge shows an ACL tag. Tags can be longer than the space they get, so the
+// badge grows when its text wraps.
+export function TagBadge({ tag }: { tag: string }) {
+  return (
+    <span className="badge badge-outline badge-sm font-mono h-auto min-h-5 [white-space:inherit] @max-4xl:shrink @max-4xl:whitespace-normal @max-4xl:wrap-anywhere">
+      {tag}
     </span>
   )
 }
@@ -167,7 +177,7 @@ export function ErrorAlert({ error, inline = false }: { error: string | null; in
   if (!error) return null
   const message = (
     <span
-      className={`whitespace-pre-wrap break-words ${error.includes('\n') ? 'font-mono text-sm' : ''}`}
+      className={`min-w-0 whitespace-pre-wrap wrap-anywhere ${error.includes('\n') ? 'font-mono text-sm' : ''}`}
     >
       {error}
     </span>

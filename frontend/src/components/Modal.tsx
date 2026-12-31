@@ -19,8 +19,8 @@ export default function Modal({
 }) {
   return (
     <Dialog open={open} onClose={onClose} className="modal modal-open">
-      <DialogPanel className={`modal-box text-left ${className}`}>
-        <DialogTitle as="h3" className="text-lg font-bold mb-4">
+      <DialogPanel className={`modal-box text-left break-words ${className}`}>
+        <DialogTitle as="h3" className="text-lg font-bold mb-4 wrap-anywhere">
           {title}
         </DialogTitle>
         {children}

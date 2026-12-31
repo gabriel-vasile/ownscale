@@ -50,6 +50,7 @@ import {
   SSHNodeBadge,
   StatusBadge,
   SubnetRouterBadge,
+  TagBadge,
 } from '../components/ui'
 import { rawTextProps } from '../lib/inputProps'
 import { downloadCsv, toCsv } from '../lib/csv'
@@ -185,7 +186,7 @@ export default function Machines() {
             <MenuItems
               as="ul"
               anchor="bottom end"
-              className="menu bg-base-100 rounded-box z-10 w-72 p-2 shadow [--anchor-gap:4px] focus:outline-none"
+              className="menu flex-nowrap bg-base-100 rounded-box z-10 w-72 p-2 shadow [--anchor-gap:4px] [--anchor-padding:8px] focus:outline-none"
             >
               <li>
                 <MenuItem>
@@ -334,8 +335,8 @@ export default function Machines() {
           <div className="card bg-base-100 shadow">
             <div className="card-body p-0">
               {machines.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="table">
+                <div className="@4xl:overflow-x-auto">
+                  <table className="table table-stack">
                     <thead>
                       <tr>
                         <th className="whitespace-nowrap">Name</th>
@@ -491,7 +492,7 @@ function MachineRow({
 
   return (
     <tr>
-      <td className="whitespace-nowrap">
+      <td className="@4xl:whitespace-nowrap @max-4xl:pr-16">
         <div className="font-bold font-mono">
           <span className="inline-flex items-center gap-1">
             {ipv4(m) ? (
@@ -523,13 +524,11 @@ function MachineRow({
           {m.ephemeral && <EphemeralBadge />}
           {m.internal && <AgentBadge />}
           {tags(m).map((t) => (
-            <span key={t} className="badge badge-outline badge-sm font-mono">
-              {t}
-            </span>
+            <TagBadge key={t} tag={t} />
           ))}
         </div>
       </td>
-      <td className="whitespace-nowrap">
+      <td data-label="Addresses" className="@4xl:whitespace-nowrap">
         <div className="font-mono text-sm">
           {m.ipAddresses.map((ip) => (
             <div key={ip} className="flex items-center gap-1">
@@ -539,7 +538,7 @@ function MachineRow({
           ))}
         </div>
       </td>
-      <td className="whitespace-nowrap">
+      <td data-label="Last seen" className="whitespace-nowrap">
         {m.online && !expired ? (
           <span className="inline-flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-success inline-block"></span> Connected
@@ -550,7 +549,7 @@ function MachineRow({
           <span className="opacity-60">Never</span>
         )}
       </td>
-      <td className="text-right whitespace-nowrap sticky right-0 bg-base-100">
+      <td className="text-right whitespace-nowrap @4xl:bg-base-100 @4xl:sticky @4xl:right-0 @max-4xl:absolute @max-4xl:top-2 @max-4xl:right-0">
         {/* Headless UI renders the items in a portal next to the button, so the
             table's scroll container can't clip them. */}
         <Menu>
@@ -560,7 +559,7 @@ function MachineRow({
           <MenuItems
             as="ul"
             anchor="bottom end"
-            className="menu bg-base-100 rounded-box z-10 w-56 p-2 shadow [--anchor-gap:4px] focus:outline-none"
+            className="menu flex-nowrap bg-base-100 rounded-box z-10 w-56 p-2 shadow [--anchor-gap:4px] [--anchor-padding:8px] focus:outline-none"
           >
             <li>
               <MenuItem disabled={locked || !m.online || expired}>
