@@ -45,5 +45,9 @@ SELECT COUNT(*) FROM users WHERE organization_id = ?;
 UPDATE users SET pending_approval = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: SetUserSuspended :execrows
-UPDATE users SET suspended_by_admin = sqlc.arg(suspended), updated_at = CURRENT_TIMESTAMP
+-- A directory that deleted them no longer reports on them, so an admin decides.
+UPDATE users
+SET suspended_by_admin = sqlc.arg(suspended),
+    directory_inactive = (directory_inactive AND directory_user_name != ''),
+    updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id) AND role != 'owner';

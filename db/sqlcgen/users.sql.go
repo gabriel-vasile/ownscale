@@ -349,7 +349,10 @@ func (q *Queries) ListUsersWithOrganization(ctx context.Context) ([]ListUsersWit
 }
 
 const setUserSuspended = `-- name: SetUserSuspended :execrows
-UPDATE users SET suspended_by_admin = ?1, updated_at = CURRENT_TIMESTAMP
+UPDATE users
+SET suspended_by_admin = ?1,
+    directory_inactive = (directory_inactive AND directory_user_name != ''),
+    updated_at = CURRENT_TIMESTAMP
 WHERE id = ?2 AND role != 'owner'
 `
 
@@ -358,6 +361,7 @@ type SetUserSuspendedParams struct {
 	ID        string
 }
 
+// A directory that deleted them no longer reports on them, so an admin decides.
 func (q *Queries) SetUserSuspended(ctx context.Context, arg SetUserSuspendedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setUserSuspended, arg.Suspended, arg.ID)
 	if err != nil {

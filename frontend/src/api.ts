@@ -329,7 +329,7 @@ export interface Member {
   role: Role
   pending: boolean
   suspended: boolean
-  // Whether the company's directory suspended them, so only it can restore them.
+  // Whether the company's directory lists them as inactive, so only it can restore them.
   suspendedByDirectory: boolean
   // Whether the directory added them and they haven't signed in yet.
   awaitingSignIn: boolean

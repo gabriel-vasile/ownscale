@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,7 +63,11 @@ func createSCIMUser(t *testing.T, h *Handlers, token, id, userName string) scimU
 
 func callSCIM(t *testing.T, h *Handlers, token, method, path, body string) scimResult {
 	t.Helper()
-	req := httptest.NewRequest(method, SCIMPath+path, strings.NewReader(body))
+	return sendSCIM(t, h, token, httptest.NewRequest(method, SCIMPath+path, strings.NewReader(body)))
+}
+
+func sendSCIM(t *testing.T, h *Handlers, token string, req *http.Request) scimResult {
+	t.Helper()
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	h.SCIMHandler().ServeHTTP(rec, req)
@@ -70,10 +76,10 @@ func callSCIM(t *testing.T, h *Handlers, token, method, path, body string) scimR
 		return res
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/scim+json") {
-		t.Errorf("%s %s: Content-Type = %q", method, path, ct)
+		t.Errorf("%s %s: Content-Type = %q", req.Method, req.URL, ct)
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
-		t.Fatalf("%s %s: decode %q: %v", method, path, rec.Body, err)
+		t.Fatalf("%s %s: decode %q: %v", req.Method, req.URL, rec.Body, err)
 	}
 	return res
 }
@@ -242,7 +248,8 @@ func TestSCIMListAndDelete(t *testing.T) {
 func TestSCIMCreate(t *testing.T) {
 	h, o, _, token := newSCIMTestHandlers(t)
 	createSCIMUser(t, h, token, "id-1", "ana@acme.com")
-	gone := createSCIMUser(t, h, token, "id-gone", "gone@acme.com")
+	gone := o.createEmployee(t, h, RoleMember, "oidc1", "id-gone")
+	createSCIMUser(t, h, token, "id-gone", "gone@acme.com")
 	mustCallSCIM(t, h, token, http.MethodDelete, "/Users/"+gone.ID, "", http.StatusNoContent)
 	elsewhere := insertUser(t, h.queries)
 	waiting := o.insertMember(t, h, sqlcgen.CreateUserParams{
@@ -261,7 +268,7 @@ func TestSCIMCreate(t *testing.T) {
 		{name: "new", body: `"externalId":"id-new","userName":"new","name":{"givenName":"New","familyName":"Person"},"emails":[{"value":"other@acme.com"},{"value":"new@acme.com","primary":true}],"groups":[],"locale":"en"}`, want: http.StatusCreated, wantName: "New Person", wantEmail: "new@acme.com"},
 		{name: "active and manager as text", body: `"externalId":"id-text","userName":"text","active":"True","emails":[{"type":"work","value":"text@acme.com"}],"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"manager":"id-boss"}}`, want: http.StatusCreated, wantEmail: "text@acme.com"},
 		{name: "waiting for approval", body: `"externalId":"id-waiting","userName":"waiting"}`, want: http.StatusCreated, wantID: waiting.ID, wantEmail: "waiting@acme.com"},
-		{name: "deleted person returns", body: `"externalId":"id-gone","userName":"gone@acme.com"}`, want: http.StatusCreated, wantID: gone.ID},
+		{name: "deleted person returns", body: `"externalId":"id-gone","userName":"gone@acme.com"}`, want: http.StatusCreated, wantID: gone.ID, wantEmail: gone.Email},
 		{name: "duplicate userName", body: `"externalId":"id-2","userName":"Ana@acme.com"}`, want: http.StatusConflict},
 		{name: "duplicate externalId", body: `"externalId":"id-1","userName":"other@acme.com"}`, want: http.StatusConflict},
 		{name: "in another organization", body: `"externalId":"` + elsewhere.ProviderUserID + `","userName":"elsewhere"}`, want: http.StatusConflict},
@@ -322,4 +329,89 @@ func TestSCIMTokens(t *testing.T) {
 		t.Fatalf("DeleteDirectory = %d %s", rec.Code, rec.Body)
 	}
 	mustCallSCIM(t, h, replaced, http.MethodGet, "/Users", "", http.StatusUnauthorized)
+}
+
+// recordedSCIM is a request in testdata/scim, see the README there.
+type recordedSCIM struct {
+	Method      string          `json:"method"`
+	Path        string          `json:"path"`
+	UserAgent   string          `json:"userAgent"`
+	ContentType string          `json:"contentType"`
+	Body        json.RawMessage `json:"body"`
+	Status      int             `json:"status"`
+	WantUsers   *int            `json:"wantUsers"`
+	WantActive  *bool           `json:"wantActive"`
+}
+
+// TestSCIMRecorded replays what identity providers sent.
+func TestSCIMRecorded(t *testing.T) {
+	tests := []struct {
+		file       string
+		provider   string
+		externalID string
+		// owner is whether the person owns the organization and is already listed.
+		owner bool
+	}{
+		{file: "google.json", provider: "google", externalID: "103000000000000000002"},
+		{file: "google_test_button.json", provider: "google", externalID: "103000000000000000001"},
+		{file: "okta.json", provider: "oidc1", externalID: "00u1abcdefGHIJklm698"},
+		{file: "okta_owner.json", provider: "oidc1", externalID: "00u1owneraGHIJklm698", owner: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("testdata", "scim", tt.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var requests []recordedSCIM
+			if err := json.Unmarshal(data, &requests); err != nil {
+				t.Fatal(err)
+			}
+			h, o := newRealOrgTestHandlers(t)
+			const token = "recorded"
+			if err := h.queries.SetDirectoryToken(t.Context(), sqlcgen.SetDirectoryTokenParams{
+				OrganizationID: o.org.ID, Provider: tt.provider, TokenHash: hashDirectoryToken(token),
+			}); err != nil {
+				t.Fatalf("SetDirectoryToken: %v", err)
+			}
+			var id string
+			if tt.owner {
+				o.createEmployee(t, h, RoleOwner, tt.provider, tt.externalID)
+				id = createSCIMUser(t, h, token, tt.externalID, "ana@acme.com").ID
+			}
+			for i, r := range requests {
+				req := httptest.NewRequest(r.Method, SCIMPath+strings.ReplaceAll(r.Path, "{id}", id),
+					strings.NewReader(strings.ReplaceAll(string(r.Body), "{id}", id)))
+				req.Header.Set("User-Agent", r.UserAgent)
+				if r.ContentType != "" {
+					req.Header.Set("Content-Type", r.ContentType)
+				}
+				res := sendSCIM(t, h, token, req)
+				if res.status != r.Status {
+					t.Fatalf("request %d, %s %s: status = %d %s, want %d", i, r.Method, r.Path, res.status, res.Detail, r.Status)
+				}
+				if res.status == http.StatusCreated {
+					id = res.ID
+				}
+				if r.Method == http.MethodDelete {
+					if _, err := h.queries.GetUserByID(t.Context(), id); !errors.Is(err, sql.ErrNoRows) {
+						t.Errorf("request %d, %s %s: GetUserByID: %v, want the unused account deleted", i, r.Method, r.Path, err)
+					}
+				}
+				if r.WantUsers != nil && len(res.Resources) != *r.WantUsers {
+					t.Errorf("request %d, %s %s: found %d users, want %d", i, r.Method, r.Path, len(res.Resources), *r.WantUsers)
+				}
+				if r.WantActive == nil {
+					continue
+				}
+				u := getUser(t, h, id)
+				if u.ProviderUserID != tt.externalID || u.DirectoryUserName != "ana@acme.com" {
+					t.Errorf("request %d, %s %s: member = %+v", i, r.Method, r.Path, u)
+				}
+				if inactive := boolToInt64(!*r.WantActive); u.DirectoryInactive != inactive || u.Suspended != inactive {
+					t.Errorf("request %d, %s %s: inactive = %d, suspended = %d, want %d", i, r.Method, r.Path, u.DirectoryInactive, u.Suspended, inactive)
+				}
+			}
+		})
+	}
 }

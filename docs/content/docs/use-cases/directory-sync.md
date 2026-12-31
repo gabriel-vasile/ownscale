@@ -3,8 +3,9 @@ title: Sync with your directory
 weight: 90
 ---
 
-Directory sync connects Okta or Microsoft Entra ID to your organization through
-SCIM, so that people get access when they start and lose it when they leave:
+Directory sync connects Okta, Microsoft Entra ID or Google Workspace to your
+organization through SCIM, so that people get access when they start and lose it
+when they leave:
 
 - **People your directory lists become members right away**, without an
   invitation or approval. Until they first sign in, [Users](/console/users)
@@ -17,7 +18,8 @@ SCIM, so that people get access when they start and lose it when they leave:
 - **Existing members it lists keep their account**, role and devices. Those
   waiting for approval are approved.
 
-The directory never deletes members or devices. After someone leaves for good,
+People it deletes who have never signed in are removed. The directory never
+deletes devices, or members who have signed in. After someone leaves for good,
 remove them on [Users](/console/users). To remove someone who hasn't left,
 unassign them in your directory first.
 
@@ -29,6 +31,7 @@ your directory's people use:
 - **Okta** must be an SSO provider of this server.
 - **Entra** works with **Sign in with Microsoft**, not with Entra set up as an SSO
   provider, which identifies people by a different ID.
+- **Google Workspace** works with **Sign in with Google**.
 
 Then choose **Create SCIM token** under **Directory sync** on
 [Invitations](/console/invitations), and copy the SCIM URL and the token. The
@@ -44,31 +47,85 @@ token is shown once; **Replace token** makes a new one.
 
 ## Microsoft Entra ID
 
-1. In the [Entra admin center](https://entra.microsoft.com), under **Enterprise
-   apps**, create your own application that isn't in the gallery.
+1. In the [Entra admin center](https://entra.microsoft.com), go to **Enterprise
+   apps** > **New application** > **Create your own application**, and choose
+   **Integrate any other application you don't find in the gallery**. An app made
+   under **App registrations** can't provision users.
 2. Under **Provisioning**, enter the SCIM URL as the tenant URL and the token as
    the secret token, and test the connection. Keep the `?aadOptscim062020` at the
    end of the URL, which makes Entra follow the SCIM standard.
-3. In the attribute mappings for users, map `objectId` to `externalId`. Entra maps
-   `mailNickname` by default, which Ownscale refuses.
+3. Under **Attribute mapping**, open the mapping for users and edit the row that
+   maps `mailNickname` to `externalId`: change its source attribute to `objectId`,
+   and save the mapping. Don't add a new mapping, because Entra doesn't offer
+   `externalId` there while that row exists.
 4. Turn off the mapping for groups.
-5. Assign the people or groups who may use Ownscale, and start provisioning.
+5. Assign the people or groups who may use Ownscale.
+6. Try one person with **Provision on demand**. They should appear on
+   [Users](/console/users).
+7. Start provisioning.
 
-Entra syncs about every 40 minutes. To suspend someone sooner, use **Provision on
-demand**, or suspend them on [Users](/console/users).
+Entra syncs about every 40 minutes. To suspend someone sooner, suspend them on
+[Users](/console/users), or unassign them from the app and use **Provision on
+demand**. Provisioning on demand doesn't work for people whose account is
+disabled or deleted in Entra.
+
+### Troubleshooting
+
+- **"Out of the box automatic provisioning is not supported"**: the app was made
+  under **App registrations**. Create another one as in step 1.
+- **"externalId must be the user's object ID"**: `externalId` is still mapped to
+  `mailNickname`. Edit that row as in step 3, and save the mapping.
+
+For other errors, see **Provisioning logs** in the app.
+
+## Google Workspace
+
+Google offers this as a beta, to some organizations only. You have it if your app
+in step 2 has an **Autoprovisioning** section.
+
+1. In the [Admin console](https://admin.google.com), as a super administrator,
+   go to **Apps > Web and mobile apps** and add a custom SAML app. Ownscale
+   doesn't use SAML, so the ACS URL and entity ID can be placeholders, such as
+   `https://example.com`.
+2. Turn the app on for the people who may use Ownscale, then choose
+   **Configure auto-provisioning** under **Autoprovisioning**.
+3. Enter the token as the access token and the SCIM URL as the endpoint URL.
+4. Map these attributes. `externalId` isn't in Google's list: choose
+   **Add mapping** and type it.
+
+   | Google Directory attribute | App attribute |
+   | --- | --- |
+   | Basic Information > Username | `userName` |
+   | Basic Information > Directory user ID | `externalId` |
+
+   Other mappings are optional.
+5. Under deprovisioning, choose to suspend the account in all three cases, within
+   24 hours.
+6. Test the connection with a made-up person, or someone who has never signed in
+   to Ownscale. **Don't test with an existing member**: the test ends by deleting
+   the person, which suspends them and logs out their devices. An admin can
+   restore them on [Users](/console/users). The test fails with the organization's
+   owner, who can't be deactivated.
+7. Choose **Finish**, then set **Autoprovisioning** to **Active**.
+
+If the test fails with `externalId is required`, check that `externalId` is mapped
+from **Directory user ID**.
+
+Google can take up to 24 hours to report that someone left. To suspend them
+sooner, use [Users](/console/users).
 
 ## Limitations
 
 - **Suspending someone in Okta doesn't suspend them here.** Okta reports only
   people who are deactivated or no longer assigned to the app. Entra also reports
-  people whose sign-in is blocked.
+  people whose sign-in is blocked, and Google those who are suspended.
 - **People are matched by their ID in the directory, not by email address.** The
   console lists every member the directory doesn't cover.
 - **People need to match your auto-join rule.** With Okta, that takes an email
   address at its domain. With Entra, any account of the same company matches,
-  except guests. Someone who signs in with another one doesn't get the account
-  the directory made for them. It's deleted, and they start as if it never
-  existed.
+  except guests. With Google, it takes a Workspace account at its domain. Someone
+  who signs in with another one doesn't get the account the directory made for
+  them. It's deleted, and they start as if it never existed.
 - **People who already have an account in another organization aren't added.** The
   directory shows an error for them until they delete that account.
 - **Names and email addresses come from the login**, each time someone signs in.

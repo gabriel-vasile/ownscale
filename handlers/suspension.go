@@ -79,7 +79,7 @@ var errOwnerSuspension = errors.New("the owner can't be suspended")
 
 // saveSuspended suspends or restores u. Suspending also deletes their
 // unused invites, which they could otherwise accept with another account.
-// Restoring someone who left the company directory fails with
+// Restoring someone the company directory lists as inactive fails with
 // errDirectoryInactive.
 func (h *Handlers) saveSuspended(ctx context.Context, u sqlcgen.User, suspended bool) error {
 	q, commit, rollback, err := h.queries.StartTx(ctx)

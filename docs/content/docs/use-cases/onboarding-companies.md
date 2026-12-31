@@ -83,3 +83,8 @@ things to know:
 Google tells Ownscale one domain for each person, not all the domains of the
 company. If the company has secondary domains, try someone from each. Invite the
 people who aren't offered the organization.
+
+[Directory sync]({{< relref "directory-sync.md#google-workspace" >}}) needs a
+Google beta that not every company has. Before you promise it, ask their
+administrator to check that a custom SAML app has an **Autoprovisioning** section
+in the Admin console.
