@@ -118,37 +118,24 @@ func (h *Handlers) requireSCIMToken(next http.Handler) http.Handler {
 			h.writeSCIMError(w, scimerrors.ScimErrorInvalidSyntax)
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(normalizeSCIM(r.Method, body)))
+		if r.Method == http.MethodPatch {
+			body = normalizeSCIMPatch(body)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
 	})
 }
 
-// normalizeSCIM makes up for what Entra sends that the library refuses, such
-// as "active" as text, and shortens the full names of attributes. Entra's
-// provisioning on demand ignores the flag in directoryURL. Malformed bodies
-// are left for the library to report.
-func normalizeSCIM(method string, body []byte) []byte {
-	var normalized any
-	if method == http.MethodPatch {
-		var patch scimPatch
-		if json.Unmarshal(body, &patch) != nil {
-			return body
-		}
-		patch.normalize()
-		normalized = patch
-	} else {
-		var attributes map[string]any
-		if json.Unmarshal(body, &attributes) != nil {
-			return body
-		}
-		for name, value := range attributes {
-			if strings.EqualFold(name, scimActive) {
-				attributes[name] = scimBool(value)
-			}
-		}
-		normalized = attributes
+// normalizeSCIMPatch makes up for what providers send that the library refuses,
+// and shortens the full names of attributes. Malformed bodies are left for the
+// library to report.
+func normalizeSCIMPatch(body []byte) []byte {
+	var patch scimPatch
+	if json.Unmarshal(body, &patch) != nil {
+		return body
 	}
-	b, err := json.Marshal(normalized)
+	patch.normalize()
+	b, err := json.Marshal(patch)
 	if err != nil {
 		return body
 	}
@@ -178,9 +165,7 @@ func (p *scimPatch) normalize() {
 		for _, op := range whole.split() {
 			op.Path = shortSCIMName(op.Path)
 			switch {
-			case strings.EqualFold(op.Path, scimActive):
-				op.Value = scimBool(op.Value)
-			case op.Path == "", strings.EqualFold(op.Path, scimUserName), strings.EqualFold(op.Path, scimExternalID):
+			case op.Path == "", strings.EqualFold(op.Path, scimActive), strings.EqualFold(op.Path, scimUserName), strings.EqualFold(op.Path, scimExternalID):
 			default:
 				continue
 			}
@@ -218,18 +203,6 @@ func shortSCIMName(name string) string {
 		return name[len(prefix):]
 	}
 	return name
-}
-
-// scimBool returns the boolean that value spells, or else value.
-func scimBool(value any) any {
-	s, _ := value.(string)
-	switch strings.ToLower(s) {
-	case "true":
-		return true
-	case "false":
-		return false
-	}
-	return value
 }
 
 func (h *Handlers) writeSCIMError(w http.ResponseWriter, scimErr scimerrors.ScimError) {

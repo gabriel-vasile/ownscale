@@ -1,0 +1,116 @@
+[
+  {
+    "method": "GET",
+    "path": "/Users?filter=userName+eq+%22ana%40acme.com%22",
+    "status": 200,
+    "wantUsers": 0
+  },
+  {
+    "method": "POST",
+    "path": "/Users",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:schemas:core:2.0:User","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],"externalId":"5e0a1c5e-0000-4000-8000-00000000000b","userName":"ana@acme.com","active":true,"addresses":[{"primary":false,"type":"work","country":"US","formatted":"Room 1","locality":"Springfield","postalCode":"12345","region":"Ohio","streetAddress":"1 Main St"}],"displayName":"Ana Smith","emails":[{"primary":true,"type":"work","value":"ana.smith@acme.com"}],"meta":{"resourceType":"User"},"name":{"formatted":"Ana Smith","familyName":"Smith","givenName":"Ana"},"phoneNumbers":[{"primary":false,"type":"fax","value":"+1 5550102"},{"primary":false,"type":"mobile","value":"+1 5550101"},{"primary":true,"type":"work","value":"+1 5550100"}],"preferredLanguage":"en-US","title":"Engineer","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"department":"IT","employeeNumber":"E1"}},
+    "status": 201,
+    "wantActive": true
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:manager","value":"dabc0000000000000000"}]},
+    "status": 200,
+    "wantActive": true
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"emails[type eq \"work\"].value","value":"anna.jones@acme.com"},{"op":"replace","path":"addresses[type eq \"work\"].formatted","value":"Room 2"},{"op":"replace","path":"addresses[type eq \"work\"].streetAddress","value":"2 Main St"},{"op":"replace","path":"addresses[type eq \"work\"].locality","value":"Shelbyville"},{"op":"replace","path":"addresses[type eq \"work\"].region","value":"Iowa"},{"op":"replace","path":"addresses[type eq \"work\"].postalCode","value":"54321"},{"op":"replace","path":"addresses[type eq \"work\"].country","value":"DE"},{"op":"replace","path":"phoneNumbers[type eq \"work\"].value","value":"+1 5550200"},{"op":"replace","path":"phoneNumbers[type eq \"mobile\"].value","value":"+1 5550201"},{"op":"replace","path":"phoneNumbers[type eq \"fax\"].value","value":"+1 5550202"},{"op":"add","value":{"title":"Manager","preferredLanguage":"de-DE","name.givenName":"Anna","name.familyName":"Jones","name.formatted":"Anna Jones","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber":"E2","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department":"HR"}},{"op":"replace","path":"displayName","value":"Anna Jones"}]},
+    "status": 200,
+    "wantActive": true
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/Users?filter=userName+eq+%225e0a1c5e00004000800000000000000bana%40acme.com%22",
+    "status": 200,
+    "wantUsers": 0
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"emails[type eq \"work\"].value","value":"anna.jones@acme.com"},{"op":"replace","value":{"active":false,"displayName":"Anna Jones","userName":"5e0a1c5e00004000800000000000000bana@acme.com"}}]},
+    "status": 200,
+    "wantActive": false,
+    "wantUserName": "5e0a1c5e00004000800000000000000bana@acme.com"
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/Users?filter=userName+eq+%22ana%40acme.com%22",
+    "status": 200,
+    "wantUsers": 0
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"emails[type eq \"work\"].value","value":"anna.jones@acme.com"},{"op":"replace","value":{"active":true,"displayName":"Anna Jones","userName":"ana@acme.com"}}]},
+    "status": 200,
+    "wantActive": true
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/Users?filter=userName+eq+%225e0a1c5e00004000800000000000000bana%40acme.com%22",
+    "status": 200,
+    "wantUsers": 0
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"emails[type eq \"work\"].value","value":"anna.jones@acme.com"},{"op":"replace","value":{"active":false,"displayName":"Anna Jones","userName":"5e0a1c5e00004000800000000000000bana@acme.com"}}]},
+    "status": 200,
+    "wantActive": false,
+    "wantUserName": "5e0a1c5e00004000800000000000000bana@acme.com"
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "DELETE",
+    "path": "/Users/{id}",
+    "status": 204
+  }
+]

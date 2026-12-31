@@ -52,8 +52,9 @@ token is shown once; **Replace token** makes a new one.
    **Integrate any other application you don't find in the gallery**. An app made
    under **App registrations** can't provision users.
 2. Under **Provisioning**, enter the SCIM URL as the tenant URL and the token as
-   the secret token, and test the connection. Keep the `?aadOptscim062020` at the
-   end of the URL, which makes Entra follow the SCIM standard.
+   the secret token, and test the connection. The URL must end in
+   `?aadOptscim062020`, which makes Entra follow the SCIM standard. Without it,
+   people who leave aren't suspended, even though the connection test passes.
 3. Under **Attribute mapping**, open the mapping for users and edit the row that
    maps `mailNickname` to `externalId`: change its source attribute to `objectId`,
    and save the mapping. Don't add a new mapping, because Entra doesn't offer
@@ -65,9 +66,8 @@ token is shown once; **Replace token** makes a new one.
 7. Start provisioning.
 
 Entra syncs about every 40 minutes. To suspend someone sooner, suspend them on
-[Users](/console/users), or unassign them from the app and use **Provision on
-demand**. Provisioning on demand doesn't work for people whose account is
-disabled or deleted in Entra.
+[Users](/console/users), or block their sign-in in Entra and use **Provision on
+demand**, which doesn't suspend people who are unassigned from the app or deleted.
 
 ### Troubleshooting
 

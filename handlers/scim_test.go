@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -127,18 +128,16 @@ func TestSCIMPatch(t *testing.T) {
 		{name: "externalId can't be removed", operation: `{"op":"remove","path":"externalId"}`, want: func(u scimUser) bool { return u.ExternalID == "id-ana" }},
 		{name: "sub-attribute", operation: `{"op":"replace","path":"name.givenName","value":"Ana"}`, want: active},
 		{name: "department", operation: `{"op":"Add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"IT"}`, want: active},
-		{name: "entra deactivates", operation: `{"op":"Replace","path":"active","value":"False"}`, want: inactive},
-		{name: "entra activates", operation: `{"op":"Replace","path":"active","value":"False"},{"op":"Add","path":"active","value":"True"}`, want: active},
-		{name: "full attribute name as text without a path", operation: `{"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:User:active":"False"}}`, want: inactive},
+		{name: "full attribute name without a path", operation: `{"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:User:active":false}}`, want: inactive},
 		{name: "externalId changed", operation: `{"op":"replace","value":{"externalId":"id-other"}}`, wantStatus: http.StatusBadRequest},
-		{name: "microsoft's example with several paths", operation: `{"op":"Add","path":"nickName","value":"Babs"},{"op":"Replace","path":"emails[type eq \"work\"].value","value":"updated@acme.com"},{"op":"Replace","path":"name.familyName","value":"Updated"},{"op":"Replace","path":"active","value":"False"},{"op":"Replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber","value":"1"}`, want: inactive},
+		{name: "microsoft's example with several paths", operation: `{"op":"Add","path":"nickName","value":"Babs"},{"op":"Replace","path":"emails[type eq \"work\"].value","value":"updated@acme.com"},{"op":"Replace","path":"name.familyName","value":"Updated"},{"op":"Replace","path":"active","value":false},{"op":"Replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber","value":"1"}`, want: inactive},
 		{name: "microsoft's example without a path", operation: `{"op":"replace","path":"emails[type eq \"work\"].value","value":"updated@acme.com"},{"op":"replace","value":{"displayName":"Ana","name.givenName":"Ana","name.familyName":"Updated","active":false,"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber":"1"}}`, want: inactive},
-		{name: "unused attributes the library refuses", operation: `{"op":"Add","path":"emails[type eq \"work\"].primary","value":"True"},{"op":"Add","path":"urn:ietf:params:scim:schemas:extension:custom:2.0:User:team","value":"IT"},{"op":"Replace","path":"active","value":"False"}`, want: inactive},
+		{name: "unused attributes the library refuses", operation: `{"op":"Add","path":"emails[type eq \"work\"].primary","value":"True"},{"op":"Add","path":"urn:ietf:params:scim:schemas:extension:custom:2.0:User:team","value":"IT"},{"op":"Replace","path":"active","value":false}`, want: inactive},
 		{name: "only an attribute the library refuses", operation: `{"op":"replace","value":{"name.givenName":"Ana"}}`, want: active},
 		{name: "attributes under a schema", operation: `{"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:User":{"active":false}}}`, wantStatus: http.StatusBadRequest},
 		{name: "remove without a path", operation: `{"op":"remove","value":{"displayName":"Ana"}}`, wantStatus: http.StatusBadRequest},
 		{name: "no operations", wantStatus: http.StatusBadRequest},
-		{name: "active isn't a boolean", operation: `{"op":"replace","path":"active","value":"no idea"}`, wantStatus: http.StatusBadRequest},
+		{name: "active isn't a boolean", operation: `{"op":"replace","path":"active","value":"False"}`, wantStatus: http.StatusBadRequest},
 		{name: "active can't be removed", operation: `{"op":"remove","path":"active"}`, wantStatus: http.StatusBadRequest},
 		{name: "userName can't be removed", operation: `{"op":"remove","path":"userName"}`, wantStatus: http.StatusBadRequest},
 		{name: "unknown operation", operation: `{"op":"move","path":"active","value":true}`, wantStatus: http.StatusBadRequest},
@@ -178,7 +177,6 @@ func TestSCIMReplace(t *testing.T) {
 	}{
 		{name: "externalId left out", body: `"userName":"ana","active":false}`, wantStatus: http.StatusOK},
 		{name: "externalId null", body: `"userName":"ana","externalId":null,"active":false}`, wantStatus: http.StatusOK},
-		{name: "active as text", body: `"userName":"ana","active":"False"}`, wantStatus: http.StatusOK},
 		{name: "active left out", body: `"userName":"ana"}`, wantStatus: http.StatusOK, wantActive: true},
 		{name: "unknown attributes", body: `"userName":"ana","active":false,"shoeSize":42}`, wantStatus: http.StatusOK},
 		{name: "externalId changed", body: `"userName":"ana","externalId":"id-2","active":false}`, wantStatus: http.StatusBadRequest, wantActive: true},
@@ -266,7 +264,7 @@ func TestSCIMCreate(t *testing.T) {
 		wantEmail string
 	}{
 		{name: "new", body: `"externalId":"id-new","userName":"new","name":{"givenName":"New","familyName":"Person"},"emails":[{"value":"other@acme.com"},{"value":"new@acme.com","primary":true}],"groups":[],"locale":"en"}`, want: http.StatusCreated, wantName: "New Person", wantEmail: "new@acme.com"},
-		{name: "active and manager as text", body: `"externalId":"id-text","userName":"text","active":"True","emails":[{"type":"work","value":"text@acme.com"}],"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"manager":"id-boss"}}`, want: http.StatusCreated, wantEmail: "text@acme.com"},
+		{name: "manager as text", body: `"externalId":"id-text","userName":"text","active":true,"emails":[{"type":"work","value":"text@acme.com"}],"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"manager":"id-boss"}}`, want: http.StatusCreated, wantEmail: "text@acme.com"},
 		{name: "waiting for approval", body: `"externalId":"id-waiting","userName":"waiting"}`, want: http.StatusCreated, wantID: waiting.ID, wantEmail: "waiting@acme.com"},
 		{name: "deleted person returns", body: `"externalId":"id-gone","userName":"gone@acme.com"}`, want: http.StatusCreated, wantID: gone.ID, wantEmail: gone.Email},
 		{name: "duplicate userName", body: `"externalId":"id-2","userName":"Ana@acme.com"}`, want: http.StatusConflict},
@@ -341,6 +339,8 @@ type recordedSCIM struct {
 	Status      int             `json:"status"`
 	WantUsers   *int            `json:"wantUsers"`
 	WantActive  *bool           `json:"wantActive"`
+	// WantUserName is ana@acme.com if left out.
+	WantUserName string `json:"wantUserName"`
 }
 
 // TestSCIMRecorded replays what identity providers sent.
@@ -352,6 +352,10 @@ func TestSCIMRecorded(t *testing.T) {
 		// owner is whether the person owns the organization and is already listed.
 		owner bool
 	}{
+		{file: "entra.json", provider: "microsoft", externalID: "5e0a1c5e-0000-4000-8000-00000000000a"},
+		{file: "entra_attributes.json", provider: "microsoft", externalID: "5e0a1c5e-0000-4000-8000-00000000000b"},
+		{file: "entra_blocked.json", provider: "microsoft", externalID: "5e0a1c5e-0000-4000-8000-00000000000c"},
+		{file: "entra_username.json", provider: "microsoft", externalID: "5e0a1c5e-0000-4000-8000-00000000000d"},
 		{file: "google.json", provider: "google", externalID: "103000000000000000002"},
 		{file: "google_test_button.json", provider: "google", externalID: "103000000000000000001"},
 		{file: "okta.json", provider: "oidc1", externalID: "00u1abcdefGHIJklm698"},
@@ -405,7 +409,7 @@ func TestSCIMRecorded(t *testing.T) {
 					continue
 				}
 				u := getUser(t, h, id)
-				if u.ProviderUserID != tt.externalID || u.DirectoryUserName != "ana@acme.com" {
+				if u.ProviderUserID != tt.externalID || u.DirectoryUserName != cmp.Or(r.WantUserName, "ana@acme.com") {
 					t.Errorf("request %d, %s %s: member = %+v", i, r.Method, r.Path, u)
 				}
 				if inactive := boolToInt64(!*r.WantActive); u.DirectoryInactive != inactive || u.Suspended != inactive {
