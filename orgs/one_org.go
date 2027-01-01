@@ -15,7 +15,6 @@ import (
 
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
-	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 // applyHeadscaleConfigTimeout bounds the context timeout used when
@@ -92,29 +91,6 @@ func (o *OrgService) Restart(ctx context.Context) (err error) {
 	}
 	defer unlock()
 	return o.svc.restartLocked(ctx, org)
-}
-
-// WithClient calls f with a client for o's headscale, starting it first if it
-// sleeps. Until f returns, o can't be renamed, deleted, restarted or put to
-// sleep, so f must not do any of that itself.
-func (o *OrgService) WithClient(ctx context.Context, f func(*hscl.Client) error) (err error) {
-	defer derrors.Wrap(&err, "o.WithClient(%q)", o.orgID)
-
-	org, unlock, err := o.svc.lockOrg(ctx, o.orgID)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if _, ok := o.svc.running(org.ID); !ok {
-		if err := o.svc.AllowClient(ctx, org.ID); err != nil {
-			return err
-		}
-	}
-	client, err := o.svc.ensureLocked(ctx, org)
-	if err != nil {
-		return err
-	}
-	return f(client)
 }
 
 func (o *OrgService) getHeadscaleConfig(ctx context.Context) (_ *HeadscaleConfig, err error) {

@@ -38,6 +38,13 @@ func (f fakeHeadscaleClients) Ensure(context.Context, string) (*hscl.Client, err
 	return f.client, nil
 }
 
+func (f fakeHeadscaleClients) WithClient(_ context.Context, _ string, do func(*hscl.Client) error) error {
+	if f.err != nil {
+		return f.err
+	}
+	return do(f.client)
+}
+
 // v0 is the path prefix of headscale's management API.
 const v0 = "/api/headscale/v0"
 

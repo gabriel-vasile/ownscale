@@ -127,11 +127,10 @@ func (h *Handlers) logOut(ctx context.Context, org sqlcgen.Organization, hsUserI
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logOutTimeout)
 	defer cancel()
 
-	o := h.orgs.ForOrg(org)
-	if err := o.Restart(ctx); err != nil {
+	if err := h.orgs.ForOrg(org).Restart(ctx); err != nil {
 		return err
 	}
-	return o.WithClient(ctx, func(client *hscl.Client) error {
+	return h.orgs.WithClient(ctx, org.ID, func(client *hscl.Client) error {
 		return endLogins(ctx, client, hsUserID)
 	})
 }
@@ -180,7 +179,7 @@ func loggedInNodeOf(n hscl.Node, hsUserID string) bool {
 func (h *Handlers) hasLogins(ctx context.Context, org sqlcgen.Organization, hsUserID string) (found bool, err error) {
 	defer h.lockLogOuts(org.ID)()
 
-	err = h.orgs.ForOrg(org).WithClient(ctx, func(client *hscl.Client) error {
+	err = h.orgs.WithClient(ctx, org.ID, func(client *hscl.Client) error {
 		keys, err := client.ListPreAuthKeys(ctx)
 		if err != nil {
 			return err

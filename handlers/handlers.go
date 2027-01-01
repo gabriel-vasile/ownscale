@@ -32,6 +32,9 @@ import (
 type headscaleClients interface {
 	// Ensure returns the client, starting the instance first if needed.
 	Ensure(ctx context.Context, orgID string) (*hscl.Client, error)
+	// WithClient is Ensure for several calls that no rename, restart or
+	// deletion of the organization may come between.
+	WithClient(ctx context.Context, orgID string, f func(*hscl.Client) error) error
 }
 
 type Handlers struct {

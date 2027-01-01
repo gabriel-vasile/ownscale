@@ -550,6 +550,29 @@ func (s *Service) CheckStart(ctx context.Context, orgID string) (err error) {
 	return stopLocked(ctx, s.runtime(org.ID))
 }
 
+// WithClient calls f with a client for orgID's headscale, starting it first if
+// it sleeps. Until f returns, the organization can't be renamed, deleted,
+// restarted or put to sleep, so f must not do any of that itself.
+func (s *Service) WithClient(ctx context.Context, orgID string, f func(*hscl.Client) error) (err error) {
+	defer derrors.Wrap(&err, "s.WithClient(%q)", orgID)
+
+	org, unlock, err := s.lockOrg(ctx, orgID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, ok := s.running(org.ID); !ok {
+		if err := s.AllowClient(ctx, org.ID); err != nil {
+			return err
+		}
+	}
+	client, err := s.ensureLocked(ctx, org)
+	if err != nil {
+		return err
+	}
+	return f(client)
+}
+
 // stopLocked stops rt's headscale instance, if any, and closes its
 // connections. Callers hold the org's orgLock.
 func stopLocked(ctx context.Context, rt *orgRuntime) error {
