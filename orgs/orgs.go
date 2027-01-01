@@ -69,15 +69,11 @@ type Service struct {
 	logger  *slog.Logger
 	backups *backup.Replicator
 
+	// orgs holds the in-memory state of each subdomain. Use runtime or
+	// lockSubdomain to get one that may not exist yet.
 	orgs utils.Map[string, *orgRuntime]
 	// derpMap is the last Tailscale DERP map RunDERPMapUpdater fetched.
 	derpMap atomic.Pointer[tailcfg.DERPMap]
-	// restarts counts each org's in-flight restarts, including those still
-	// waiting on their orgLock; a counter as two settings saves can overlap.
-	restarts utils.Map[string, *atomic.Int32]
-	// startFailures holds when Ensure last failed to start each org, so
-	// device traffic can't retry a broken org on every request.
-	startFailures utils.Map[string, time.Time]
 	// onSleep, if set, runs once an org's headscale was put to sleep.
 	onSleep func(subdomain string)
 
@@ -85,11 +81,6 @@ type Service struct {
 	idleTimeout   time.Duration
 	sweepInterval time.Duration
 
-	// orgLocks holds a lock per subdomain, serializing headscale
-	// start/stop/restart/sleep and policy changes for that organization.
-	// The mutexes have to be on this separate map (instead of inside orgRuntime)
-	// to be able to get a lock before the orgRuntime was instantiated.
-	orgLocks utils.Map[string, *sync.Mutex]
 	// closed is set by Close, so no headscale (and its database) starts
 	// while backups shut down.
 	closed atomic.Bool
@@ -104,17 +95,41 @@ type Service struct {
 	createFn func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error)
 }
 
-func (s *Service) orgLock(subdomain string) *sync.Mutex {
-	mu, _ := s.orgLocks.LoadOrStore(subdomain, new(sync.Mutex))
-	return mu
+// runtime returns subdomain's state, creating it if needed. States are never
+// freed.
+func (s *Service) runtime(subdomain string) *orgRuntime {
+	if rt, ok := s.orgs.Load(subdomain); ok {
+		return rt
+	}
+	rt, _ := s.orgs.LoadOrStore(subdomain, new(orgRuntime))
+	return rt
 }
 
-// orgRuntime is an organization's in-memory headscale state. It exists
-// once the organization's headscale was first created in this process.
+// lockSubdomain takes subdomain's orgLock and returns its state. Callers unlock
+// its mu.
+func (s *Service) lockSubdomain(subdomain string) *orgRuntime {
+	rt := s.runtime(subdomain)
+	rt.mu.Lock()
+	return rt
+}
+
+// orgRuntime is the in-memory state of an organization and its headscale.
+// Fields other than mu are written with mu held, except restarts, conns and
+// lastActivity, and can be read without it.
 type orgRuntime struct {
-	// port is headscale's loopback port, reused across restarts.
-	port int
-	// inst is nil while headscale is restarting.
+	// mu is the orgLock. It serializes headscale start/stop/restart/sleep and
+	// policy changes of the organization.
+	mu sync.Mutex
+	// restarts counts the restarts in flight, including those still waiting
+	// on mu; a counter as two settings saves can overlap.
+	restarts atomic.Int32
+	// startFailed is when headscale last failed to start, nil if it started
+	// since, so device traffic can't retry a broken org on every request.
+	startFailed atomic.Pointer[time.Time]
+	// port is headscale's loopback port, reused across restarts. It's 0
+	// before the first start.
+	port atomic.Int32
+	// inst is nil while headscale doesn't run.
 	inst atomic.Pointer[instance]
 
 	// conns tracks the connections DialOrg handed out, so a restart can
@@ -292,7 +307,8 @@ func (s *Service) hasDatabase(subdomain string) bool {
 // Status reports the state of subdomain's headscale instance: one of
 // StatusUpdatePending, StatusActive, StatusSleeping or StatusUnavailable.
 func (s *Service) Status(subdomain string) string {
-	if n, ok := s.restarts.Load(subdomain); ok && n.Load() > 0 {
+	rt, known := s.orgs.Load(subdomain)
+	if known && rt.restarts.Load() > 0 {
 		return StatusUpdatePending
 	}
 	if _, ok := s.running(subdomain); ok {
@@ -301,11 +317,8 @@ func (s *Service) Status(subdomain string) string {
 	if !s.hasDatabase(subdomain) {
 		return StatusUnavailable
 	}
-	if _, ok := s.startFailures.Load(subdomain); ok {
-		return StatusUnavailable
-	}
 	// Sleeping clears the instance; one left behind exited on its own.
-	if rt, ok := s.orgs.Load(subdomain); ok && rt.inst.Load() != nil {
+	if known && (rt.startFailed.Load() != nil || rt.inst.Load() != nil) {
 		return StatusUnavailable
 	}
 	return StatusSleeping
@@ -374,14 +387,14 @@ func (s *Service) Ensure(ctx context.Context, subdomain string) (_ *hscl.Client,
 	if err := s.AllowClient(ctx, subdomain); err != nil {
 		return nil, err
 	}
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
+	rt := s.lockSubdomain(subdomain)
+	defer rt.mu.Unlock()
 	// Another caller may have started it while this one waited.
 	if inst, ok := s.running(subdomain); ok {
 		s.touch(subdomain)
 		return inst.client, nil
 	}
-	if failed, ok := s.startFailures.Load(subdomain); ok && time.Since(failed) < startRetryDelay {
+	if failed := rt.startFailed.Load(); failed != nil && time.Since(*failed) < startRetryDelay {
 		return nil, ErrNotRunning
 	}
 
@@ -434,10 +447,10 @@ func (s *Service) DialOrg(ctx context.Context, subdomain string) (net.Conn, erro
 		}
 	}
 	rt, ok := s.orgs.Load(subdomain)
-	if !ok {
+	if !ok || rt.port.Load() == 0 {
 		return nil, ErrNotRunning
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", rt.port))
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", rt.port.Load()))
 	if err != nil {
 		return nil, err
 	}
@@ -507,10 +520,10 @@ func (s *Service) setOIDCIdentity(app *hscontrol.Headscale, headscaleUserID, sub
 // instance, or false if none is running.
 func (s *Service) LookupPort(subdomain string) (int, bool) {
 	rt, ok := s.orgs.Load(subdomain)
-	if !ok {
+	if !ok || rt.port.Load() == 0 {
 		return 0, false
 	}
-	return rt.port, true
+	return int(rt.port.Load()), true
 }
 
 // NextSubdomain returns an unused subdomain for a new organization. A
@@ -634,8 +647,7 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 		break
 	}
 
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
+	defer s.lockSubdomain(subdomain).mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeout)
 	defer cancel()
 	// The stored config, as Ensure would start it with.
@@ -719,7 +731,7 @@ func (s *Service) insertOrganization(
 }
 
 // startLocked creates and launches an hscontrol.Headscale instance for
-// subdomain, registering it in s.orgs. It listens on a loopback port
+// subdomain. It listens on a loopback port
 // picked by the kernel, reused across restarts of the instance within this
 // process; if another process took that port, it retries on a new one.
 // Callers hold subdomain's orgLock, so an org's own instances start one at
@@ -733,11 +745,8 @@ func (s *Service) startLocked(ctx context.Context, orgID, subdomain string, hsCf
 	if err := s.ensureNoiseKey(ctx, orgID, subdomain); err != nil {
 		return err
 	}
-	rt, known := s.orgs.Load(subdomain)
-	port := 0
-	if known {
-		port = rt.port
-	}
+	rt := s.runtime(subdomain)
+	port := int(rt.port.Load())
 	for attempt := 1; ; attempt++ {
 		if port == 0 {
 			var err error
@@ -754,11 +763,7 @@ func (s *Service) startLocked(ctx context.Context, orgID, subdomain string, hsCf
 		if err != nil {
 			return err
 		}
-		// A changed port gets a new runtime, as readers use rt.port unlocked.
-		if !known || rt.port != port {
-			rt = &orgRuntime{port: port}
-			s.orgs.Store(subdomain, rt)
-		}
+		rt.port.Store(int32(port))
 		if inst != nil {
 			rt.inst.Store(inst)
 		}
@@ -886,9 +891,9 @@ func freeLoopbackPort() (int, error) {
 // countRestart makes Status report subdomain as restarting until done is
 // called.
 func (s *Service) countRestart(subdomain string) (done func()) {
-	n, _ := s.restarts.LoadOrStore(subdomain, new(atomic.Int32))
-	n.Add(1)
-	return func() { n.Add(-1) }
+	rt := s.runtime(subdomain)
+	rt.restarts.Add(1)
+	return func() { rt.restarts.Add(-1) }
 }
 
 // restart stops org's running headscale instance (if any) and starts
@@ -934,16 +939,16 @@ func (s *Service) wakeLocked(ctx context.Context, subdomain string) error {
 			return err
 		}
 	}
-	if rt, ok := s.orgs.Load(subdomain); ok {
-		if err := stopLocked(ctx, rt); err != nil {
-			return err
-		}
-	}
-	if err := s.startLocked(ctx, org.ID, subdomain, hsCfg); err != nil {
-		s.startFailures.Store(subdomain, time.Now())
+	rt := s.runtime(subdomain)
+	if err := stopLocked(ctx, rt); err != nil {
 		return err
 	}
-	s.startFailures.Delete(subdomain)
+	if err := s.startLocked(ctx, org.ID, subdomain, hsCfg); err != nil {
+		now := time.Now()
+		rt.startFailed.Store(&now)
+		return err
+	}
+	rt.startFailed.Store(nil)
 	return nil
 }
 
@@ -954,8 +959,7 @@ func (s *Service) wakeLocked(ctx context.Context, subdomain string) error {
 func (s *Service) CheckStart(ctx context.Context, subdomain string) (err error) {
 	defer derrors.Wrap(&err, "s.CheckStart(%q)", subdomain)
 
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
+	defer s.lockSubdomain(subdomain).mu.Unlock()
 
 	org, hsCfg, err := s.loadConfig(ctx, subdomain)
 	if err != nil {
@@ -972,8 +976,7 @@ func (s *Service) CheckStart(ctx context.Context, subdomain string) (err error) 
 	if err := s.startLocked(ctx, org.ID, subdomain, hsCfg); err != nil {
 		return err
 	}
-	rt, _ := s.orgs.Load(subdomain)
-	return stopLocked(ctx, rt)
+	return stopLocked(ctx, s.runtime(subdomain))
 }
 
 // stopLocked stops rt's headscale instance, if any, and closes its
@@ -1012,8 +1015,8 @@ func (s *Service) sleep(ctx context.Context, org sqlcgen.Organization) (err erro
 
 // sleepLocked is sleep for callers that hold subdomain's orgLock.
 func (s *Service) sleepLocked(ctx context.Context, subdomain string) error {
-	rt, ok := s.orgs.Load(subdomain)
-	if !ok || rt.inst.Load() == nil {
+	rt := s.runtime(subdomain)
+	if rt.inst.Load() == nil {
 		return nil
 	}
 	if err := stopLocked(ctx, rt); err != nil {
@@ -1025,17 +1028,16 @@ func (s *Service) sleepLocked(ctx context.Context, subdomain string) error {
 	return nil
 }
 
-// forgetLocked stops subdomain's headscale, if it runs, and drops its in-memory
+// forgetLocked stops subdomain's headscale, if it runs, and resets its in-memory
 // state, as the organization gives up the subdomain. Callers hold subdomain's
 // orgLock.
 func (s *Service) forgetLocked(ctx context.Context, subdomain string) error {
-	if rt, ok := s.orgs.Load(subdomain); ok {
-		if err := stopLocked(ctx, rt); err != nil {
-			return err
-		}
-		s.orgs.Delete(subdomain)
+	rt := s.runtime(subdomain)
+	if err := stopLocked(ctx, rt); err != nil {
+		return err
 	}
-	s.startFailures.Delete(subdomain)
+	rt.port.Store(0)
+	rt.startFailed.Store(nil)
 	if s.onSleep != nil {
 		s.onSleep(subdomain)
 	}
@@ -1077,28 +1079,28 @@ func (s *Service) awake() int {
 func (s *Service) evictIdlest(ctx context.Context, except string) bool {
 	type candidate struct {
 		sub  string
+		rt   *orgRuntime
 		last int64
 	}
 	var cands []candidate
 	for sub, rt := range s.orgs.Range {
 		if sub != except && s.runsIdle(sub, 0) {
-			cands = append(cands, candidate{sub, rt.lastActivity.Load()})
+			cands = append(cands, candidate{sub, rt, rt.lastActivity.Load()})
 		}
 	}
 	slices.SortFunc(cands, func(a, b candidate) int { return cmp.Compare(a.last, b.last) })
 	for _, c := range cands {
-		mu := s.orgLock(c.sub)
-		if !mu.TryLock() {
+		if !c.rt.mu.TryLock() {
 			continue
 		}
 		if !s.runsIdle(c.sub, 0) {
-			mu.Unlock()
+			c.rt.mu.Unlock()
 			continue
 		}
 		sleepCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sleepTimeout)
 		err := s.sleepLocked(sleepCtx, c.sub)
 		cancel()
-		mu.Unlock()
+		c.rt.mu.Unlock()
 		if err != nil {
 			s.logger.Warn("evict organization", "subdomain", c.sub, "error", err)
 			continue
@@ -1184,14 +1186,11 @@ func (s *Service) Close(ctx context.Context) (err error) {
 
 	s.closed.Store(true)
 	var errs []error
-	// An organization starting for the first time has a lock but isn't in
-	// s.orgs yet. Starts that take their lock from here on see closed.
-	for subdomain, mu := range s.orgLocks.Range {
-		mu.Lock()
-		if rt, ok := s.orgs.Load(subdomain); ok {
-			errs = append(errs, stopLocked(ctx, rt))
-		}
-		mu.Unlock()
+	// Starts that take their lock from here on see closed.
+	for _, rt := range s.orgs.Range {
+		rt.mu.Lock()
+		errs = append(errs, stopLocked(ctx, rt))
+		rt.mu.Unlock()
 	}
 	return errors.Join(errs...)
 }
@@ -1248,8 +1247,7 @@ func (s *Service) runsIdle(subdomain string, d time.Duration) bool {
 // sleepIfIdle puts subdomain's headscale to sleep unless it was used while
 // waiting for the orgLock, and reports whether it did.
 func (s *Service) sleepIfIdle(ctx context.Context, subdomain string) (bool, error) {
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
+	defer s.lockSubdomain(subdomain).mu.Unlock()
 	if !s.runsIdle(subdomain, s.idleTimeout) {
 		return false, nil
 	}

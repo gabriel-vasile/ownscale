@@ -274,7 +274,8 @@ func TestEnsureBacksOffAfterFailedStart(t *testing.T) {
 		t.Errorf("starts within the retry delay = %d, want 1", starts)
 	}
 
-	svc.startFailures.Store("acme", time.Now().Add(-startRetryDelay))
+	failed := time.Now().Add(-startRetryDelay)
+	svc.runtime("acme").startFailed.Store(&failed)
 	if _, err := svc.Ensure(t.Context(), "acme"); err == nil {
 		t.Error("Ensure after the retry delay: want the start failure, got nil")
 	}
@@ -558,10 +559,10 @@ func serving(svc *Service, subdomain string, port int, exited bool) *orgRuntime 
 	if exited {
 		inst.cancel()
 	}
-	rt := &orgRuntime{port: port}
+	rt := svc.runtime(subdomain)
+	rt.port.Store(int32(port))
 	rt.inst.Store(inst)
 	rt.touch()
-	svc.orgs.Store(subdomain, rt)
 	return rt
 }
 
@@ -706,14 +707,14 @@ func TestStartRetriesTakenPort(t *testing.T) {
 	}
 	t.Cleanup(func() { ln.Close() })
 	taken := ln.Addr().(*net.TCPAddr).Port
-	svc.orgs.Store("acme", &orgRuntime{port: taken})
+	svc.runtime("acme").port.Store(int32(taken))
 	org := dbtest.CreateOrg(t, svc.queries.Queries, "acme")
 
-	svc.orgLock("acme").Lock()
+	rt := svc.lockSubdomain("acme")
 	hsCfg := newHeadscaleConfig(OIDCConfig{Issuer: "https://auth.example.com", ClientID: "ownscale", ClientSecret: "secret"})
 	hsCfg.DNS.BaseDomain = "netacme.example.com"
 	err = svc.startLocked(t.Context(), org.ID, "acme", hsCfg)
-	svc.orgLock("acme").Unlock()
+	rt.mu.Unlock()
 	if err != nil {
 		t.Fatalf("startLocked: %v", err)
 	}
@@ -971,7 +972,7 @@ func TestCloseDuringStart(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer ln.Close()
-				svc.orgs.Store("acme", &orgRuntime{port: ln.Addr().(*net.TCPAddr).Port})
+				svc.runtime("acme").port.Store(int32(ln.Addr().(*net.TCPAddr).Port))
 			}
 			entered, release := make(chan struct{}), make(chan struct{})
 			var once sync.Once

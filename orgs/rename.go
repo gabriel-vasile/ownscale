@@ -60,8 +60,7 @@ func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error
 	locks := []string{old, new}
 	slices.Sort(locks)
 	for _, sub := range locks {
-		s.orgLock(sub).Lock()
-		defer s.orgLock(sub).Unlock()
+		defer s.lockSubdomain(sub).mu.Unlock()
 	}
 
 	org, err := s.queries.GetOrganization(ctx, orgID)

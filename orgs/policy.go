@@ -40,14 +40,13 @@ func DirectoryGroupName(name, domain string) string {
 func (s *Service) lockOrg(ctx context.Context, orgID string) (_ sqlcgen.Organization, unlock func(), err error) {
 	org, err := s.queries.GetOrganization(ctx, orgID)
 	for err == nil {
-		mu := s.orgLock(org.Subdomain)
-		mu.Lock()
+		rt := s.lockSubdomain(org.Subdomain)
 		locked := org.Subdomain
 		org, err = s.queries.GetOrganization(ctx, orgID)
 		if err == nil && org.Subdomain == locked {
-			return org, mu.Unlock, nil
+			return org, rt.mu.Unlock, nil
 		}
-		mu.Unlock()
+		rt.mu.Unlock()
 	}
 	return sqlcgen.Organization{}, nil, err
 }

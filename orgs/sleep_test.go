@@ -199,7 +199,7 @@ func TestSleepIdleSkipsOrgUsedMeanwhile(t *testing.T) {
 	rt := serving(svc, "acme", 1, false)
 	rt.lastActivity.Store(0)
 
-	svc.orgLock("acme").Lock()
+	held := svc.lockSubdomain("acme")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -210,7 +210,7 @@ func TestSleepIdleSkipsOrgUsedMeanwhile(t *testing.T) {
 	conn, peer := net.Pipe()
 	defer peer.Close()
 	rt.track(conn)
-	svc.orgLock("acme").Unlock()
+	held.mu.Unlock()
 	<-done
 
 	if _, ok := svc.running("acme"); !ok {

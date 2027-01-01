@@ -168,8 +168,7 @@ func (s *Service) refreshDERPMap(ctx context.Context) error {
 // refreshOrgDERPMap pushes subdomain's running instance, if any, the latest
 // DERP map of its current settings.
 func (s *Service) refreshOrgDERPMap(ctx context.Context, subdomain string) error {
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
+	defer s.lockSubdomain(subdomain).mu.Unlock()
 	return s.pushDERPMapLocked(ctx, subdomain, nil)
 }
 
