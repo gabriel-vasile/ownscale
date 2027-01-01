@@ -34,23 +34,6 @@ func DirectoryGroupName(name, domain string) string {
 	return groupPrefix + name + "@" + domain
 }
 
-// lockOrg takes the orgLock of organization orgID and returns its current row.
-// Callers may have loaded theirs before a rename, and another organization can
-// have its subdomain by now.
-func (s *Service) lockOrg(ctx context.Context, orgID string) (_ sqlcgen.Organization, unlock func(), err error) {
-	org, err := s.queries.GetOrganization(ctx, orgID)
-	for err == nil {
-		rt := s.lockSubdomain(org.Subdomain)
-		locked := org.Subdomain
-		org, err = s.queries.GetOrganization(ctx, orgID)
-		if err == nil && org.Subdomain == locked {
-			return org, rt.mu.Unlock, nil
-		}
-		rt.mu.Unlock()
-	}
-	return sqlcgen.Organization{}, nil, err
-}
-
 // Policy returns orgID's access control policy as its admins wrote it.
 func (s *Service) Policy(ctx context.Context, orgID string) (_ string, err error) {
 	defer derrors.Wrap(&err, "s.Policy(%q)", orgID)
