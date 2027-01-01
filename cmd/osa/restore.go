@@ -18,9 +18,8 @@ import (
 )
 
 // restoreOrganizations restores every organization's headscale database
-// that's missing locally, using queries to discover which subdomains exist.
-// It runs before the server migrates the database, so it can't use queries
-// that read columns a pending migration adds.
+// that's missing locally, using queries (already pointed at a migrated
+// database) to discover which exist.
 func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupConfig, dataDir string, queries *db.TxQueries) error {
 	subdomains, err := queries.ListSubdomains(ctx)
 	if err != nil {
@@ -109,6 +108,10 @@ func newRestoreOrganizationsCommand(parent *ff.FlagSet) *ff.Command {
 		Exec: func(ctx context.Context, args []string) error {
 			if len(args) != 0 {
 				return errors.New("usage: osa restore organizations")
+			}
+			// On an upgrade this runs before the server migrates the database.
+			if err := migrateAll(ctx); err != nil {
+				return err
 			}
 			res, cleanup, err := newOrgResources()
 			defer cleanup()

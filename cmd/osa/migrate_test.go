@@ -8,8 +8,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/peterbourgon/ff/v4"
 	"github.com/pressly/goose/v3"
 
+	"github.com/gabriel-vasile/ownscale/config"
 	"github.com/gabriel-vasile/ownscale/db"
 )
 
@@ -122,5 +124,33 @@ func TestMigrateUpDownStatus(t *testing.T) {
 	// underlying goose.ErrNoNextVersion / goose.ErrNoCurrentVersion case.
 	if err := migrateDown(ctx, provider); err == nil {
 		t.Fatal("migrateDown with nothing applied: expected an error, got nil")
+	}
+}
+
+// TestRestoreOrganizationsOldDatabase: upgrading runs the restore command
+// before the server migrates the previous release's database.
+func TestRestoreOrganizationsOldDatabase(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("OWNSCALE_DATA_DIR", dataDir)
+	t.Setenv("OWNSCALE_BASE_DOMAIN", "example.com")
+	pool, err := db.Connect(filepath.Join(dataDir, config.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	provider, err := gooseProvider(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpByOne(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := newRestoreOrganizationsCommand(ff.NewFlagSet("restore"))
+	if err := cmd.Exec(t.Context(), nil); err != nil {
+		t.Fatalf("restore organizations: %v", err)
+	}
+	if pending, err := provider.HasPending(t.Context()); err != nil || pending {
+		t.Errorf("HasPending = %v, %v, want every migration applied", pending, err)
 	}
 }
