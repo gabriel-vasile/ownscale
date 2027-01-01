@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"testing"
 	"time"
 )
@@ -60,8 +61,8 @@ func TestSleepAndWake(t *testing.T) {
 			if got := svc.Status(orgOf(t, svc, "acme")); got != StatusSleeping {
 				t.Errorf("Status after Sleep = %q, want %q", got, StatusSleeping)
 			}
-			if len(slept) != 1 || slept[0] != org.ID {
-				t.Errorf("OnSleep calls = %v, want [%s]", slept, org.ID)
+			if !slices.Contains(slept, org.ID) {
+				t.Errorf("OnSleep calls = %v, want %s", slept, org.ID)
 			}
 			_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 			if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {

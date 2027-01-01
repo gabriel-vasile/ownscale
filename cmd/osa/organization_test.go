@@ -12,8 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gabriel-vasile/ownscale/config"
 	"github.com/gabriel-vasile/ownscale/control"
 	"github.com/gabriel-vasile/ownscale/db/dbtest"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/hscl"
 	"github.com/gabriel-vasile/ownscale/hscl/hstest"
 )
@@ -23,7 +25,7 @@ func TestListOrganizations(t *testing.T) {
 		"acme": {status: "running", machines: 12, online: 3},
 		"beta": {status: "unreachable"},
 	}
-	probe := func(_ context.Context, subdomain string) probeResult { return results[subdomain] }
+	probe := func(_ context.Context, org sqlcgen.Organization) probeResult { return results[org.Subdomain] }
 
 	t.Run("empty", func(t *testing.T) {
 		_, queries := dbtest.New(t)
@@ -185,4 +187,26 @@ func serveControl(t *testing.T, dataDir string, deleteOrg func(context.Context, 
 	srv := &http.Server{Handler: control.Handler(deleteOrg, slog.New(slog.DiscardHandler))}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
+}
+
+func TestOrgSocket(t *testing.T) {
+	_, queries := dbtest.New(t)
+	org := dbtest.CreateOrg(t, queries.Queries, "acme")
+	res := &orgResources{cfg: &config.Config{DataDir: "/data"}, queries: queries}
+	tests := []struct {
+		subdomain string
+		want      string
+		wantErr   bool
+	}{
+		{subdomain: "acme", want: "/data/" + org.DataDir + "/headscale.sock"},
+		{subdomain: "nope", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.subdomain, func(t *testing.T) {
+			got, err := res.socket(t.Context(), tt.subdomain)
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("socket = %q, %v, want %q, error: %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
 }

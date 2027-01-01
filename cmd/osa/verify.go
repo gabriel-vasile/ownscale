@@ -16,8 +16,8 @@ import (
 )
 
 // verifyOrganizations verifies every organization's headscale database,
-// using queries (already pointed at a migrated database) to discover which
-// subdomains exist.
+// using queries (already pointed at a migrated database) to discover
+// which exist.
 func verifyOrganizations(ctx context.Context, out io.Writer, cfg config.BackupConfig, dataDir string, queries *db.TxQueries) error {
 	organizations, err := queries.ListOrganizations(ctx)
 	if err != nil {
@@ -26,7 +26,7 @@ func verifyOrganizations(ctx context.Context, out io.Writer, cfg config.BackupCo
 
 	var errs []error
 	for _, org := range organizations {
-		if err := backup.Verify(ctx, cfg, out, dataDir, orgs.DBFile(org.Subdomain)); err != nil {
+		if err := backup.Verify(ctx, cfg, out, dataDir, orgs.DBFile(org.DataDir)); err != nil {
 			errs = append(errs, fmt.Errorf("organization %s: %w", org.Subdomain, err))
 		}
 	}

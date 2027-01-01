@@ -10,8 +10,6 @@ import (
 	"github.com/juanfont/headscale/cmd/headscale/cli"
 	"github.com/juanfont/headscale/cmd/headscale/cli/command"
 	"github.com/peterbourgon/ff/v4"
-
-	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 const headscaleUsage = "osa headscale SUBDOMAIN [HEADSCALE ARGS...]"
@@ -29,15 +27,17 @@ func newHeadscaleCommand(parent *ff.FlagSet) *ff.Command {
 			if len(args) < 1 {
 				return errors.New("usage: " + headscaleUsage)
 			}
-			cfg, _, err := loadConfigAndLogger()
+			res, cleanup, err := newOrgResources()
+			defer cleanup()
 			if err != nil {
 				return err
 			}
-			// The socket is served by the running ownscale process, so this
-			// only works where cfg.DataDir is shared with it.
-			sock := orgs.SocketPath(cfg.DataDir, args[0])
+			sock, err := res.socket(ctx, args[0])
+			if err != nil {
+				return err
+			}
 			if _, err := os.Stat(sock); errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("%s not found: the org may not exist or may be sleeping, "+
+				return fmt.Errorf("%s not found: the org may be sleeping, "+
 					"try waking it up by logging in the console "+
 					"or connecting a machine on the tailnet", sock)
 			}

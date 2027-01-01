@@ -86,7 +86,7 @@ func (f *fakeQueries) GetFunnelRouteBySubdomainAndLabel(_ context.Context, arg s
 
 // testOrg returns an organization whose ID equals its subdomain.
 func testOrg(subdomain string) sqlcgen.Organization {
-	return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain}
+	return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain, DataDir: subdomain}
 }
 
 // fakeOrgs is an Orgs test double; every organization's headscale runs on

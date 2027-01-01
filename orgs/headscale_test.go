@@ -125,7 +125,7 @@ func TestEnsureNoiseKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newTestService(t)
 			org := dbtest.CreateOrg(t, svc.queries.Queries, "acme")
-			path := noisePath(svc.cfg.DataDir, "acme")
+			path := noisePath(svc.cfg.DataDir, orgOf(t, svc, "acme").DataDir)
 			if tt.stored != "" {
 				if _, err := svc.queries.UpsertOrgConfig(t.Context(), sqlcgen.UpsertOrgConfigParams{
 					ID: xid.New().String(), OrganizationID: org.ID, Path: noiseKeyConfigKey, Content: tt.stored,
@@ -188,7 +188,7 @@ func TestNoiseKeySurvivesLostFile(t *testing.T) {
 	first, _ := svc.running(idOf(t, svc, "acme"))
 	want := first.app.NoisePublicKey()
 
-	if err := os.Remove(noisePath(svc.cfg.DataDir, "acme")); err != nil {
+	if err := os.Remove(noisePath(svc.cfg.DataDir, orgOf(t, svc, "acme").DataDir)); err != nil {
 		t.Fatal(err)
 	}
 	if err := bySubdomain(t, svc, "acme").Restart(t.Context()); err != nil {
@@ -213,7 +213,7 @@ func TestDeviceKeyExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := SocketPath(svc.cfg.DataDir, "acme")
+	sock := SocketPath(svc.cfg.DataDir, orgOf(t, svc, "acme").DataDir)
 	node, err := client.RegisterNode(t.Context(), user.ID, hstest.PendingNode(t, sock, "laptop"))
 	if err != nil {
 		t.Fatal(err)

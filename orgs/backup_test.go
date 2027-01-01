@@ -72,13 +72,14 @@ func TestBackup(t *testing.T) {
 	}
 	svc.derpMap.Store(testDERPMap(1))
 
-	if _, err := svc.Create(ctx, "acme"); err != nil {
+	org, err := svc.Create(ctx, "acme")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); err != nil {
 		t.Fatal(err)
 	}
-	waitReplicated(t, replicaDir, DBFile("acme"))
+	waitReplicated(t, replicaDir, DBFile(org.DataDir))
 
 	// headscale closes and reopens its database while Litestream keeps its
 	// own connection open.
@@ -97,10 +98,10 @@ func TestBackup(t *testing.T) {
 	}
 
 	restoreDir := t.TempDir()
-	if err := backup.Restore(ctx, cfg, io.Discard, restoreDir, DBFile("acme")); err != nil {
+	if err := backup.Restore(ctx, cfg, io.Discard, restoreDir, DBFile(org.DataDir)); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-	pool, err := db.Connect(filepath.Join(restoreDir, DBFile("acme")))
+	pool, err := db.Connect(filepath.Join(restoreDir, DBFile(org.DataDir)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func TestBackup(t *testing.T) {
 	}
 
 	// A new replica starts empty, so the old one's local state must go.
-	if err := os.RemoveAll(filepath.Join(dataDir, "acme", ".db.sqlite-litestream")); err != nil {
+	if err := os.RemoveAll(filepath.Join(dataDir, org.DataDir, ".db.sqlite-litestream")); err != nil {
 		t.Fatal(err)
 	}
 	r2, _, replicaDir2 := newReplicator(t, dataDir)
@@ -125,7 +126,7 @@ func TestBackup(t *testing.T) {
 	if err := svc2.BackUpAll(ctx); err != nil {
 		t.Fatalf("BackUpAll: %v", err)
 	}
-	waitReplicated(t, replicaDir2, DBFile("acme"))
+	waitReplicated(t, replicaDir2, DBFile(org.DataDir))
 }
 
 // TestDelete verifies that deleting an organization stops its headscale and
@@ -157,7 +158,7 @@ func TestDelete(t *testing.T) {
 	if !ok {
 		t.Fatal("acme isn't running after Create")
 	}
-	waitReplicated(t, replicaDir, DBFile("acme"))
+	waitReplicated(t, replicaDir, DBFile(org.DataDir))
 
 	if err := svc.ForOrg(org).Delete(ctx); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -176,7 +177,7 @@ func TestDelete(t *testing.T) {
 	if _, err := queries.GetOIDCClientByOrganizationID(ctx, org.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("GetOIDCClientByOrganizationID: err = %v, want sql.ErrNoRows", err)
 	}
-	for _, dir := range []string{filepath.Join(dataDir, "acme"), filepath.Join(replicaDir, DBFile("acme"))} {
+	for _, dir := range []string{filepath.Join(dataDir, org.DataDir), filepath.Join(replicaDir, DBFile(org.DataDir))} {
 		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("Stat(%s): err = %v, want it removed", dir, err)
 		}
@@ -185,8 +186,9 @@ func TestDelete(t *testing.T) {
 		t.Errorf("Ensure after Delete: err = %v, want ErrNotRunning", err)
 	}
 
-	if _, err := svc.Create(ctx, "acme"); err != nil {
+	again, err := svc.Create(ctx, "acme")
+	if err != nil {
 		t.Fatalf("Create after Delete: %v", err)
 	}
-	waitReplicated(t, replicaDir, DBFile("acme"))
+	waitReplicated(t, replicaDir, DBFile(again.DataDir))
 }

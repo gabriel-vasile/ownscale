@@ -21,7 +21,7 @@ import (
 // that's missing locally, using queries (already pointed at a migrated
 // database) to discover which exist.
 func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupConfig, dataDir string, queries *db.TxQueries) error {
-	subdomains, err := queries.ListSubdomains(ctx)
+	organizations, err := queries.ListOrganizations(ctx)
 	if err != nil {
 		return fmt.Errorf("list organizations: %w", err)
 	}
@@ -29,13 +29,13 @@ func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupC
 	// Each restore spends most of its time waiting on the replica, so a few at
 	// once cut boot time on a new instance roughly by restoreConcurrency.
 	out = &lockedWriter{w: out}
-	errs := make([]error, len(subdomains))
+	errs := make([]error, len(organizations))
 	var g errgroup.Group
 	g.SetLimit(restoreConcurrency)
-	for i, subdomain := range subdomains {
+	for i, org := range organizations {
 		g.Go(func() error {
-			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(subdomain)); err != nil {
-				errs[i] = fmt.Errorf("organization %s: %w", subdomain, err)
+			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(org.DataDir)); err != nil {
+				errs[i] = fmt.Errorf("organization %s: %w", org.Subdomain, err)
 			}
 			return nil // keep restoring the others, like a serial loop would
 		})

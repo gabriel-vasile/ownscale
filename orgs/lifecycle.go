@@ -352,7 +352,7 @@ func (s *Service) startLocked(ctx context.Context, org sqlcgen.Organization, hsC
 		}
 		rt.touch()
 		// headscale created its database by now.
-		if err := s.backups.Add(DBFile(org.Subdomain)); err != nil {
+		if err := s.backups.Add(DBFile(org.DataDir)); err != nil {
 			s.logger.Error("back up organization database", "subdomain", org.Subdomain, "error", err)
 		}
 		return nil
@@ -372,6 +372,7 @@ func (s *Service) launch(ctx context.Context, org sqlcgen.Organization, port int
 	app, err := s.createFn(ctx, headscaleParams{
 		orgID:      org.ID,
 		dataDir:    s.cfg.DataDir,
+		orgDir:     org.DataDir,
 		subdomain:  org.Subdomain,
 		baseDomain: s.cfg.BaseDomain,
 		port:       port,
@@ -396,7 +397,7 @@ func (s *Service) launch(ctx context.Context, org sqlcgen.Organization, port int
 	serveCtx, cancel := context.WithCancel(context.Background())
 	inst := &instance{
 		app:    app,
-		client: hscl.NewUnix(SocketPath(s.cfg.DataDir, org.Subdomain)),
+		client: hscl.NewUnix(SocketPath(s.cfg.DataDir, org.DataDir)),
 		cancel: cancel,
 		exited: make(chan struct{}),
 	}
@@ -570,30 +571,12 @@ func stopLocked(ctx context.Context, rt *orgRuntime) error {
 }
 
 // sleepLocked stops orgID's headscale, keeping its port for when it's
-// woken. It's a no-op if it isn't running. Callers hold orgID's orgLock.
+// woken. Callers hold orgID's orgLock.
 func (s *Service) sleepLocked(ctx context.Context, orgID string) error {
-	rt := s.runtime(orgID)
-	if rt.inst.Load() == nil {
-		return nil
-	}
-	if err := stopLocked(ctx, rt); err != nil {
+	if err := stopLocked(ctx, s.runtime(orgID)); err != nil {
 		return err
 	}
-	if s.onSleep != nil {
-		s.onSleep(orgID)
-	}
-	return nil
-}
-
-// forgetLocked stops orgID's headscale, if it runs, and resets its in-memory
-// state. Callers hold orgID's orgLock.
-func (s *Service) forgetLocked(ctx context.Context, orgID string) error {
-	rt := s.runtime(orgID)
-	if err := stopLocked(ctx, rt); err != nil {
-		return err
-	}
-	rt.port.Store(0)
-	rt.startFailed.Store(nil)
+	// Even if it wasn't running: a failed restart leaves its funnel behind.
 	if s.onSleep != nil {
 		s.onSleep(orgID)
 	}

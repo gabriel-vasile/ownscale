@@ -87,6 +87,7 @@ type Organization struct {
 	UpdatedAt        time.Time
 	TailnetLabel     string
 	SubdomainChanges int64
+	DataDir          string
 }
 
 type Orgconfig struct {

@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -37,10 +35,10 @@ func redirectURIs(subdomain, baseDomain string) (string, error) {
 	return string(b), err
 }
 
-// Rename changes o's subdomain, and so its login server, to subdomain, moving
-// its files and restarting its headscale under the new name. It fails with
-// ErrHasMachines once the tailnet has machines, as they only know the old login
-// server, ErrRenameLimit after MaxSubdomainChanges, ErrSubdomainTaken, or an
+// Rename changes o's subdomain, and so its login server, to subdomain,
+// and restarts its headscale. If that doesn't start, the new subdomain stays
+// and the next use tries again. Rename fails with ErrHasMachines once the
+// tailnet has machines, as they only know the old login server, ErrRenameLimit after MaxSubdomainChanges, ErrSubdomainTaken, or an
 // *InvalidSubdomainError.
 func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
 	defer derrors.Wrap(&err, "o.Rename(%q, %q)", o.orgID, subdomain)
@@ -79,26 +77,21 @@ func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
 		return err
 	}
 
-	if err := s.forgetLocked(ctx, org.ID); err != nil {
+	if err := s.storeSubdomain(ctx, org.ID, new); err != nil {
 		return err
 	}
-	if err := s.backups.Remove(ctx, DBFile(old)); err != nil {
-		s.logger.Warn("remove backup of renamed organization", "org", old, "error", err)
-	}
+	s.logger.Info("renamed organization", "org", old, "to", new)
+	org.Subdomain = new
 
-	moveErr := s.moveOrg(ctx, org.ID, old, new)
-	if moveErr != nil {
-		s.logger.Error("rename organization", "org", old, "to", new, "error", moveErr)
-	} else {
-		org.Subdomain = new
-		s.logger.Info("renamed organization", "org", old, "to", new)
+	if err := s.sleepLocked(ctx, org.ID); err != nil {
+		return err
 	}
 	// Ensure would start it too, but a failure is better seen now.
-	startErr := s.wakeLocked(ctx, org)
-	if errors.Is(startErr, ErrAtCapacity) {
-		startErr = nil // another organization took the slot; it starts on next use
+	err = s.wakeLocked(ctx, org)
+	if errors.Is(err, ErrAtCapacity) {
+		return nil // another organization took the slot; it starts on next use
 	}
-	return errors.Join(moveErr, startErr)
+	return err
 }
 
 // checkNoMachinesLocked returns ErrHasMachines unless org's headscale, started
@@ -123,10 +116,10 @@ func (s *Service) checkNoMachinesLocked(ctx context.Context, org sqlcgen.Organiz
 	return nil
 }
 
-// moveOrg renames orgID's row and data directory from old to new, or
-// neither.
-func (s *Service) moveOrg(ctx context.Context, orgID, old, new string) error {
-	uris, err := redirectURIs(new, s.cfg.BaseDomain)
+// storeSubdomain changes orgID's subdomain and OIDC redirect URIs in the
+// database.
+func (s *Service) storeSubdomain(ctx context.Context, orgID, subdomain string) error {
+	uris, err := redirectURIs(subdomain, s.cfg.BaseDomain)
 	if err != nil {
 		return err
 	}
@@ -136,9 +129,8 @@ func (s *Service) moveOrg(ctx context.Context, orgID, old, new string) error {
 	}
 	defer rollback()
 	n, err := txQueries.RenameOrganization(ctx, sqlcgen.RenameOrganizationParams{
-		NewSubdomain: new,
+		NewSubdomain: subdomain,
 		ID:           orgID,
-		OldSubdomain: old,
 		MaxChanges:   MaxSubdomainChanges,
 	})
 	if err != nil && strings.Contains(err.Error(), "organizations.subdomain") {
@@ -156,12 +148,5 @@ func (s *Service) moveOrg(ctx context.Context, orgID, old, new string) error {
 	}); err != nil {
 		return err
 	}
-	oldDir, newDir := filepath.Join(s.cfg.DataDir, old), filepath.Join(s.cfg.DataDir, new)
-	if err := os.Rename(oldDir, newDir); err != nil {
-		return err
-	}
-	if err := commit(); err != nil {
-		return errors.Join(err, os.Rename(newDir, oldDir))
-	}
-	return nil
+	return commit()
 }

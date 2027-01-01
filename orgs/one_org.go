@@ -51,7 +51,7 @@ func (o *OrgService) Delete(ctx context.Context) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
 	defer cancel()
 
-	if err := o.svc.forgetLocked(ctx, org.ID); err != nil {
+	if err := o.svc.sleepLocked(ctx, org.ID); err != nil {
 		return err
 	}
 	if err := o.svc.queries.DeleteOrganization(ctx, org.ID); err != nil {
@@ -59,7 +59,7 @@ func (o *OrgService) Delete(ctx context.Context) (err error) {
 	}
 	o.svc.orgs.Delete(org.ID)
 	o.svc.logger.Info("deleted organization", "org", org.Subdomain)
-	if err := o.svc.removeFiles(ctx, org.Subdomain); err != nil {
+	if err := o.svc.removeFiles(ctx, org.DataDir); err != nil {
 		o.svc.logger.Error("remove files of deleted organization", "org", org.Subdomain, "error", err)
 	}
 	return nil

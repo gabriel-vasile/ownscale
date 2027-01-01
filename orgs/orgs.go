@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -138,7 +137,7 @@ func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 // hasDatabase reports whether org's headscale database exists, which
 // its headscale created when it first started.
 func (s *Service) hasDatabase(org sqlcgen.Organization) bool {
-	_, err := os.Stat(sqlitePath(s.cfg.DataDir, org.Subdomain))
+	_, err := os.Stat(sqlitePath(s.cfg.DataDir, org.DataDir))
 	return err == nil
 }
 
@@ -269,12 +268,8 @@ func (s *Service) NextSubdomain(ctx context.Context, hint string) (_ string, err
 	return "", errors.New("no unused subdomain found")
 }
 
-// subdomainFree reports whether no organization uses subdomain, nor left
-// its files behind.
+// subdomainFree reports whether no organization uses subdomain.
 func (s *Service) subdomainFree(ctx context.Context, subdomain string) (bool, error) {
-	if s.hasFiles(subdomain) {
-		return false, nil
-	}
 	_, err := s.queries.GetOrganizationBySubdomain(ctx, subdomain)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
@@ -295,10 +290,6 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 	orgID := xid.New().String()
 	if err := s.AllowClient(ctx, orgID); err != nil {
 		return sqlcgen.Organization{}, err
-	}
-	// A new org must not inherit a deleted org's headscale database.
-	if s.hasFiles(subdomain) {
-		return sqlcgen.Organization{}, fmt.Errorf("data directory of subdomain %q already exists", subdomain)
 	}
 
 	clientID, err := randomAlphaNum(8)
@@ -372,7 +363,7 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 		s.orgs.Delete(org.ID)
 		if delErr := s.queries.DeleteOrganization(ctx, org.ID); delErr != nil {
 			s.logger.Error("delete organization whose headscale didn't start", "subdomain", subdomain, "error", delErr)
-		} else if rmErr := s.removeFiles(ctx, subdomain); rmErr != nil {
+		} else if rmErr := s.removeFiles(ctx, org.DataDir); rmErr != nil {
 			s.logger.Error("remove files of organization whose headscale didn't start", "subdomain", subdomain, "error", rmErr)
 		}
 		return sqlcgen.Organization{}, err
@@ -442,19 +433,15 @@ func (s *Service) insertOrganization(
 	return org, nil
 }
 
-// removeFiles deletes subdomain's data directory and its backup.
-func (s *Service) removeFiles(ctx context.Context, subdomain string) error {
+// removeFiles deletes an organization's data directory orgDir and its backup.
+func (s *Service) removeFiles(ctx context.Context, orgDir string) error {
+	if orgDir == "" {
+		return errors.New("organization has no data directory") // would delete every organization's
+	}
 	return errors.Join(
-		s.backups.Remove(ctx, DBFile(subdomain)),
-		os.RemoveAll(filepath.Join(s.cfg.DataDir, subdomain)),
+		s.backups.Remove(ctx, DBFile(orgDir)),
+		os.RemoveAll(filepath.Join(s.cfg.DataDir, orgDir)),
 	)
-}
-
-// hasFiles reports whether subdomain's data directory exists, e.g. left
-// behind by a deleted organization whose cleanup failed.
-func (s *Service) hasFiles(subdomain string) bool {
-	_, err := os.Stat(filepath.Join(s.cfg.DataDir, subdomain))
-	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // BackUpAll adds the database of every organization to backups, skipping
@@ -469,7 +456,7 @@ func (s *Service) BackUpAll(ctx context.Context) (err error) {
 	var errs []error
 	for _, org := range orgs {
 		if s.hasDatabase(org) {
-			errs = append(errs, s.backups.Add(DBFile(org.Subdomain)))
+			errs = append(errs, s.backups.Add(DBFile(org.DataDir)))
 		}
 	}
 	return errors.Join(errs...)

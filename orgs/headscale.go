@@ -27,8 +27,8 @@ import (
 	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
-func noisePath(dataDir, subdomain string) string {
-	return filepath.Join(dataDir, subdomain, "noise_private.key")
+func noisePath(dataDir, orgDir string) string {
+	return filepath.Join(dataDir, orgDir, "noise_private.key")
 }
 
 const noiseKeyConfigKey = "noise_private.key"
@@ -38,7 +38,7 @@ const noiseKeyConfigKey = "noise_private.key"
 func (s *Service) ensureNoiseKey(ctx context.Context, org sqlcgen.Organization) (err error) {
 	defer derrors.Wrap(&err, "s.ensureNoiseKey(%q)", org.ID)
 
-	path := noisePath(s.cfg.DataDir, org.Subdomain)
+	path := noisePath(s.cfg.DataDir, org.DataDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -89,20 +89,21 @@ func (s *Service) ensureNoiseKey(ctx context.Context, org sqlcgen.Organization) 
 	return nil
 }
 
-// DBFile returns subdomain's headscale database, relative to the data
-// directory.
-func DBFile(subdomain string) string {
-	return filepath.Join(subdomain, "db.sqlite")
+// DBFile returns the headscale database of the organization with data
+// directory orgDir (see sqlcgen.Organization.DataDir), relative to
+// config.Config.DataDir.
+func DBFile(orgDir string) string {
+	return filepath.Join(orgDir, "db.sqlite")
 }
 
-func sqlitePath(dataDir, subdomain string) string {
-	return filepath.Join(dataDir, DBFile(subdomain))
+func sqlitePath(dataDir, orgDir string) string {
+	return filepath.Join(dataDir, DBFile(orgDir))
 }
 
-// SocketPath returns the unix socket subdomain's headscale instance serves
-// its API on, without authentication.
-func SocketPath(dataDir, subdomain string) string {
-	return filepath.Join(dataDir, subdomain, "headscale.sock")
+// SocketPath returns the unix socket on which the headscale of the organization
+// with data directory orgDir serves its API, without authentication.
+func SocketPath(dataDir, orgDir string) string {
+	return filepath.Join(dataDir, orgDir, "headscale.sock")
 }
 
 // DefaultACLPolicy is the HuJSON access control policy seeded into every
@@ -135,8 +136,10 @@ const DefaultACLPolicy = `{
 // headscaleParams is what createHeadscale needs to build an organization's
 // headscale instance.
 type headscaleParams struct {
-	orgID      string
-	dataDir    string
+	orgID   string
+	dataDir string
+	// orgDir is the organization's directory in dataDir.
+	orgDir     string
 	subdomain  string
 	baseDomain string
 	port       int
@@ -168,8 +171,8 @@ var challengeResolvers = []string{"1.1.1.1:53", "8.8.8.8:53"}
 
 // createHeadscale creates an *hscontrol.Headscale instance for p.subdomain,
 // listening on 127.0.0.1:p.port. DNS and OIDC settings come from p.hsCfg,
-// ownscale's stored config. The org data directory (dataDir/subdomain) is
-// created if absent.
+// ownscale's stored config. The org's directory (p.orgDir) is created if
+// absent.
 func createHeadscale(ctx context.Context, p headscaleParams) (_ *hscontrol.Headscale, err error) {
 	defer derrors.Wrap(&err, "createHeadscale(%q)", p.subdomain)
 
@@ -188,7 +191,7 @@ const deviceKeyExpiry = 180 * 24 * time.Hour
 // creating the org data directory if absent.
 func headscaleConfig(p headscaleParams) (*types.Config, error) {
 
-	dataDir, subdomain, hsCfg := p.dataDir, p.subdomain, p.hsCfg
+	dataDir, orgDir, hsCfg := p.dataDir, p.orgDir, p.hsCfg
 	pv4 := netip.MustParsePrefix("100.64.0.0/10")
 	pv6 := netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 
@@ -198,8 +201,7 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 		nodeStoreBatchTimeout = time.Millisecond
 	}
 
-	orgDir := filepath.Dir(noisePath(dataDir, subdomain))
-	if err := os.Mkdir(orgDir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Mkdir(filepath.Join(dataDir, orgDir), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
 
@@ -215,16 +217,16 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 		}
 	}
 	cfg := &types.Config{
-		ServerURL: fmt.Sprintf("https://%s.%s", subdomain, p.baseDomain),
+		ServerURL: fmt.Sprintf("https://%s.%s", p.subdomain, p.baseDomain),
 		Addr:      types.ListenAddr(fmt.Sprintf("127.0.0.1:%d", p.port)),
-		Noise:     types.NoiseConfig{PrivateKeyPath: noisePath(dataDir, subdomain)},
+		Noise:     types.NoiseConfig{PrivateKeyPath: noisePath(dataDir, orgDir)},
 		Prefixes:  types.PrefixesConfig{V4: &pv4, V6: &pv6, Allocation: types.IPAllocationStrategySequential},
 		// ownscale fetches the DERP map and pushes updates (see RunDERPMapUpdater).
 		DERP: types.DERPConfig{DERPMap: p.derpMap},
 		Database: types.DatabaseConfig{
 			Type: types.DatabaseSqliteShort,
 			Sqlite: types.SqliteConfig{
-				Path:          sqlitePath(dataDir, subdomain),
+				Path:          sqlitePath(dataDir, orgDir),
 				WriteAheadLog: true,
 				// SQLite's default. Backups checkpoint on their own, but with
 				// them disabled nothing else would.
@@ -234,7 +236,7 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 		Log:                  types.LogConfig{Format: types.JSONLogFormat, Level: "info"},
 		Taildrop:             types.TaildropConfig{Enabled: true},
 		DNSConfig:            dns,
-		UnixSocket:           SocketPath(dataDir, subdomain),
+		UnixSocket:           SocketPath(dataDir, orgDir),
 		UnixSocketPermission: 0o770,
 		Policy:               types.PolicyConfig{Mode: types.PolicyMode("database")},
 		Node: types.NodeConfig{

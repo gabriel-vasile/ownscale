@@ -39,7 +39,14 @@ var testFixedSubdomains = []string{
 // real headscale instances.
 func newRealService(t *testing.T) *Service {
 	t.Helper()
-	_, queries := dbtest.New(t)
+	svc, _ := newRealServiceDB(t)
+	return svc
+}
+
+// newRealServiceDB is newRealService, also returning its database.
+func newRealServiceDB(t *testing.T) (*Service, *sql.DB) {
+	t.Helper()
+	pool, queries := dbtest.New(t)
 	cfg := &config.Config{
 		FastOrgs:        true,
 		BaseDomain:      "example.com",
@@ -53,7 +60,7 @@ func newRealService(t *testing.T) *Service {
 	}
 	svc.derpMap.Store(testDERPMap(1))
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
-	return svc
+	return svc, pool
 }
 
 // testDERPMap returns a DERP map with one region, regionID.
@@ -77,7 +84,7 @@ func newTestService(t *testing.T) *Service {
 // noopCreateFn builds no instance, but leaves the database a headscale start
 // would create.
 func noopCreateFn(_ context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
-	path := sqlitePath(p.dataDir, p.subdomain)
+	path := sqlitePath(p.dataDir, p.orgDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -102,12 +109,12 @@ func createStarted(t *testing.T, svc *Service, subdomain string) sqlcgen.Organiz
 }
 
 // orgOf returns svc's organization with subdomain, or one that isn't stored,
-// with subdomain as its ID.
+// with subdomain as its ID and directory.
 func orgOf(t *testing.T, svc *Service, subdomain string) sqlcgen.Organization {
 	t.Helper()
 	org, err := svc.queries.GetOrganizationBySubdomain(context.Background(), subdomain)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain}
+		return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain, DataDir: subdomain}
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +141,7 @@ func bySubdomain(t *testing.T, svc *Service, subdomain string) *OrgService {
 // subdomain would have left in svc's data directory.
 func writeDatabase(t *testing.T, svc *Service, subdomain string) {
 	t.Helper()
-	path := sqlitePath(svc.cfg.DataDir, subdomain)
+	path := sqlitePath(svc.cfg.DataDir, orgOf(t, svc, subdomain).DataDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +240,7 @@ func TestEnsureRefusesMissingDatabase(t *testing.T) {
 	if _, err := svc.Create(t.Context(), "acme"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := os.Remove(sqlitePath(svc.cfg.DataDir, "acme")); err != nil {
+	if err := os.Remove(sqlitePath(svc.cfg.DataDir, orgOf(t, svc, "acme").DataDir)); err != nil {
 		t.Fatal(err)
 	}
 	var starts int
@@ -250,17 +257,24 @@ func TestEnsureRefusesMissingDatabase(t *testing.T) {
 	}
 }
 
-// TestCreateRefusesLeftoverDataDirectory verifies a new organization never
-// gets the headscale database a deleted one left behind.
-func TestCreateRefusesLeftoverDataDirectory(t *testing.T) {
-	svc := newTestService(t)
-	writeDatabase(t, svc, "acme")
-
-	if _, err := svc.Create(t.Context(), "acme"); err == nil {
-		t.Fatal("Create: want an error for the leftover data directory, got nil")
+// TestCreateIgnoresLeftoverDataDirectory verifies a new organization never
+// gets the headscale database of another that had its subdomain.
+func TestCreateIgnoresLeftoverDataDirectory(t *testing.T) {
+	svc := newRealService(t)
+	leftover := filepath.Join(svc.cfg.DataDir, DBFile("acme"))
+	if err := os.MkdirAll(filepath.Dir(leftover), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := svc.queries.GetOrganizationBySubdomain(t.Context(), "acme"); !errors.Is(err, sql.ErrNoRows) {
-		t.Errorf("GetOrganizationBySubdomain: err = %v, want sql.ErrNoRows", err)
+	if err := os.WriteFile(leftover, []byte("another's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	org := createStarted(t, svc, "acme")
+	if org.DataDir != org.ID {
+		t.Errorf("data directory = %q, want the ID %q", org.DataDir, org.ID)
+	}
+	if got, err := os.ReadFile(leftover); err != nil || string(got) != "another's" {
+		t.Errorf("leftover database = %q, %v, want it unchanged", got, err)
 	}
 }
 
@@ -502,15 +516,12 @@ func TestNextSubdomain(t *testing.T) {
 		name  string
 		hint  string
 		taken []string
-		// leftover subdomains have a data directory, but no organization.
-		leftover []string
-		want     string // "" means a random subdomain
+		want  string // "" means a random subdomain
 	}{
-		{"fixed subdomain named after the user", "cccc", nil, nil, "cccc"},
-		{"no hint gets a random subdomain", "", nil, nil, ""},
-		{"unknown hint gets a random subdomain", "acme", nil, nil, ""},
-		{"taken fixed subdomain", "aaaa", []string{"aaaa"}, nil, ""},
-		{"leftover data directory", "bbbb", nil, []string{"bbbb"}, ""},
+		{"fixed subdomain named after the user", "cccc", nil, "cccc"},
+		{"no hint gets a random subdomain", "", nil, ""},
+		{"unknown hint gets a random subdomain", "acme", nil, ""},
+		{"taken fixed subdomain", "aaaa", []string{"aaaa"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -519,9 +530,6 @@ func TestNextSubdomain(t *testing.T) {
 				if _, err := svc.Create(t.Context(), sub); err != nil {
 					t.Fatalf("Create(%q): %v", sub, err)
 				}
-			}
-			for _, sub := range tt.leftover {
-				writeDatabase(t, svc, sub)
 			}
 			got, err := svc.NextSubdomain(t.Context(), tt.hint)
 			if err != nil {

@@ -95,7 +95,7 @@ func (q *Queries) GetFunnelRoute(ctx context.Context, arg GetFunnelRouteParams) 
 }
 
 const getFunnelRouteBySubdomainAndLabel = `-- name: GetFunnelRouteBySubdomainAndLabel :one
-SELECT funnel_routes.id, funnel_routes.organization_id, funnel_routes.label, funnel_routes.target_node_id, funnel_routes.target_port, funnel_routes.created_by, funnel_routes.created_at, organizations.id, organizations.subdomain, organizations.created_at, organizations.updated_at, organizations.tailnet_label, organizations.subdomain_changes FROM funnel_routes
+SELECT funnel_routes.id, funnel_routes.organization_id, funnel_routes.label, funnel_routes.target_node_id, funnel_routes.target_port, funnel_routes.created_by, funnel_routes.created_at, organizations.id, organizations.subdomain, organizations.created_at, organizations.updated_at, organizations.tailnet_label, organizations.subdomain_changes, organizations.data_dir FROM funnel_routes
 JOIN organizations ON organizations.id = funnel_routes.organization_id
 WHERE organizations.subdomain = ? AND funnel_routes.label = ?
 `
@@ -127,6 +127,7 @@ func (q *Queries) GetFunnelRouteBySubdomainAndLabel(ctx context.Context, arg Get
 		&i.Organization.UpdatedAt,
 		&i.Organization.TailnetLabel,
 		&i.Organization.SubdomainChanges,
+		&i.Organization.DataDir,
 	)
 	return i, err
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/gabriel-vasile/ownscale/derrors"
 	"github.com/gabriel-vasile/ownscale/hscl"
-	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
 const devboxKeyTTL = 10 * time.Minute
@@ -31,13 +30,16 @@ func newDevboxKeyCommand(parent *ff.FlagSet) *ff.Command {
 			if len(args) != 1 {
 				return errors.New("usage: osa devbox-key SUBDOMAIN")
 			}
-			cfg, _, err := loadConfigAndLogger()
+			res, cleanup, err := newOrgResources()
+			defer cleanup()
 			if err != nil {
 				return err
 			}
-			// The socket is served by the running ownscale process, so this
-			// only works where cfg.DataDir is shared with it.
-			return devboxKey(ctx, os.Stdout, hscl.NewUnix(orgs.SocketPath(cfg.DataDir, args[0])))
+			sock, err := res.socket(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			return devboxKey(ctx, os.Stdout, hscl.NewUnix(sock))
 		},
 	}
 }

@@ -164,8 +164,8 @@ func TestDeleteUser(t *testing.T) {
 		insertUser(t, queries.Queries, t.Context(), "other@example.test", org, "owner", hsUserIDs["other"])
 		user := insertUser(t, queries.Queries, t.Context(), "linked@example.test", org, "member", hsUserIDs["linked"])
 		var gotSubdomain string
-		clientFor := func(subdomain string) *hscl.Client {
-			gotSubdomain = subdomain
+		clientFor := func(org sqlcgen.Organization) *hscl.Client {
+			gotSubdomain = org.Subdomain
 			return client
 		}
 

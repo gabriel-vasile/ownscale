@@ -12,6 +12,7 @@ import (
 	"github.com/peterbourgon/ff/v4"
 
 	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/hscl"
 	"github.com/gabriel-vasile/ownscale/orgs"
 )
@@ -106,8 +107,8 @@ func newUserDeleteCommand(parent *ff.FlagSet) *ff.Command {
 			}
 			// The sockets are served by the running ownscale process, so this
 			// only works where cfg.DataDir is shared with it.
-			clientFor := func(subdomain string) *hscl.Client {
-				return hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, subdomain))
+			clientFor := func(org sqlcgen.Organization) *hscl.Client {
+				return hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, org.DataDir))
 			}
 			return deleteUser(ctx, os.Stdout, res.queries, clientFor, args[0])
 		},
@@ -115,10 +116,10 @@ func newUserDeleteCommand(parent *ff.FlagSet) *ff.Command {
 }
 
 // deleteUser looks up userID, deletes its linked headscale user and that
-// user's machines through clientFor(organization subdomain), then deletes
+// user's machines through clientFor(organization), then deletes
 // the user record and writes a confirmation to out.
 // TODO: transaction
-func deleteUser(ctx context.Context, out io.Writer, queries *db.TxQueries, clientFor func(subdomain string) *hscl.Client, userID string) error {
+func deleteUser(ctx context.Context, out io.Writer, queries *db.TxQueries, clientFor func(org sqlcgen.Organization) *hscl.Client, userID string) error {
 	user, err := queries.GetUserByID(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("no user with id %q", userID)
@@ -140,7 +141,7 @@ func deleteUser(ctx context.Context, out io.Writer, queries *db.TxQueries, clien
 	if len(members) == 1 {
 		return fmt.Errorf("user %s is the last member of organization %q; delete the account from the console to delete the organization too", user.ID, org.Subdomain)
 	}
-	if err := clientFor(org.Subdomain).DeleteUserAndNodes(ctx, user.HeadscaleUserID); err != nil {
+	if err := clientFor(org).DeleteUserAndNodes(ctx, user.HeadscaleUserID); err != nil {
 		return fmt.Errorf("delete headscale user: %w", err)
 	}
 

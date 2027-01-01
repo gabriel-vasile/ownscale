@@ -16,7 +16,7 @@ make osa <command>
 
 | Command | Description |
 | --- | --- |
-| `make osa organization list` | List organizations. |
+| `make osa organization list` | List organizations, with the directory in `OWNSCALE_DATA_DIR` holding their files. |
 | `make osa organization delete <subdomain>...` | Delete organizations with their devices, data and backups. Needs the running server. |
 
 ## user

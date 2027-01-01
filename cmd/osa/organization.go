@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/gabriel-vasile/ownscale/config"
 	"github.com/gabriel-vasile/ownscale/control"
 	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
 	"github.com/gabriel-vasile/ownscale/hscl"
 	"github.com/gabriel-vasile/ownscale/logging"
@@ -79,6 +81,20 @@ func newOrgResources() (_ *orgResources, cleanup func(), err error) {
 	return &orgResources{cfg: cfg, logger: logger, queries: db.New(pool, logger)}, cleanup, nil
 }
 
+// socket returns the headscale socket of the organization with subdomain. The
+// running ownscale process serves it, so it only works where cfg.DataDir is
+// shared with it.
+func (r *orgResources) socket(ctx context.Context, subdomain string) (string, error) {
+	org, err := r.queries.GetOrganizationBySubdomain(ctx, subdomain)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("no organization with subdomain %q", subdomain)
+	}
+	if err != nil {
+		return "", err
+	}
+	return orgs.SocketPath(r.cfg.DataDir, org.DataDir), nil
+}
+
 // newOrganizationCommand builds the "organization" subcommand group
 // (list, delete), parented under rootFlags.
 func newOrganizationCommand(rootFlags *ff.FlagSet) *ff.Command {
@@ -117,8 +133,8 @@ func newOrganizationListCommand(parent *ff.FlagSet) *ff.Command {
 			if *short {
 				return listOrganizationSubdomains(ctx, os.Stdout, res.queries)
 			}
-			probe := func(ctx context.Context, subdomain string) probeResult {
-				return probeHeadscale(ctx, hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, subdomain)))
+			probe := func(ctx context.Context, org sqlcgen.Organization) probeResult {
+				return probeHeadscale(ctx, hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, org.DataDir)))
 			}
 			return listOrganizations(ctx, os.Stdout, res.queries, probe)
 		},
@@ -204,8 +220,8 @@ func listOrganizationSubdomains(ctx context.Context, out io.Writer, queries *db.
 }
 
 // listOrganizations prints every organization recorded in queries to out,
-// with the status and machine counts probe reports for its subdomain.
-func listOrganizations(ctx context.Context, out io.Writer, queries *db.TxQueries, probe func(ctx context.Context, subdomain string) probeResult) (err error) {
+// with the status and machine counts probe reports for it, and its directory.
+func listOrganizations(ctx context.Context, out io.Writer, queries *db.TxQueries, probe func(ctx context.Context, org sqlcgen.Organization) probeResult) (err error) {
 	defer derrors.Wrap(&err, "listOrganizations()")
 	organizations, err := queries.ListOrganizations(ctx)
 	if err != nil {
@@ -216,21 +232,21 @@ func listOrganizations(ctx context.Context, out io.Writer, queries *db.TxQueries
 		return nil
 	}
 
-	_, _ = fmt.Fprintf(out, "%-20s %-6s %-9s %-8s %-12s %-20s\n", "SUBDOMAIN", "USERS", "MACHINES", "ONLINEM", "STATUS", "CREATED")
+	_, _ = fmt.Fprintf(out, "%-20s %-6s %-9s %-8s %-12s %-20s %s\n", "SUBDOMAIN", "USERS", "MACHINES", "ONLINEM", "STATUS", "CREATED", "DATADIR")
 	for _, org := range organizations {
 		ucount, err := queries.CountOrgUsers(ctx, org.ID)
 		if err != nil {
 			return err
 		}
 
-		res := probe(ctx, org.Subdomain)
+		res := probe(ctx, org)
 		machines, online := "-", "-"
 		if res.status == "running" {
 			machines, online = strconv.Itoa(res.machines), strconv.Itoa(res.online)
 		}
-		_, _ = fmt.Fprintf(out, "%-20s %-6d %-9s %-8s %-12s %-20s\n",
+		_, _ = fmt.Fprintf(out, "%-20s %-6d %-9s %-8s %-12s %-20s %s\n",
 			org.Subdomain, ucount, machines, online, res.status,
-			org.CreatedAt.Format("2006-01-02 15:04:05"))
+			org.CreatedAt.Format("2006-01-02 15:04:05"), org.DataDir)
 	}
 	return nil
 }
