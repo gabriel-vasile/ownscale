@@ -259,6 +259,9 @@ func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 		sleep: func(ctx context.Context) error {
 			return s.sleep(ctx, org)
 		},
+		withClient: func(ctx context.Context, f func(*hscl.Client) error) error {
+			return s.withClient(ctx, org.ID, f)
+		},
 		del: func(ctx context.Context) error {
 			return s.deleteOrg(ctx, org)
 		},
@@ -387,14 +390,18 @@ func (s *Service) Ensure(ctx context.Context, subdomain string) (_ *hscl.Client,
 	if err := s.AllowClient(ctx, subdomain); err != nil {
 		return nil, err
 	}
-	rt := s.lockSubdomain(subdomain)
-	defer rt.mu.Unlock()
+	defer s.lockSubdomain(subdomain).mu.Unlock()
+	return s.ensureLocked(ctx, subdomain)
+}
+
+// ensureLocked is Ensure for callers that hold subdomain's orgLock.
+func (s *Service) ensureLocked(ctx context.Context, subdomain string) (*hscl.Client, error) {
 	// Another caller may have started it while this one waited.
 	if inst, ok := s.running(subdomain); ok {
 		s.touch(subdomain)
 		return inst.client, nil
 	}
-	if failed := rt.startFailed.Load(); failed != nil && time.Since(*failed) < startRetryDelay {
+	if failed := s.runtime(subdomain).startFailed.Load(); failed != nil && time.Since(*failed) < startRetryDelay {
 		return nil, ErrNotRunning
 	}
 
@@ -413,6 +420,27 @@ func (s *Service) Ensure(ctx context.Context, subdomain string) (_ *hscl.Client,
 		return nil, ErrNotRunning // createFn built no instance (tests)
 	}
 	return inst.client, nil
+}
+
+// withClient calls f with a client for organization orgID's headscale, starting
+// it first if it isn't running. It holds the orgLock meanwhile: clients connect
+// by subdomain, which a rename could give to another organization.
+func (s *Service) withClient(ctx context.Context, orgID string, f func(*hscl.Client) error) error {
+	org, unlock, err := s.lockOrg(ctx, orgID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, ok := s.running(org.Subdomain); !ok {
+		if err := s.AllowClient(ctx, org.Subdomain); err != nil {
+			return err
+		}
+	}
+	client, err := s.ensureLocked(ctx, org.Subdomain)
+	if err != nil {
+		return err
+	}
+	return f(client)
 }
 
 // loadConfig returns subdomain's organization and its stored headscale

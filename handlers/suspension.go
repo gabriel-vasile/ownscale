@@ -127,13 +127,18 @@ func (h *Handlers) logOut(ctx context.Context, org sqlcgen.Organization, hsUserI
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logOutTimeout)
 	defer cancel()
 
-	if err := h.orgs.ForOrg(org).Restart(ctx); err != nil {
+	o := h.orgs.ForOrg(org)
+	if err := o.Restart(ctx); err != nil {
 		return err
 	}
-	client, err := h.orgs.Ensure(ctx, org.Subdomain)
-	if err != nil {
-		return err
-	}
+	return o.WithClient(ctx, func(client *hscl.Client) error {
+		return endLogins(ctx, client, hsUserID)
+	})
+}
+
+// endLogins revokes the pre-auth keys of the headscale user hsUserID and logs
+// out their devices.
+func endLogins(ctx context.Context, client *hscl.Client, hsUserID string) error {
 	keys, err := client.ListPreAuthKeys(ctx)
 	if err != nil {
 		return err
@@ -172,23 +177,23 @@ func loggedInNodeOf(n hscl.Node, hsUserID string) bool {
 
 // hasLogins reports whether the headscale user hsUserID has devices logged
 // in or keys to log in more.
-func (h *Handlers) hasLogins(ctx context.Context, org sqlcgen.Organization, hsUserID string) (bool, error) {
+func (h *Handlers) hasLogins(ctx context.Context, org sqlcgen.Organization, hsUserID string) (found bool, err error) {
 	defer h.lockLogOuts(org.ID)()
 
-	client, err := h.orgs.Ensure(ctx, org.Subdomain)
-	if err != nil {
-		return false, err
-	}
-	keys, err := client.ListPreAuthKeys(ctx)
-	if err != nil {
-		return false, err
-	}
-	nodes, err := client.ListNodes(ctx)
-	if err != nil {
-		return false, err
-	}
-	return slices.ContainsFunc(keys, func(k hscl.PreAuthKey) bool { return usableKeyOf(k, hsUserID) }) ||
-		slices.ContainsFunc(nodes, func(n hscl.Node) bool { return loggedInNodeOf(n, hsUserID) }), nil
+	err = h.orgs.ForOrg(org).WithClient(ctx, func(client *hscl.Client) error {
+		keys, err := client.ListPreAuthKeys(ctx)
+		if err != nil {
+			return err
+		}
+		nodes, err := client.ListNodes(ctx)
+		if err != nil {
+			return err
+		}
+		found = slices.ContainsFunc(keys, func(k hscl.PreAuthKey) bool { return usableKeyOf(k, hsUserID) }) ||
+			slices.ContainsFunc(nodes, func(n hscl.Node) bool { return loggedInNodeOf(n, hsUserID) })
+		return nil
+	})
+	return found, err
 }
 
 // errNotLoggedOut means a member was suspended but may still have devices

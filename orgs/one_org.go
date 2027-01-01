@@ -14,6 +14,7 @@ import (
 	"github.com/gabriel-vasile/ownscale/db"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
+	"github.com/gabriel-vasile/ownscale/hscl"
 )
 
 // applyHeadscaleConfigTimeout bounds the context timeout used when
@@ -31,6 +32,8 @@ type OrgService struct {
 	restart func(ctx context.Context) error
 	// sleep stops the org's headscale until its next use.
 	sleep func(ctx context.Context) error
+	// withClient calls f with a client for the org; see WithClient.
+	withClient func(ctx context.Context, f func(*hscl.Client) error) error
 	// del deletes the org; see Delete.
 	del func(ctx context.Context) error
 	// rename changes the org's subdomain; see Rename.
@@ -70,6 +73,14 @@ func (o *OrgService) Sleep(ctx context.Context) (err error) {
 func (o *OrgService) Restart(ctx context.Context) (err error) {
 	defer derrors.Wrap(&err, "o.Restart(%q)", o.subdomain)
 	return o.restart(ctx)
+}
+
+// WithClient calls f with a client for o's headscale, starting it first if it
+// sleeps. Until f returns, o can't be renamed, deleted, restarted or put to
+// sleep, so f must not do any of that itself.
+func (o *OrgService) WithClient(ctx context.Context, f func(*hscl.Client) error) (err error) {
+	defer derrors.Wrap(&err, "o.WithClient(%q)", o.subdomain)
+	return o.withClient(ctx, f)
 }
 
 func (o *OrgService) getHeadscaleConfig(ctx context.Context) (_ *HeadscaleConfig, err error) {
