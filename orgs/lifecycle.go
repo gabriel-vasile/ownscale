@@ -507,10 +507,10 @@ func (s *Service) wakeLocked(ctx context.Context, org sqlcgen.Organization) erro
 			return err
 		}
 	}
-	rt := s.runtime(org.ID)
-	if err := stopLocked(ctx, rt); err != nil {
+	if err := s.stopLocked(ctx, org.ID); err != nil {
 		return err
 	}
+	rt := s.runtime(org.ID)
 	if err := s.startLocked(ctx, org, hsCfg); err != nil {
 		now := time.Now()
 		rt.startFailed.Store(&now)
@@ -547,7 +547,7 @@ func (s *Service) CheckStart(ctx context.Context, orgID string) (err error) {
 	if err := s.startLocked(ctx, org, hsCfg); err != nil {
 		return err
 	}
-	return stopLocked(ctx, s.runtime(org.ID))
+	return s.stopLocked(ctx, org.ID)
 }
 
 // WithClient calls f with a client for orgID's headscale, starting it first if
@@ -573,9 +573,10 @@ func (s *Service) WithClient(ctx context.Context, orgID string, f func(*hscl.Cli
 	return f(client)
 }
 
-// stopLocked stops rt's headscale instance, if any, and closes its
-// connections. Callers hold the org's orgLock.
-func stopLocked(ctx context.Context, rt *orgRuntime) error {
+// stopLocked stops orgID's headscale, if it runs, and closes its connections.
+// Its port is kept for the next start. Callers hold orgID's orgLock.
+func (s *Service) stopLocked(ctx context.Context, orgID string) error {
+	rt := s.runtime(orgID)
 	// Cleared only once stopped, so a timed-out stop is retried by the next
 	// stop instead of leaving it running unreferenced.
 	if inst := rt.inst.Load(); inst != nil {
@@ -588,21 +589,11 @@ func stopLocked(ctx context.Context, rt *orgRuntime) error {
 			return fmt.Errorf("waiting for headscale to stop: %w", ctx.Err())
 		}
 		rt.inst.Store(nil)
+		if s.onStop != nil {
+			s.onStop(orgID)
+		}
 	}
 	rt.closeConns()
-	return nil
-}
-
-// sleepLocked stops orgID's headscale, keeping its port for when it's
-// woken. Callers hold orgID's orgLock.
-func (s *Service) sleepLocked(ctx context.Context, orgID string) error {
-	if err := stopLocked(ctx, s.runtime(orgID)); err != nil {
-		return err
-	}
-	// Even if it wasn't running: a failed restart leaves its funnel behind.
-	if s.onSleep != nil {
-		s.onSleep(orgID)
-	}
 	return nil
 }
 
@@ -660,7 +651,7 @@ func (s *Service) evictIdlest(ctx context.Context, except string) bool {
 			continue
 		}
 		sleepCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sleepTimeout)
-		err := s.sleepLocked(sleepCtx, c.id)
+		err := s.stopLocked(sleepCtx, c.id)
 		cancel()
 		c.rt.mu.Unlock()
 		if err != nil {
@@ -682,9 +673,9 @@ func (s *Service) Close(ctx context.Context) (err error) {
 	s.closed.Store(true)
 	var errs []error
 	// Starts that take their lock from here on see closed.
-	for _, rt := range s.orgs.Range {
+	for id, rt := range s.orgs.Range {
 		rt.mu.Lock()
-		errs = append(errs, stopLocked(ctx, rt))
+		errs = append(errs, s.stopLocked(ctx, id))
 		rt.mu.Unlock()
 	}
 	return errors.Join(errs...)
@@ -750,7 +741,7 @@ func (s *Service) sleepIfIdle(ctx context.Context, orgID string) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
 	defer cancel()
-	if err := s.sleepLocked(ctx, orgID); err != nil {
+	if err := s.stopLocked(ctx, orgID); err != nil {
 		return false, err
 	}
 	return true, nil

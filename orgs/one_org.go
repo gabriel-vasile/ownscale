@@ -50,7 +50,7 @@ func (o *OrgService) Delete(ctx context.Context) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
 	defer cancel()
 
-	if err := o.svc.sleepLocked(ctx, org.ID); err != nil {
+	if err := o.svc.stopLocked(ctx, org.ID); err != nil {
 		return err
 	}
 	if err := o.svc.queries.DeleteOrganization(ctx, org.ID); err != nil {
@@ -75,7 +75,7 @@ func (o *OrgService) Sleep(ctx context.Context) (err error) {
 	}
 	defer unlock()
 	o.svc.logger.Info("putting org to sleep", "org", org.Subdomain)
-	return o.svc.sleepLocked(ctx, org.ID)
+	return o.svc.stopLocked(ctx, org.ID)
 }
 
 // Restart restarts o's headscale with its latest stored config, or starts it

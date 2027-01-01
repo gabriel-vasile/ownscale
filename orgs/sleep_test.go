@@ -40,7 +40,7 @@ func TestSleepAndWake(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newRealService(t)
 			var slept []string
-			svc.OnSleep(func(orgID string) { slept = append(slept, orgID) })
+			svc.OnStop(func(orgID string) { slept = append(slept, orgID) })
 			org := createStarted(t, svc, "acme")
 			port, _ := svc.LookupPort(idOf(t, svc, "acme"))
 
@@ -62,7 +62,7 @@ func TestSleepAndWake(t *testing.T) {
 				t.Errorf("Status after Sleep = %q, want %q", got, StatusSleeping)
 			}
 			if !slices.Contains(slept, org.ID) {
-				t.Errorf("OnSleep calls = %v, want %s", slept, org.ID)
+				t.Errorf("OnStop calls = %v, want %s", slept, org.ID)
 			}
 			_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 			if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
@@ -125,7 +125,7 @@ func TestSleepIdle(t *testing.T) {
 			svc := newTestService(t)
 			svc.idleTimeout = time.Hour
 			var slept bool
-			svc.OnSleep(func(string) { slept = true })
+			svc.OnStop(func(string) { slept = true })
 			if _, err := svc.Create(t.Context(), "acme"); err != nil {
 				t.Fatalf("Create: %v", err)
 			}
@@ -154,7 +154,7 @@ func TestRunSleeper(t *testing.T) {
 	}
 	serving(t, svc, "acme", 1, false)
 	slept := make(chan struct{}, 1)
-	svc.OnSleep(func(string) { slept <- struct{}{} })
+	svc.OnStop(func(string) { slept <- struct{}{} })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})

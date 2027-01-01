@@ -83,7 +83,7 @@ func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
 	s.logger.Info("renamed organization", "org", old, "to", new)
 	org.Subdomain = new
 
-	if err := s.sleepLocked(ctx, org.ID); err != nil {
+	if err := s.stopLocked(ctx, org.ID); err != nil {
 		return err
 	}
 	// Ensure would start it too, but a failure is better seen now.

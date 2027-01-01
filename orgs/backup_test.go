@@ -148,7 +148,7 @@ func TestDelete(t *testing.T) {
 	svc.derpMap.Store(testDERPMap(1))
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 	var slept []string
-	svc.OnSleep(func(orgID string) { slept = append(slept, orgID) })
+	svc.OnStop(func(orgID string) { slept = append(slept, orgID) })
 
 	org, err := svc.Create(ctx, "acme")
 	if err != nil {
@@ -169,7 +169,7 @@ func TestDelete(t *testing.T) {
 		t.Error("headscale still running after Delete")
 	}
 	if !slices.Equal(slept, []string{org.ID}) {
-		t.Errorf("OnSleep calls = %v, want [%s]", slept, org.ID)
+		t.Errorf("OnStop calls = %v, want [%s]", slept, org.ID)
 	}
 	if _, err := queries.GetOrganization(ctx, org.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("GetOrganization: err = %v, want sql.ErrNoRows", err)

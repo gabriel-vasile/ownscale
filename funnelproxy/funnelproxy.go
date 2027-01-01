@@ -12,11 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,18 +75,33 @@ type Pool struct {
 	docsURL string
 
 	mu      sync.Mutex
-	servers map[string]*tunnel    // keyed by organization ID
+	funnels map[string]*orgFunnel // keyed by organization ID
 	limits  map[string]*orgLimits // keyed by organization ID
 
-	// sf de-duplicates concurrent getOrCreateServer calls for the same
-	// organization, so a burst of near-simultaneous requests for a
-	// brand-new funnel never mints more than one preauth key or starts more
-	// than one tsnet.Server against the same on-disk state directory.
-	sf        singleflight.Group
+	// starts, by organization ID, makes concurrent requests share one start
+	// and its error, rather than each wait for a start of their own.
+	starts    singleflight.Group
 	upTimeout time.Duration
 	// controlURL builds the tsnet ControlURL for an organization ID: its
 	// in-process headscale on loopback. Overridden in tests.
 	controlURL func(orgID string) (string, error)
+}
+
+// orgFunnel is an organization's tsnet.Server.
+type orgFunnel struct {
+	// dirMu is held while a server starts or closes and while its state
+	// directory is deleted, as two servers would corrupt it. That can take
+	// long, so it's never taken with Pool.mu held.
+	dirMu sync.Mutex
+
+	// The fields below are guarded by Pool.mu.
+
+	// tun is nil until the server started.
+	tun *tunnel
+	// evicted must be closed before another server starts.
+	evicted []*tunnel
+	// cancelStart cancels the start in progress, if any.
+	cancelStart context.CancelFunc
 }
 
 // tunnel is an org's tsnet node and the transport proxying through it,
@@ -142,7 +159,7 @@ func NewPool(queries Queries, orgs Orgs, cfg *config.Config, logger *slog.Logger
 		logger:    logger,
 		cfg:       cfg.Funnel,
 		docsURL:   "https://" + cfg.BaseDomain + "/docs/features/funnels/",
-		servers:   make(map[string]*tunnel),
+		funnels:   make(map[string]*orgFunnel),
 		limits:    make(map[string]*orgLimits),
 		upTimeout: funnelUpTimeout,
 		controlURL: func(orgID string) (string, error) {
@@ -155,29 +172,72 @@ func NewPool(queries Queries, orgs Orgs, cfg *config.Config, logger *slog.Logger
 	}
 }
 
+// funnel returns the state of orgID's funnel. Callers hold p.mu.
+func (p *Pool) funnel(orgID string) *orgFunnel {
+	f, ok := p.funnels[orgID]
+	if !ok {
+		f = &orgFunnel{}
+		p.funnels[orgID] = f
+	}
+	return f
+}
+
 // Close shuts down every cached tsnet.Server. Intended to be called once,
 // at process shutdown.
 func (p *Pool) Close() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	for orgID, tun := range p.servers {
-		if err := tun.close(); err != nil {
-			p.logger.Warn("close funnel tsnet server", "org_id", orgID, "error", err)
-		}
+	ids := slices.Collect(maps.Keys(p.funnels))
+	p.mu.Unlock()
+	for _, orgID := range ids {
+		f, _ := p.detach(orgID)
+		f.dirMu.Lock()
+		p.closeEvicted(orgID, f)
+		f.dirMu.Unlock()
 	}
-	p.servers = make(map[string]*tunnel)
 }
 
-// Evict drops orgID's cached tsnet.Server, so the next request builds a
-// new one. Needed after the org's headscale restarts: the cached client's
-// control connection stays attached to the stopped instance.
+// Evict drops orgID's cached tsnet.Server, or gives up on starting it, so the
+// next request builds a new one. Needed after the org's headscale stops: the
+// client's control connection stays attached to the stopped instance.
 func (p *Pool) Evict(orgID string) {
+	f, closing := p.detach(orgID)
+	if !closing {
+		return
+	}
+	go func() { // can be slow; don't block the caller
+		f.dirMu.Lock()
+		defer f.dirMu.Unlock()
+		p.closeEvicted(orgID, f)
+	}()
+}
+
+// detach cancels orgID's start in progress and moves its server, if any, to
+// the evicted ones. closing reports whether there are any to close.
+func (p *Pool) detach(orgID string) (f *orgFunnel, closing bool) {
 	p.mu.Lock()
-	tun := p.servers[orgID]
-	delete(p.servers, orgID)
+	defer p.mu.Unlock()
+	f = p.funnel(orgID)
+	if f.cancelStart != nil {
+		f.cancelStart()
+	}
+	if f.tun != nil {
+		f.evicted = append(f.evicted, f.tun)
+		f.tun = nil
+	}
+	return f, len(f.evicted) > 0
+}
+
+// closeEvicted closes the evicted servers of orgID's funnel f. Callers hold
+// f.dirMu.
+func (p *Pool) closeEvicted(orgID string, f *orgFunnel) {
+	p.mu.Lock()
+	evicted := f.evicted
+	f.evicted = nil
 	p.mu.Unlock()
-	if tun != nil {
-		go func() { _ = tun.close() }() // can be slow; don't block the caller
+	for _, tun := range evicted {
+		if err := tun.close(); err != nil {
+			p.logger.Warn("funnel: close tsnet server", "org_id", orgID, "error", err)
+		}
 	}
 }
 
@@ -187,22 +247,13 @@ func (p *Pool) Evict(orgID string) {
 // one. Closing the server can take seconds.
 func (p *Pool) Forget(org sqlcgen.Organization) (err error) {
 	defer derrors.Wrap(&err, "p.Forget(%q)", org.ID)
-	// Shares getOrCreateServer's singleflight key, so no server is started
-	// on the directory while it's removed.
-	_, err, _ = p.sf.Do(org.ID, func() (any, error) {
-		p.mu.Lock()
-		tun := p.servers[org.ID]
-		delete(p.servers, org.ID)
-		p.mu.Unlock()
-		// Closed first: the server writes its state by path until then.
-		if tun != nil {
-			if err := tun.close(); err != nil {
-				p.logger.Warn("funnel: close tsnet server", "subdomain", org.Subdomain, "error", err)
-			}
-		}
-		return nil, os.RemoveAll(p.stateDir(org))
-	})
-	return err
+
+	f, _ := p.detach(org.ID)
+	f.dirMu.Lock()
+	defer f.dirMu.Unlock()
+	// Closed first: the server writes its state by path until then.
+	p.closeEvicted(org.ID, f)
+	return os.RemoveAll(p.stateDir(org))
 }
 
 // stateDir is org's tsnet.Server state directory.
@@ -399,6 +450,9 @@ func peerIP(st *ipnstate.Status, nodeID string) (string, error) {
 // reach the Running state.
 const funnelUpTimeout = 45 * time.Second
 
+// revokeKeyTimeout limits waiting for a headscale that may have stopped.
+const revokeKeyTimeout = 5 * time.Second
+
 // EnsureServer starts or reuses the already-cached tsnet.Server for org.
 func (p *Pool) EnsureServer(ctx context.Context, org sqlcgen.Organization, client *hscl.Client) error {
 	_, err := p.getOrCreateServer(ctx, org, client)
@@ -412,87 +466,115 @@ func (p *Pool) getOrCreateServer(ctx context.Context, org sqlcgen.Organization, 
 	defer derrors.Wrap(&err, "p.getOrCreateServer(%q)", org.ID)
 
 	p.mu.Lock()
-	if tun, ok := p.servers[org.ID]; ok {
+	tun := p.funnel(org.ID).tun
+	p.mu.Unlock()
+	if tun != nil {
+		return tun, nil
+	}
+	v, err, _ := p.starts.Do(org.ID, func() (any, error) {
+		// Others wait for this start too, so it outlives the request.
+		return p.createServer(context.WithoutCancel(ctx), org, client)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*tunnel), nil
+}
+
+// createServer starts org's server and caches it, unless it's cached already.
+// It fails if org's headscale stops meanwhile.
+func (p *Pool) createServer(ctx context.Context, org sqlcgen.Organization, client *hscl.Client) (*tunnel, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	p.mu.Lock()
+	f := p.funnel(org.ID)
+	p.mu.Unlock()
+	f.dirMu.Lock()
+	defer f.dirMu.Unlock()
+
+	p.mu.Lock()
+	if tun := f.tun; tun != nil {
 		p.mu.Unlock()
 		return tun, nil
 	}
+	f.cancelStart = cancel
 	p.mu.Unlock()
+	p.closeEvicted(org.ID, f)
 
-	// singleflight.Do serializes concurrent callers for the same
-	// organization: only one of them mints a preauth key and starts a
-	// tsnet.Server, and the rest wait for and share its result.
-	// Without this, concurrent tsnet.Servers would work with and corrupt
-	// the same state on disk.
-	for {
-		v, err, _ := p.sf.Do(org.ID, func() (any, error) {
-			p.mu.Lock()
-			if tun, ok := p.servers[org.ID]; ok {
-				p.mu.Unlock()
-				return tun, nil
-			}
-			p.mu.Unlock()
+	srv, err := p.startServer(ctx, org, client)
 
-			authKey, err := ensureFunnelAuthKey(ctx, client)
-			if err != nil {
-				return nil, fmt.Errorf("mint pre-auth key: %w", err)
-			}
-			defer func() {
-				if err := client.RevokePreAuthKey(context.WithoutCancel(ctx), authKey.ID); err != nil {
-					p.logger.Warn("funnel: revoke pre-auth key", "subdomain", org.Subdomain, "error", err)
-				}
-			}()
-
-			controlURL, err := p.controlURL(org.ID)
-			if err != nil {
-				return nil, fmt.Errorf("resolve control URL: %w", err)
-			}
-
-			srv := &tsnet.Server{
-				Dir:        p.stateDir(org),
-				Hostname:   agentHostname,
-				AuthKey:    authKey.Key,
-				ControlURL: controlURL,
-				Logf:       tsnetLogf(p.logger, org.Subdomain),
-				UserLogf:   tsnetLogf(p.logger, org.Subdomain),
-			}
-
-			upCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.upTimeout)
-			defer cancel()
-			st, err := srv.Up(upCtx)
-			if err != nil {
-				_ = srv.Close()
-				if errors.Is(upCtx.Err(), context.DeadlineExceeded) {
-					return nil, fmt.Errorf("tsnet server up: timed out after %s: %w", p.upTimeout, err)
-				}
-				return nil, fmt.Errorf("tsnet server up: %w", err)
-			}
-
-			if err := prepareFunnelNode(upCtx, client, org.Subdomain, string(st.Self.ID)); err != nil {
-				p.logger.Warn("funnel: prepare funnel machine", "subdomain", org.Subdomain, "error", err)
-			}
-
-			// Wait for DERP to be established before declaring the server
-			// ready. srv.Up only waits for the control-plane connection, not
-			// for DERP relay probing to complete; a custom DERP region that
-			// is temporarily down can delay convergence by its probe timeout.
-			if err := waitForDERP(context.Background(), srv, p.upTimeout); err != nil {
-				p.logger.Warn("funnel: DERP not ready after wait; first dials may fail", "subdomain", org.Subdomain, "error", err)
-			}
-
-			tun := newTunnel(srv)
-			p.mu.Lock()
-			p.servers[org.ID] = tun
-			p.mu.Unlock()
-			return tun, nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		// v isn't a tunnel when this call joined a concurrent Forget.
-		if tun, ok := v.(*tunnel); ok {
-			return tun, nil
-		}
+	p.mu.Lock()
+	f.cancelStart = nil
+	if err == nil {
+		err = ctx.Err()
 	}
+	if err == nil {
+		f.tun = newTunnel(srv)
+	}
+	tun := f.tun
+	p.mu.Unlock()
+	if err != nil {
+		if srv != nil {
+			_ = srv.Close()
+		}
+		return nil, err
+	}
+	return tun, nil
+}
+
+// startServer starts a tsnet.Server for org and waits until it can reach the
+// tailnet.
+func (p *Pool) startServer(ctx context.Context, org sqlcgen.Organization, client *hscl.Client) (*tsnet.Server, error) {
+	upCtx, cancel := context.WithTimeout(ctx, p.upTimeout)
+	defer cancel()
+
+	authKey, err := ensureFunnelAuthKey(upCtx, client)
+	if err != nil {
+		return nil, fmt.Errorf("mint pre-auth key: %w", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeKeyTimeout)
+		defer cancel()
+		if err := client.RevokePreAuthKey(ctx, authKey.ID); err != nil {
+			p.logger.Warn("funnel: revoke pre-auth key", "subdomain", org.Subdomain, "error", err)
+		}
+	}()
+
+	controlURL, err := p.controlURL(org.ID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve control URL: %w", err)
+	}
+
+	srv := &tsnet.Server{
+		Dir:        p.stateDir(org),
+		Hostname:   agentHostname,
+		AuthKey:    authKey.Key,
+		ControlURL: controlURL,
+		Logf:       tsnetLogf(p.logger, org.Subdomain),
+		UserLogf:   tsnetLogf(p.logger, org.Subdomain),
+	}
+	st, err := srv.Up(upCtx)
+	if err != nil {
+		_ = srv.Close()
+		if errors.Is(upCtx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("tsnet server up: timed out after %s: %w", p.upTimeout, err)
+		}
+		return nil, fmt.Errorf("tsnet server up: %w", err)
+	}
+
+	if err := prepareFunnelNode(upCtx, client, org.Subdomain, string(st.Self.ID)); err != nil {
+		p.logger.Warn("funnel: prepare funnel machine", "subdomain", org.Subdomain, "error", err)
+	}
+
+	// Wait for DERP to be established before declaring the server
+	// ready. srv.Up only waits for the control-plane connection, not
+	// for DERP relay probing to complete; a custom DERP region that
+	// is temporarily down can delay convergence by its probe timeout.
+	if err := waitForDERP(ctx, srv, p.upTimeout); err != nil {
+		p.logger.Warn("funnel: DERP not ready after wait; first dials may fail", "subdomain", org.Subdomain, "error", err)
+	}
+	return srv, nil
 }
 
 // agentHostname is the hostname given to each org's funnel/agent tsnet

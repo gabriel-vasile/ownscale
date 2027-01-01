@@ -156,7 +156,7 @@ func New(
 	if h.scimServer, err = newSCIMServer(h); err != nil {
 		return nil, err
 	}
-	orgSvc.OnSleep(h.funnel.Evict)
+	orgSvc.OnStop(h.funnel.Evict)
 	return h, nil
 }
 

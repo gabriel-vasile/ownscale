@@ -48,8 +48,8 @@ type Service struct {
 	orgs utils.Map[string, *orgRuntime]
 	// derpMap is the last Tailscale DERP map RunDERPMapUpdater fetched.
 	derpMap atomic.Pointer[tailcfg.DERPMap]
-	// onSleep, if set, runs once an org's headscale was put to sleep.
-	onSleep func(orgID string)
+	// onStop, if set, runs once an org's headscale stopped.
+	onStop func(orgID string)
 
 	// idleTimeout and sweepInterval are overridden in tests.
 	idleTimeout   time.Duration
@@ -119,10 +119,11 @@ func (s *Service) tailnetDomain(label string) string {
 	return label + "." + s.cfg.ContentDomain
 }
 
-// OnSleep sets f to run each time an organization's headscale is put to
-// sleep. It must be set before the Service is used.
-func (s *Service) OnSleep(f func(orgID string)) {
-	s.onSleep = f
+// OnStop sets f to run each time an organization's headscale has stopped, also
+// when it's about to start again. f runs with the organization locked, so it
+// must be quick. It must be set before the Service is used.
+func (s *Service) OnStop(f func(orgID string)) {
+	s.onStop = f
 }
 
 // ForOrg instantiates an OrgService for the given organization.
