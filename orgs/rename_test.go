@@ -214,3 +214,19 @@ func TestStaleOrgAfterRename(t *testing.T) {
 		})
 	}
 }
+
+// TestRenameRecordsFailedStart verifies that a sleeping organization that
+// doesn't start for a rename counts as unavailable, as for any other start.
+func TestRenameRecordsFailedStart(t *testing.T) {
+	svc := newTestService(t)
+	o := svc.ForOrg(createStarted(t, svc, "acme"))
+	var starts int
+	svc.createFn = failingCreateFn(&starts)
+
+	if err := o.Rename(t.Context(), "bravo"); err == nil {
+		t.Fatal("Rename succeeded, want the start failure")
+	}
+	if got := svc.Status("acme"); got != StatusUnavailable {
+		t.Errorf("Status = %q, want %q", got, StatusUnavailable)
+	}
+}

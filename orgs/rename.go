@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
@@ -86,15 +85,8 @@ func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error
 		return err
 	}
 
-	if rt, ok := s.orgs.Load(old); ok {
-		if err := stopLocked(ctx, rt); err != nil {
-			return err
-		}
-		s.orgs.Delete(old)
-	}
-	s.startFailures.Delete(old)
-	if s.onSleep != nil {
-		s.onSleep(old)
+	if err := s.forgetLocked(ctx, old); err != nil {
+		return err
 	}
 	if err := s.backups.Remove(ctx, DBFile(old)); err != nil {
 		s.logger.Warn("remove backup of renamed organization", "org", old, "error", err)
@@ -109,12 +101,9 @@ func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error
 		s.logger.Info("renamed organization", "org", old, "to", new)
 	}
 	// Ensure would start it too, but a failure is better seen now.
-	_, hsCfg, startErr := s.loadConfig(ctx, sub)
-	if startErr == nil {
-		startErr = s.startLocked(ctx, org.ID, sub, hsCfg)
-	}
-	if startErr != nil {
-		s.startFailures.Store(sub, time.Now())
+	startErr := s.wakeLocked(ctx, sub)
+	if errors.Is(startErr, ErrAtCapacity) {
+		startErr = nil // another organization took the slot; it starts on next use
 	}
 	return errors.Join(moveErr, startErr)
 }
@@ -123,17 +112,7 @@ func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error
 // if asleep, has no nodes. Callers hold org's orgLock.
 func (s *Service) checkNoMachinesLocked(ctx context.Context, org sqlcgen.Organization) error {
 	if _, ok := s.running(org.Subdomain); !ok {
-		if !s.hasDatabase(org.Subdomain) {
-			return ErrDatabaseMissing
-		}
-		_, hsCfg, err := s.loadConfig(ctx, org.Subdomain)
-		if err != nil {
-			return err
-		}
-		if err := s.admit(ctx, org.Subdomain); err != nil {
-			return err
-		}
-		if err := s.startLocked(ctx, org.ID, org.Subdomain, hsCfg); err != nil {
+		if err := s.wakeLocked(ctx, org.Subdomain); err != nil {
 			return err
 		}
 	}

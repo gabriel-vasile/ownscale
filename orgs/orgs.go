@@ -389,24 +389,11 @@ func (s *Service) Ensure(ctx context.Context, subdomain string) (_ *hscl.Client,
 	// A canceled request must not abort a start other callers wait on.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeout)
 	defer cancel()
-	org, hsCfg, err := s.loadConfig(ctx, subdomain)
-	if errors.Is(err, sql.ErrNoRows) {
+	if err := s.wakeLocked(ctx, subdomain); errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrUnknownOrg
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, err
 	}
-	if !s.hasDatabase(subdomain) {
-		return nil, ErrDatabaseMissing
-	}
-	if err := s.admit(ctx, subdomain); err != nil {
-		return nil, err
-	}
-	if err := s.startLocked(ctx, org.ID, subdomain, hsCfg); err != nil {
-		s.startFailures.Store(subdomain, time.Now())
-		return nil, err
-	}
-	s.startFailures.Delete(subdomain)
 	s.logger.Info("woke organization", "subdomain", subdomain, "duration", time.Since(start))
 	inst, ok := s.running(subdomain)
 	if !ok {
@@ -922,15 +909,25 @@ func (s *Service) restart(ctx context.Context, org sqlcgen.Organization) (err er
 
 // restartLocked is restart for callers that hold subdomain's orgLock.
 func (s *Service) restartLocked(ctx context.Context, subdomain string) error {
-	// The stored config applies once the database is restored.
-	if !s.hasDatabase(subdomain) {
-		return nil
+	err := s.wakeLocked(ctx, subdomain)
+	if errors.Is(err, ErrDatabaseMissing) {
+		return nil // the stored config applies once it's restored
 	}
+	return err
+}
+
+// wakeLocked starts subdomain's headscale from its stored config, stopping the
+// running instance first, if any. It returns ErrDatabaseMissing rather than
+// create a database, and ErrAtCapacity if there's no room. Failed starts are
+// recorded for Ensure and Status. Callers hold subdomain's orgLock.
+func (s *Service) wakeLocked(ctx context.Context, subdomain string) error {
 	org, hsCfg, err := s.loadConfig(ctx, subdomain)
 	if err != nil {
 		return err
 	}
-
+	if !s.hasDatabase(subdomain) {
+		return ErrDatabaseMissing
+	}
 	// A running org keeps its slot; starting a sleeping one needs one.
 	if _, ok := s.running(subdomain); !ok {
 		if err := s.admit(ctx, subdomain); err != nil {
@@ -1028,6 +1025,23 @@ func (s *Service) sleepLocked(ctx context.Context, subdomain string) error {
 	return nil
 }
 
+// forgetLocked stops subdomain's headscale, if it runs, and drops its in-memory
+// state, as the organization gives up the subdomain. Callers hold subdomain's
+// orgLock.
+func (s *Service) forgetLocked(ctx context.Context, subdomain string) error {
+	if rt, ok := s.orgs.Load(subdomain); ok {
+		if err := stopLocked(ctx, rt); err != nil {
+			return err
+		}
+		s.orgs.Delete(subdomain)
+	}
+	s.startFailures.Delete(subdomain)
+	if s.onSleep != nil {
+		s.onSleep(subdomain)
+	}
+	return nil
+}
+
 // admit makes room within config.Config.MaxAwakeOrgs for starting
 // subdomain's headscale, which isn't running. At the limit it puts the least
 // recently used org without connections to sleep, or returns ErrAtCapacity
@@ -1067,7 +1081,7 @@ func (s *Service) evictIdlest(ctx context.Context, except string) bool {
 	}
 	var cands []candidate
 	for sub, rt := range s.orgs.Range {
-		if _, ok := s.running(sub); ok && sub != except && rt.idle(time.Now(), 0) {
+		if sub != except && s.runsIdle(sub, 0) {
 			cands = append(cands, candidate{sub, rt.lastActivity.Load()})
 		}
 	}
@@ -1077,21 +1091,17 @@ func (s *Service) evictIdlest(ctx context.Context, except string) bool {
 		if !mu.TryLock() {
 			continue
 		}
-		rt, _ := s.orgs.Load(c.sub)
-		if _, ok := s.running(c.sub); !ok || !rt.idle(time.Now(), 0) {
+		if !s.runsIdle(c.sub, 0) {
 			mu.Unlock()
 			continue
 		}
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sleepTimeout)
-		err := stopLocked(stopCtx, rt)
+		sleepCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sleepTimeout)
+		err := s.sleepLocked(sleepCtx, c.sub)
 		cancel()
 		mu.Unlock()
 		if err != nil {
 			s.logger.Warn("evict organization", "subdomain", c.sub, "error", err)
 			continue
-		}
-		if s.onSleep != nil {
-			s.onSleep(c.sub)
 		}
 		s.logger.Info("put organization to sleep to wake another", "subdomain", c.sub, "for", except)
 		return true
@@ -1120,15 +1130,8 @@ func (s *Service) deleteOrg(ctx context.Context, org sqlcgen.Organization) (err 
 	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
 	defer cancel()
 
-	if rt, ok := s.orgs.Load(subdomain); ok {
-		if err := stopLocked(ctx, rt); err != nil {
-			return err
-		}
-		s.orgs.Delete(subdomain)
-	}
-	s.startFailures.Delete(subdomain)
-	if s.onSleep != nil {
-		s.onSleep(subdomain)
+	if err := s.forgetLocked(ctx, subdomain); err != nil {
+		return err
 	}
 	if err := s.queries.DeleteOrganization(ctx, org.ID); err != nil {
 		return err
@@ -1219,7 +1222,7 @@ func (s *Service) sleepIdle(ctx context.Context) {
 		return
 	}
 	for _, org := range orgs {
-		if !s.runsIdle(org.Subdomain) {
+		if !s.runsIdle(org.Subdomain, s.idleTimeout) {
 			continue
 		}
 		slept, err := s.sleepIfIdle(ctx, org.Subdomain)
@@ -1231,11 +1234,11 @@ func (s *Service) sleepIdle(ctx context.Context) {
 	}
 }
 
-// runsIdle reports whether subdomain's headscale runs but went unused for
-// idleTimeout.
-func (s *Service) runsIdle(subdomain string) bool {
+// runsIdle reports whether subdomain's headscale runs without connections and
+// went unused for d.
+func (s *Service) runsIdle(subdomain string, d time.Duration) bool {
 	rt, ok := s.orgs.Load(subdomain)
-	if !ok || !rt.idle(time.Now(), s.idleTimeout) {
+	if !ok || !rt.idle(time.Now(), d) {
 		return false
 	}
 	_, ok = s.running(subdomain)
@@ -1247,7 +1250,7 @@ func (s *Service) runsIdle(subdomain string) bool {
 func (s *Service) sleepIfIdle(ctx context.Context, subdomain string) (bool, error) {
 	s.orgLock(subdomain).Lock()
 	defer s.orgLock(subdomain).Unlock()
-	if !s.runsIdle(subdomain) {
+	if !s.runsIdle(subdomain, s.idleTimeout) {
 		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
