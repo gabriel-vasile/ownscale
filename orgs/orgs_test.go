@@ -940,3 +940,57 @@ func TestNewOrgHasDefaultPolicyInForce(t *testing.T) {
 		t.Errorf("policy in force = %q, want DefaultACLPolicy", got)
 	}
 }
+
+// TestCloseDuringStart verifies that Close also stops a headscale that was
+// still starting when it was called.
+func TestCloseDuringStart(t *testing.T) {
+	tests := []struct {
+		name string
+		// portTaken makes the start move to another port than the known one.
+		portTaken bool
+	}{
+		{"first start", false},
+		{"start moving to another port", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newRealService(t)
+			if tt.portTaken {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer ln.Close()
+				svc.orgs.Store("acme", &orgRuntime{port: ln.Addr().(*net.TCPAddr).Port})
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
+				once.Do(func() { close(entered) })
+				<-release
+				return createHeadscale(ctx, p)
+			}
+			created, closed := make(chan error, 1), make(chan error, 1)
+			go func() {
+				_, err := svc.Create(context.Background(), "acme")
+				created <- err
+			}()
+			<-entered
+			go func() { closed <- svc.Close(context.Background()) }()
+			// Let Close reach the organization that is starting.
+			time.Sleep(200 * time.Millisecond)
+			close(release)
+			if err := <-created; err != nil {
+				t.Errorf("Create: %v", err)
+			}
+			if err := <-closed; err != nil {
+				t.Errorf("Close: %v", err)
+			}
+			if inst, ok := svc.running("acme"); ok {
+				t.Error("headscale runs after Close")
+				inst.cancel()
+				<-inst.exited
+			}
+		})
+	}
+}

@@ -90,7 +90,7 @@ type Service struct {
 	// The mutexes have to be on this separate map (instead of inside orgRuntime)
 	// to be able to get a lock before the orgRuntime was instantiated.
 	orgLocks utils.Map[string, *sync.Mutex]
-	// closed is set by Close, so no  (and its database) starts
+	// closed is set by Close, so no headscale (and its database) starts
 	// while backups shut down.
 	closed atomic.Bool
 
@@ -1154,17 +1154,22 @@ func (s *Service) BackUpAll(ctx context.Context) (err error) {
 	return errors.Join(errs...)
 }
 
-// Close stops every running headscale instance, closing their databases.
+// Close stops every running headscale instance, closing their databases. It
+// waits for those that are starting.
 // Afterwards no instance starts again: starting one returns ErrNotRunning.
 func (s *Service) Close(ctx context.Context) (err error) {
 	defer derrors.Wrap(&err, "s.Close()")
 
 	s.closed.Store(true)
 	var errs []error
-	for subdomain, rt := range s.orgs.Range {
-		s.orgLock(subdomain).Lock()
-		errs = append(errs, stopLocked(ctx, rt))
-		s.orgLock(subdomain).Unlock()
+	// An organization starting for the first time has a lock but isn't in
+	// s.orgs yet. Starts that take their lock from here on see closed.
+	for subdomain, mu := range s.orgLocks.Range {
+		mu.Lock()
+		if rt, ok := s.orgs.Load(subdomain); ok {
+			errs = append(errs, stopLocked(ctx, rt))
+		}
+		mu.Unlock()
 	}
 	return errors.Join(errs...)
 }
