@@ -434,21 +434,7 @@ func (e *PolicyError) Error() string { return e.Reason }
 func (c *Client) SetPolicy(ctx context.Context, content string) (err error) {
 	defer derrors.Wrap(&err, "c.SetPolicy()")
 
-	return c.setPolicy(ctx, content, false)
-}
-
-// CheckPolicy validates content against the organization's live users and
-// machines, running the policy's "tests", without saving it. It returns a
-// *PolicyError if headscale rejects the policy.
-func (c *Client) CheckPolicy(ctx context.Context, content string) (err error) {
-	defer derrors.Wrap(&err, "c.CheckPolicy()")
-
-	return c.setPolicy(ctx, content, true)
-}
-
-func (c *Client) setPolicy(ctx context.Context, content string, dryRun bool) error {
-	resp, err := c.api.SetPolicyWithResponse(ctx, &clientv0.SetPolicyParams{DryRun: &dryRun},
-		clientv0.SetPolicyJSONRequestBody{Policy: content})
+	resp, err := c.api.SetPolicyWithResponse(ctx, nil, clientv0.SetPolicyJSONRequestBody{Policy: content})
 	if err != nil {
 		return err
 	}

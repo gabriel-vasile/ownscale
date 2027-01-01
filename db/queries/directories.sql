@@ -1,6 +1,7 @@
 -- name: SetDirectoryToken :exec
-INSERT INTO directory_connections (organization_id, provider, token_hash)
-VALUES (?, ?, ?)
+-- A replaced token keeps the domain, as policies name groups with it.
+INSERT INTO directory_connections (organization_id, provider, token_hash, domain)
+VALUES (?, ?, ?, ?)
 ON CONFLICT(organization_id) DO UPDATE SET provider = excluded.provider, token_hash = excluded.token_hash;
 
 -- name: GetDirectoryConnection :one
@@ -64,3 +65,77 @@ ORDER BY created_at;
 
 -- name: DeleteUserWithoutLogin :execrows
 DELETE FROM users WHERE id = ? AND last_login_at IS NULL;
+
+-- name: CreateDirectoryGroup :one
+INSERT INTO directory_groups (id, organization_id, name, display_name, external_id)
+VALUES (?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: GetDirectoryGroup :one
+SELECT * FROM directory_groups WHERE organization_id = ? AND id = ?;
+
+-- name: GetDirectoryGroupByName :one
+SELECT * FROM directory_groups WHERE organization_id = ? AND name = ?;
+
+-- name: ListDirectoryGroupsByExternalID :many
+SELECT * FROM directory_groups
+WHERE organization_id = ? AND external_id = ? AND external_id != ''
+ORDER BY created_at, id;
+
+-- name: ListDirectoryGroups :many
+SELECT * FROM directory_groups WHERE organization_id = ?
+ORDER BY created_at, id LIMIT ? OFFSET ?;
+
+-- name: CountDirectoryGroups :one
+SELECT COUNT(*) FROM directory_groups WHERE organization_id = ?;
+
+-- name: UpdateDirectoryGroup :one
+UPDATE directory_groups
+SET name = ?, display_name = ?, external_id = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
+-- name: DeleteDirectoryGroup :execrows
+DELETE FROM directory_groups WHERE organization_id = ? AND id = ?;
+
+-- name: DeleteDirectoryGroups :exec
+DELETE FROM directory_groups WHERE organization_id = ?;
+
+-- name: ListDirectoryGroupMembers :many
+SELECT user_id FROM directory_group_members WHERE group_id = ? ORDER BY user_id;
+
+-- name: AddDirectoryGroupMember :execrows
+-- Affects no row only if the user isn't in the organization's directory.
+INSERT INTO directory_group_members (group_id, user_id)
+SELECT sqlc.arg(group_id), u.id FROM users u
+WHERE u.id = sqlc.arg(user_id) AND u.organization_id = sqlc.arg(organization_id) AND u.directory_user_name != ''
+ON CONFLICT(group_id, user_id) DO UPDATE SET user_id = excluded.user_id;
+
+-- name: RemoveDirectoryGroupMember :exec
+DELETE FROM directory_group_members WHERE group_id = ? AND user_id = ?;
+
+-- name: ClearDirectoryGroup :exec
+DELETE FROM directory_group_members WHERE group_id = ?;
+
+-- name: LeaveDirectoryGroups :exec
+DELETE FROM directory_group_members WHERE user_id = ?;
+
+-- name: ListDirectoryGroupSizes :many
+SELECT g.name, c.domain, COUNT(m.user_id) AS members
+FROM directory_groups g
+JOIN directory_connections c ON c.organization_id = g.organization_id
+LEFT JOIN directory_group_members m ON m.group_id = g.id
+WHERE g.organization_id = ?
+GROUP BY g.id
+ORDER BY g.name;
+
+-- name: ListPolicyGroupMembers :many
+-- Suspended members stay in their groups, but the policy leaves them out.
+-- An empty group has one row without a user.
+SELECT g.name, c.domain, u.id AS user_id
+FROM directory_groups g
+JOIN directory_connections c ON c.organization_id = g.organization_id
+LEFT JOIN directory_group_members m ON m.group_id = g.id
+LEFT JOIN users u ON u.id = m.user_id AND u.suspended = 0
+WHERE g.organization_id = ?
+ORDER BY g.name, u.id;

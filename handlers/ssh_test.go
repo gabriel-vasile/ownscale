@@ -22,7 +22,7 @@ func sshTestOrg(t *testing.T) (*Handlers, sqlcgen.Organization, sqlcgen.User, *h
 	t.Helper()
 	h, queries := newTestHandlersWithBaseDomain(t, testBaseDomain)
 	org := insertOrg(t, queries, "acme")
-	client, _, _, _ := newFakeHeadscaleServer(t)
+	client, _ := newFakeHeadscaleServer(t)
 	h.hs = fakeHeadscaleClients{client: client}
 	owner := callerWithRole(t, h, sqlcgen.User{OrganizationID: org.ID}, RoleOwner, "1")
 	return h, org, owner, client

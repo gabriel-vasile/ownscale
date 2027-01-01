@@ -7,7 +7,50 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
+
+const addDirectoryGroupMember = `-- name: AddDirectoryGroupMember :execrows
+INSERT INTO directory_group_members (group_id, user_id)
+SELECT ?1, u.id FROM users u
+WHERE u.id = ?2 AND u.organization_id = ?3 AND u.directory_user_name != ''
+ON CONFLICT(group_id, user_id) DO UPDATE SET user_id = excluded.user_id
+`
+
+type AddDirectoryGroupMemberParams struct {
+	GroupID        string
+	UserID         string
+	OrganizationID string
+}
+
+// Affects no row only if the user isn't in the organization's directory.
+func (q *Queries) AddDirectoryGroupMember(ctx context.Context, arg AddDirectoryGroupMemberParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addDirectoryGroupMember, arg.GroupID, arg.UserID, arg.OrganizationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const clearDirectoryGroup = `-- name: ClearDirectoryGroup :exec
+DELETE FROM directory_group_members WHERE group_id = ?
+`
+
+func (q *Queries) ClearDirectoryGroup(ctx context.Context, groupID string) error {
+	_, err := q.db.ExecContext(ctx, clearDirectoryGroup, groupID)
+	return err
+}
+
+const countDirectoryGroups = `-- name: CountDirectoryGroups :one
+SELECT COUNT(*) FROM directory_groups WHERE organization_id = ?
+`
+
+func (q *Queries) CountDirectoryGroups(ctx context.Context, organizationID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDirectoryGroups, organizationID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
 
 const countDirectoryUsers = `-- name: CountDirectoryUsers :one
 SELECT COUNT(*) FROM users WHERE organization_id = ? AND directory_user_name != ''
@@ -18,6 +61,41 @@ func (q *Queries) CountDirectoryUsers(ctx context.Context, organizationID string
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createDirectoryGroup = `-- name: CreateDirectoryGroup :one
+INSERT INTO directory_groups (id, organization_id, name, display_name, external_id)
+VALUES (?, ?, ?, ?, ?)
+RETURNING id, organization_id, name, display_name, external_id, created_at, updated_at
+`
+
+type CreateDirectoryGroupParams struct {
+	ID             string
+	OrganizationID string
+	Name           string
+	DisplayName    string
+	ExternalID     string
+}
+
+func (q *Queries) CreateDirectoryGroup(ctx context.Context, arg CreateDirectoryGroupParams) (DirectoryGroup, error) {
+	row := q.db.QueryRowContext(ctx, createDirectoryGroup,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Name,
+		arg.DisplayName,
+		arg.ExternalID,
+	)
+	var i DirectoryGroup
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.ExternalID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const createDirectoryUser = `-- name: CreateDirectoryUser :one
@@ -88,6 +166,32 @@ func (q *Queries) DeleteDirectoryConnection(ctx context.Context, organizationID 
 	return err
 }
 
+const deleteDirectoryGroup = `-- name: DeleteDirectoryGroup :execrows
+DELETE FROM directory_groups WHERE organization_id = ? AND id = ?
+`
+
+type DeleteDirectoryGroupParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) DeleteDirectoryGroup(ctx context.Context, arg DeleteDirectoryGroupParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteDirectoryGroup, arg.OrganizationID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteDirectoryGroups = `-- name: DeleteDirectoryGroups :exec
+DELETE FROM directory_groups WHERE organization_id = ?
+`
+
+func (q *Queries) DeleteDirectoryGroups(ctx context.Context, organizationID string) error {
+	_, err := q.db.ExecContext(ctx, deleteDirectoryGroups, organizationID)
+	return err
+}
+
 const deleteUserWithoutLogin = `-- name: DeleteUserWithoutLogin :execrows
 DELETE FROM users WHERE id = ? AND last_login_at IS NULL
 `
@@ -111,7 +215,7 @@ func (q *Queries) ForgetDirectoryUser(ctx context.Context, id string) error {
 }
 
 const getDirectoryConnection = `-- name: GetDirectoryConnection :one
-SELECT organization_id, provider, token_hash, last_sync_at, created_at FROM directory_connections WHERE organization_id = ?
+SELECT organization_id, provider, token_hash, last_sync_at, created_at, domain FROM directory_connections WHERE organization_id = ?
 `
 
 func (q *Queries) GetDirectoryConnection(ctx context.Context, organizationID string) (DirectoryConnection, error) {
@@ -123,12 +227,13 @@ func (q *Queries) GetDirectoryConnection(ctx context.Context, organizationID str
 		&i.TokenHash,
 		&i.LastSyncAt,
 		&i.CreatedAt,
+		&i.Domain,
 	)
 	return i, err
 }
 
 const getDirectoryConnectionByToken = `-- name: GetDirectoryConnectionByToken :one
-SELECT organization_id, provider, token_hash, last_sync_at, created_at FROM directory_connections WHERE token_hash = ? AND token_hash != ''
+SELECT organization_id, provider, token_hash, last_sync_at, created_at, domain FROM directory_connections WHERE token_hash = ? AND token_hash != ''
 `
 
 func (q *Queries) GetDirectoryConnectionByToken(ctx context.Context, tokenHash string) (DirectoryConnection, error) {
@@ -140,6 +245,55 @@ func (q *Queries) GetDirectoryConnectionByToken(ctx context.Context, tokenHash s
 		&i.TokenHash,
 		&i.LastSyncAt,
 		&i.CreatedAt,
+		&i.Domain,
+	)
+	return i, err
+}
+
+const getDirectoryGroup = `-- name: GetDirectoryGroup :one
+SELECT id, organization_id, name, display_name, external_id, created_at, updated_at FROM directory_groups WHERE organization_id = ? AND id = ?
+`
+
+type GetDirectoryGroupParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) GetDirectoryGroup(ctx context.Context, arg GetDirectoryGroupParams) (DirectoryGroup, error) {
+	row := q.db.QueryRowContext(ctx, getDirectoryGroup, arg.OrganizationID, arg.ID)
+	var i DirectoryGroup
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.ExternalID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getDirectoryGroupByName = `-- name: GetDirectoryGroupByName :one
+SELECT id, organization_id, name, display_name, external_id, created_at, updated_at FROM directory_groups WHERE organization_id = ? AND name = ?
+`
+
+type GetDirectoryGroupByNameParams struct {
+	OrganizationID string
+	Name           string
+}
+
+func (q *Queries) GetDirectoryGroupByName(ctx context.Context, arg GetDirectoryGroupByNameParams) (DirectoryGroup, error) {
+	row := q.db.QueryRowContext(ctx, getDirectoryGroupByName, arg.OrganizationID, arg.Name)
+	var i DirectoryGroup
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.ExternalID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -217,6 +371,165 @@ func (q *Queries) GetDirectoryUserByUserName(ctx context.Context, arg GetDirecto
 		&i.TenantID,
 	)
 	return i, err
+}
+
+const leaveDirectoryGroups = `-- name: LeaveDirectoryGroups :exec
+DELETE FROM directory_group_members WHERE user_id = ?
+`
+
+func (q *Queries) LeaveDirectoryGroups(ctx context.Context, userID string) error {
+	_, err := q.db.ExecContext(ctx, leaveDirectoryGroups, userID)
+	return err
+}
+
+const listDirectoryGroupMembers = `-- name: ListDirectoryGroupMembers :many
+SELECT user_id FROM directory_group_members WHERE group_id = ? ORDER BY user_id
+`
+
+func (q *Queries) ListDirectoryGroupMembers(ctx context.Context, groupID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listDirectoryGroupMembers, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDirectoryGroupSizes = `-- name: ListDirectoryGroupSizes :many
+SELECT g.name, c.domain, COUNT(m.user_id) AS members
+FROM directory_groups g
+JOIN directory_connections c ON c.organization_id = g.organization_id
+LEFT JOIN directory_group_members m ON m.group_id = g.id
+WHERE g.organization_id = ?
+GROUP BY g.id
+ORDER BY g.name
+`
+
+type ListDirectoryGroupSizesRow struct {
+	Name    string
+	Domain  string
+	Members int64
+}
+
+func (q *Queries) ListDirectoryGroupSizes(ctx context.Context, organizationID string) ([]ListDirectoryGroupSizesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDirectoryGroupSizes, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDirectoryGroupSizesRow
+	for rows.Next() {
+		var i ListDirectoryGroupSizesRow
+		if err := rows.Scan(&i.Name, &i.Domain, &i.Members); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDirectoryGroups = `-- name: ListDirectoryGroups :many
+SELECT id, organization_id, name, display_name, external_id, created_at, updated_at FROM directory_groups WHERE organization_id = ?
+ORDER BY created_at, id LIMIT ? OFFSET ?
+`
+
+type ListDirectoryGroupsParams struct {
+	OrganizationID string
+	Limit          int64
+	Offset         int64
+}
+
+func (q *Queries) ListDirectoryGroups(ctx context.Context, arg ListDirectoryGroupsParams) ([]DirectoryGroup, error) {
+	rows, err := q.db.QueryContext(ctx, listDirectoryGroups, arg.OrganizationID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DirectoryGroup
+	for rows.Next() {
+		var i DirectoryGroup
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.DisplayName,
+			&i.ExternalID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDirectoryGroupsByExternalID = `-- name: ListDirectoryGroupsByExternalID :many
+SELECT id, organization_id, name, display_name, external_id, created_at, updated_at FROM directory_groups
+WHERE organization_id = ? AND external_id = ? AND external_id != ''
+ORDER BY created_at, id
+`
+
+type ListDirectoryGroupsByExternalIDParams struct {
+	OrganizationID string
+	ExternalID     string
+}
+
+func (q *Queries) ListDirectoryGroupsByExternalID(ctx context.Context, arg ListDirectoryGroupsByExternalIDParams) ([]DirectoryGroup, error) {
+	rows, err := q.db.QueryContext(ctx, listDirectoryGroupsByExternalID, arg.OrganizationID, arg.ExternalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DirectoryGroup
+	for rows.Next() {
+		var i DirectoryGroup
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.DisplayName,
+			&i.ExternalID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDirectoryUsers = `-- name: ListDirectoryUsers :many
@@ -325,6 +638,47 @@ func (q *Queries) ListMembersOutsideDirectory(ctx context.Context, organizationI
 	return items, nil
 }
 
+const listPolicyGroupMembers = `-- name: ListPolicyGroupMembers :many
+SELECT g.name, c.domain, u.id AS user_id
+FROM directory_groups g
+JOIN directory_connections c ON c.organization_id = g.organization_id
+LEFT JOIN directory_group_members m ON m.group_id = g.id
+LEFT JOIN users u ON u.id = m.user_id AND u.suspended = 0
+WHERE g.organization_id = ?
+ORDER BY g.name, u.id
+`
+
+type ListPolicyGroupMembersRow struct {
+	Name   string
+	Domain string
+	UserID sql.NullString
+}
+
+// Suspended members stay in their groups, but the policy leaves them out.
+// An empty group has one row without a user.
+func (q *Queries) ListPolicyGroupMembers(ctx context.Context, organizationID string) ([]ListPolicyGroupMembersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPolicyGroupMembers, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPolicyGroupMembersRow
+	for rows.Next() {
+		var i ListPolicyGroupMembersRow
+		if err := rows.Scan(&i.Name, &i.Domain, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseDirectoryUsers = `-- name: ReleaseDirectoryUsers :exec
 UPDATE users
 SET suspended_by_admin = suspended, directory_user_name = '', directory_inactive = 0, updated_at = CURRENT_TIMESTAMP
@@ -338,9 +692,23 @@ func (q *Queries) ReleaseDirectoryUsers(ctx context.Context, organizationID stri
 	return err
 }
 
+const removeDirectoryGroupMember = `-- name: RemoveDirectoryGroupMember :exec
+DELETE FROM directory_group_members WHERE group_id = ? AND user_id = ?
+`
+
+type RemoveDirectoryGroupMemberParams struct {
+	GroupID string
+	UserID  string
+}
+
+func (q *Queries) RemoveDirectoryGroupMember(ctx context.Context, arg RemoveDirectoryGroupMemberParams) error {
+	_, err := q.db.ExecContext(ctx, removeDirectoryGroupMember, arg.GroupID, arg.UserID)
+	return err
+}
+
 const setDirectoryToken = `-- name: SetDirectoryToken :exec
-INSERT INTO directory_connections (organization_id, provider, token_hash)
-VALUES (?, ?, ?)
+INSERT INTO directory_connections (organization_id, provider, token_hash, domain)
+VALUES (?, ?, ?, ?)
 ON CONFLICT(organization_id) DO UPDATE SET provider = excluded.provider, token_hash = excluded.token_hash
 `
 
@@ -348,10 +716,17 @@ type SetDirectoryTokenParams struct {
 	OrganizationID string
 	Provider       string
 	TokenHash      string
+	Domain         string
 }
 
+// A replaced token keeps the domain, as policies name groups with it.
 func (q *Queries) SetDirectoryToken(ctx context.Context, arg SetDirectoryTokenParams) error {
-	_, err := q.db.ExecContext(ctx, setDirectoryToken, arg.OrganizationID, arg.Provider, arg.TokenHash)
+	_, err := q.db.ExecContext(ctx, setDirectoryToken,
+		arg.OrganizationID,
+		arg.Provider,
+		arg.TokenHash,
+		arg.Domain,
+	)
 	return err
 }
 
@@ -363,6 +738,40 @@ WHERE organization_id = ? AND (last_sync_at IS NULL OR last_sync_at < datetime('
 func (q *Queries) TouchDirectoryConnection(ctx context.Context, organizationID string) error {
 	_, err := q.db.ExecContext(ctx, touchDirectoryConnection, organizationID)
 	return err
+}
+
+const updateDirectoryGroup = `-- name: UpdateDirectoryGroup :one
+UPDATE directory_groups
+SET name = ?, display_name = ?, external_id = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, organization_id, name, display_name, external_id, created_at, updated_at
+`
+
+type UpdateDirectoryGroupParams struct {
+	Name        string
+	DisplayName string
+	ExternalID  string
+	ID          string
+}
+
+func (q *Queries) UpdateDirectoryGroup(ctx context.Context, arg UpdateDirectoryGroupParams) (DirectoryGroup, error) {
+	row := q.db.QueryRowContext(ctx, updateDirectoryGroup,
+		arg.Name,
+		arg.DisplayName,
+		arg.ExternalID,
+		arg.ID,
+	)
+	var i DirectoryGroup
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.ExternalID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const updateDirectoryUser = `-- name: UpdateDirectoryUser :exec

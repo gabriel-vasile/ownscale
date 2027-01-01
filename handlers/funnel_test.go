@@ -16,7 +16,7 @@ import (
 func TestCreateFunnelRouteRequiresManager(t *testing.T) {
 	h, org, users := newOrgTestHandlers(t, RoleMember)
 	member := users[0]
-	client, _, _, _ := newFakeHeadscaleServer(t)
+	client, _ := newFakeHeadscaleServer(t)
 
 	body := `{"label":"web","targetNodeId":"1","targetPort":8080}`
 	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/funnel", strings.NewReader(body)), member), client, org)
@@ -50,7 +50,7 @@ func TestValidateFunnelLabelLength(t *testing.T) {
 func TestCreateFunnelRouteValidation(t *testing.T) {
 	h, org, users := newOrgTestHandlers(t, RoleOwner)
 	owner := users[0]
-	client, _, _, _ := newFakeHeadscaleServer(t)
+	client, _ := newFakeHeadscaleServer(t)
 
 	tests := []struct {
 		name string
@@ -78,7 +78,7 @@ func TestCreateFunnelRouteValidation(t *testing.T) {
 func TestCreateFunnelRouteRejectsDuplicateLabel(t *testing.T) {
 	h, org, users := newOrgTestHandlers(t, RoleOwner)
 	owner := users[0]
-	client, _, _, _ := newFakeHeadscaleServer(t)
+	client, _ := newFakeHeadscaleServer(t)
 
 	if _, err := h.queries.CreateFunnelRoute(t.Context(), sqlcgen.CreateFunnelRouteParams{
 		ID:             xid.New().String(),
@@ -104,7 +104,7 @@ func TestListFunnelRoutesFlagsMissingTargetNode(t *testing.T) {
 	h, org, users := newOrgTestHandlers(t, RoleOwner)
 	owner := users[0]
 	h.contentDomain = "example-funnel.net"
-	client, _, _, _ := newFakeHeadscaleServer(t)
+	client, _ := newFakeHeadscaleServer(t)
 
 	if _, err := h.queries.CreateFunnelRoute(t.Context(), sqlcgen.CreateFunnelRouteParams{
 		ID:             xid.New().String(),

@@ -63,6 +63,7 @@ func (h *Handlers) setMemberSuspended(w http.ResponseWriter, r *http.Request, su
 		h.serverError(w, r, err)
 		return
 	}
+	h.orgs.SyncPolicy(r.Context(), org)
 	if suspended {
 		// The suspension is saved first, so no new login can start meanwhile.
 		if err := h.logOut(r.Context(), org, target.HeadscaleUserID); err != nil {

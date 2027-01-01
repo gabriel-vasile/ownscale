@@ -46,6 +46,10 @@ type scimUser struct {
 	Emails      []struct {
 		Value string `json:"value"`
 	} `json:"emails"`
+	// Members is only for groups.
+	Members []struct {
+		Value string `json:"value"`
+	} `json:"members"`
 }
 
 type scimResult struct {

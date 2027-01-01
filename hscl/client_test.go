@@ -1,7 +1,6 @@
 package hscl
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -410,33 +409,23 @@ func TestPolicyTests(t *testing.T) {
 		{"passing", withTests(`"10.0.0.1:22"`, ``), ""},
 		{"failing deny", withTests(`"10.0.0.1:22"`, `"10.0.0.2:22"`), "10.0.0.2:22"},
 	}
-	runs := []struct {
-		name string
-		run  func(context.Context, string) error
-	}{
-		{"CheckPolicy", c.CheckPolicy},
-		{"SetPolicy", c.SetPolicy},
-	}
 	for _, tt := range tests {
-		for _, r := range runs {
-			t.Run(tt.name+"/"+r.name, func(t *testing.T) {
-				err := r.run(t.Context(), tt.policy)
-				if tt.wantErr == "" {
-					if err != nil {
-						t.Fatalf("unexpected error: %v", err)
-					}
-					return
+		t.Run(tt.name, func(t *testing.T) {
+			err := c.SetPolicy(t.Context(), tt.policy)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
 				}
-				var perr *PolicyError
-				if !errors.As(err, &perr) {
-					t.Fatalf("error = %v, want *PolicyError", err)
-				}
-				t.Logf("reason: %q", perr.Reason)
-				if !strings.Contains(perr.Reason, tt.wantErr) {
-					t.Errorf("reason = %q, want it to contain %q", perr.Reason, tt.wantErr)
-				}
-			})
-		}
+				return
+			}
+			var perr *PolicyError
+			if !errors.As(err, &perr) {
+				t.Fatalf("error = %v, want *PolicyError", err)
+			}
+			if !strings.Contains(perr.Reason, tt.wantErr) {
+				t.Errorf("reason = %q, want it to contain %q", perr.Reason, tt.wantErr)
+			}
+		})
 	}
 
 	// A rejected policy is not saved.

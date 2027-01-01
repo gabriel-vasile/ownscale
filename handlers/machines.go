@@ -284,17 +284,20 @@ func normalizeTags(tags []string) []string {
 	return out
 }
 
-// ensureTagOwners fetches client's ACL policy and adds any of tags not
-// already declared as a "tagOwners" key. It edits the policy's HuJSON AST.
-func ensureTagOwners(ctx context.Context, client *hscl.Client, tags []string) (err error) {
-	content, err := client.GetPolicy(ctx)
-	if err != nil {
-		return err
-	}
+// ensureTagOwners adds any of tags not already declared as a "tagOwners" key
+// to org's ACL policy.
+func (h *Handlers) ensureTagOwners(ctx context.Context, org sqlcgen.Organization, client *hscl.Client, tags []string) error {
+	return h.orgs.EditPolicy(ctx, org, func(policy string) (string, error) {
+		return addTagOwners(ctx, client, policy, tags)
+	})
+}
 
-	root, err := hujson.Parse([]byte(content))
+// addTagOwners returns policy with owners for tags. It edits the policy's
+// HuJSON AST.
+func addTagOwners(ctx context.Context, client *hscl.Client, policy string, tags []string) (string, error) {
+	root, err := hujson.Parse([]byte(policy))
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	existing := map[string]bool{}
@@ -317,12 +320,12 @@ func ensureTagOwners(ctx context.Context, client *hscl.Client, tags []string) (e
 		}
 	}
 	if len(missing) == 0 {
-		return nil
+		return policy, nil
 	}
 
 	users, err := client.ListUsers(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// headscale's ACL policy requires bare (domain-less) usernames to be
 	// written with a trailing "@" (e.g. "alice@"), stripped again before
@@ -334,7 +337,7 @@ func ensureTagOwners(ctx context.Context, client *hscl.Client, tags []string) (e
 		}
 	}
 	if len(owners) == 0 {
-		return errors.New("no headscale users available to own new tags")
+		return "", errors.New("no headscale users available to own new tags")
 	}
 
 	type patchOp struct {
@@ -352,14 +355,14 @@ func ensureTagOwners(ctx context.Context, client *hscl.Client, tags []string) (e
 
 	patch, err := json.Marshal(ops)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := root.Patch(patch); err != nil {
-		return err
+		return "", err
 	}
 	root.Format()
 
-	return client.SetPolicy(ctx, root.String())
+	return root.String(), nil
 }
 
 // jsonPointerEscape escapes s for use as a single JSON Pointer (RFC 6901)
@@ -376,6 +379,7 @@ func (h *Handlers) SetMachineTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client, id := h.machineIDAndClient(r)
+	_, org := headscaleClientFromContext(r)
 	var req struct {
 		Tags []string `json:"tags"`
 	}
@@ -384,7 +388,7 @@ func (h *Handlers) SetMachineTags(w http.ResponseWriter, r *http.Request) {
 	}
 	tags := normalizeTags(req.Tags)
 	if len(tags) > 0 {
-		if err := ensureTagOwners(r.Context(), client, tags); err != nil {
+		if err := h.ensureTagOwners(r.Context(), org, client, tags); err != nil {
 			h.writeError(w, http.StatusBadRequest, "failed to update ACL policy for new tags: "+err.Error())
 			return
 		}

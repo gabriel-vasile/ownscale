@@ -64,47 +64,6 @@ func TestCreateAuthKeyValidation(t *testing.T) {
 	}
 }
 
-func TestCreateAuthKeySuccess(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, requests := activeOrgUser(t, h, queries)
-
-	body := strings.NewReader(`{"userId":"1","reusable":true,"expiryDays":90,"aclTags":["tag:server"]}`)
-	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), user), client)
-	rec := httptest.NewRecorder()
-	h.CreateAuthKey(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	var resp struct {
-		AuthKey hscl.PreAuthKey `json:"authKey"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.AuthKey.Key != "hskey-auth-newkey-secret" {
-		t.Errorf("unexpected auth key: %+v", resp.AuthKey)
-	}
-	last := (*requests)[len(*requests)-1]
-	if last.Method != http.MethodPost || last.URL.Path != v0+"/auth-keys" {
-		t.Errorf("unexpected upstream request: %s %s", last.Method, last.URL.Path)
-	}
-}
-
-func TestCreateAuthKeyTagOnly(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, _ := activeOrgUser(t, h, queries)
-
-	body := strings.NewReader(`{"aclTags":["tag:server"],"expiryDays":90}`)
-	req := withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), user), client)
-	rec := httptest.NewRecorder()
-	h.CreateAuthKey(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-}
-
 func TestRevokeAuthKey(t *testing.T) {
 	h, queries := newTestHandlers(t)
 	user, client, requests := activeOrgUser(t, h, queries)
@@ -126,15 +85,22 @@ func TestRevokeAuthKey(t *testing.T) {
 // the policy has no owner for, so creating one adds the tag to tagOwners.
 func TestCreateTaggedAuthKeyWithNewTag(t *testing.T) {
 	h, o := newRealOrgTestHandlers(t)
-	owner := o.createMember(t, h, RoleOwner, "google", "owner@corp.com", true)
+	o.createMember(t, h, RoleOwner, "google", "owner@corp.com", true)
+	admin := o.createMember(t, h, RoleAdmin, "google", "admin@corp.com", true)
 
 	body := strings.NewReader(`{"aclTags":["tag:brand-new"],"expiryDays":1}`)
-	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), owner), o.client, o.org)
+	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), admin), o.client, o.org)
 	rec := httptest.NewRecorder()
 	h.CreateAuthKey(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		AuthKey hscl.PreAuthKey `json:"authKey"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil || resp.AuthKey.Key == "" {
+		t.Errorf("auth key = %+v, %v, want its secret", resp.AuthKey, err)
 	}
 	policy, err := o.client.GetPolicy(t.Context())
 	if err != nil {

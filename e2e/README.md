@@ -118,7 +118,8 @@ Other useful commands (from `e2e/frontend/`):
   `docker compose restart dex`.
 - `directory-sync.spec.ts` sends the SCIM requests Okta sends, for Dex users at
   `scim.test`: a listed colleague is a member at their first sign-in, and deactivating them
-  logs out a real device until they're active again and sign in anew. It needs
+  logs out a real device until they're active again and sign in anew. Synced
+  groups in the policy decide which real devices reach each other. It needs
   `kkkk.ownscale.test` in `/etc/hosts`, and deletes its accounts afterwards.
   Deployed stacks' Dex needs these users too.
 - `membership.spec.ts` covers members leaving: suspending one stops traffic

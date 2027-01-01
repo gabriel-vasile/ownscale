@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDirectoryToken, disconnectDirectory, errorMessage, getDirectory } from '../api'
 import { useConfirm } from '../lib/confirm'
 import { docPageURL } from '../lib/faq'
-import CopyButton from './CopyButton'
+import CopyButton, { CopyIcon } from './CopyButton'
 import Modal from './Modal'
 import { RelativeTime } from './RelativeTime'
 import { ErrorAlert } from './ui'
@@ -22,6 +22,7 @@ export default function DirectoryCard() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ['directory'] }),
       queryClient.invalidateQueries({ queryKey: ['members'] }),
+      queryClient.invalidateQueries({ queryKey: ['acl'] }),
     ])
   const createToken = useMutation({ mutationFn: createDirectoryToken, onSuccess: refresh })
   const disconnect = useMutation({ mutationFn: disconnectDirectory, onSuccess: refresh })
@@ -38,7 +39,8 @@ export default function DirectoryCard() {
         <h2 className="card-title text-base">Directory sync</h2>
         <p className="text-sm text-base-content/70">
           Connect Okta or Microsoft Entra ID with SCIM. People it lists become members right away,
-          and people it deactivates are suspended here.{' '}
+          and people it deactivates are suspended here. Its groups can be used in the access control
+          policy.{' '}
           <a
             className="link"
             href={docPageURL('use-cases/directory-sync')}
@@ -87,6 +89,25 @@ export default function DirectoryCard() {
                 </ul>
               </details>
             )}
+            {directory.groups.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer">
+                  {directory.groups.length} {directory.groups.length === 1 ? 'group' : 'groups'} for
+                  the access control policy
+                </summary>
+                <ul className="mt-2 max-h-80 overflow-y-auto">
+                  {directory.groups.map((g) => (
+                    <li key={g.name} className="flex items-center gap-1">
+                      <span className="font-mono break-all">{g.name}</span>
+                      <CopyIcon text={g.name} label={g.name} />
+                      <span className="text-base-content/70 whitespace-nowrap">
+                        {g.members} {g.members === 1 ? 'member' : 'members'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -118,6 +139,7 @@ export default function DirectoryCard() {
                       'People who leave your company are no longer suspended here.',
                       'Members it suspended stay suspended until an admin restores them.',
                       'New people are no longer added, and wait for approval when they join.',
+                      'Its groups are deleted, so policy rules that use them match nobody.',
                     ],
                     confirmLabel: 'Disconnect',
                     tone: 'danger',

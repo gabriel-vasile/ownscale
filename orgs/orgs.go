@@ -86,7 +86,7 @@ type Service struct {
 	sweepInterval time.Duration
 
 	// orgLocks holds a lock per subdomain, serializing headscale
-	// start/stop/restart/sleep for that organization.
+	// start/stop/restart/sleep and policy changes for that organization.
 	// The mutexes have to be on this separate map (instead of inside orgRuntime)
 	// to be able to get a lock before the orgRuntime was instantiated.
 	orgLocks utils.Map[string, *sync.Mutex]
@@ -170,6 +170,8 @@ type instance struct {
 	err    error
 	// derp are the DERP settings the instance's current map was built from.
 	derp atomic.Pointer[DERPSettings]
+	// policyStale is whether the latest policy couldn't be applied.
+	policyStale atomic.Bool
 }
 
 // NewService builds a Service that manages organizations under
@@ -775,9 +777,7 @@ func (s *Service) startLocked(ctx context.Context, orgID, subdomain string, hsCf
 	}
 }
 
-// launch creates subdomain's headscale on port and serves it. If
-// headscale's DB has no policy yet the default ACL policy is written before
-// Serve starts, so GetPolicy never returns "acl policy not found". It
+// launch creates subdomain's headscale on port and serves it. It
 // returns once the instance serves on port; otherwise it stops the instance
 // and returns why, e.g. a *types.ListenerBindError when port is taken. A
 // nil instance means createFn built none (tests).
@@ -805,14 +805,10 @@ func (s *Service) launch(ctx context.Context, orgID, subdomain string, port int,
 		return nil, nil
 	}
 
-	// TODO: it's not nice to call this internal state method. hscl has the same
-	// function to set&get the policy over API.
-	// UpdatePolicy also puts the policy in force: NewHeadscale already loaded
-	// the stored one.
-	if _, err := app.GetState().GetPolicy(); err != nil {
-		if _, _, err := app.GetState().UpdatePolicy([]byte(DefaultACLPolicy)); err != nil {
-			s.logger.Warn("seed default ACL policy", "subdomain", subdomain, "error", err)
-		}
+	// Applied before Serve, so that no machine gets an outdated policy.
+	policyErr := s.launchPolicy(ctx, app, orgID)
+	if policyErr != nil {
+		s.logger.Error("apply access control policy", "subdomain", subdomain, "error", policyErr)
 	}
 
 	serveCtx, cancel := context.WithCancel(context.Background())
@@ -823,6 +819,7 @@ func (s *Service) launch(ctx context.Context, orgID, subdomain string, port int,
 		exited: make(chan struct{}),
 	}
 	inst.derp.Store(&derpSettings)
+	inst.policyStale.Store(policyErr != nil)
 	go func() {
 		defer close(inst.exited)
 		inst.err = app.Serve(serveCtx)
@@ -1157,7 +1154,8 @@ func (s *Service) Close(ctx context.Context) (err error) {
 }
 
 // RunSleeper puts organizations whose headscale went unused for
-// idleTimeout to sleep, checking every sweepInterval until ctx is done.
+// idleTimeout to sleep, checking every sweepInterval until ctx is done. It
+// also retries the policies that couldn't be applied.
 func (s *Service) RunSleeper(ctx context.Context) {
 	t := time.NewTicker(s.sweepInterval)
 	defer t.Stop()
@@ -1167,6 +1165,7 @@ func (s *Service) RunSleeper(ctx context.Context) {
 			return
 		case <-t.C:
 			s.sleepIdle(ctx)
+			s.retryPolicies(ctx)
 		}
 	}
 }
@@ -1195,6 +1194,22 @@ func (s *Service) sleepIdle(ctx context.Context) {
 			continue
 		}
 		s.logger.Info("put idle organization to sleep", "subdomain", org.Subdomain)
+	}
+}
+
+// retryPolicies applies the policies that couldn't be applied when they changed.
+func (s *Service) retryPolicies(ctx context.Context) {
+	for subdomain := range s.orgs.Range {
+		inst, ok := s.running(subdomain)
+		if !ok || !inst.policyStale.Load() {
+			continue
+		}
+		org, err := s.queries.GetOrganizationBySubdomain(ctx, subdomain)
+		if err != nil {
+			s.logger.Warn("get organization to apply its policy", "subdomain", subdomain, "error", err)
+			continue
+		}
+		s.SyncPolicy(ctx, org)
 	}
 }
 

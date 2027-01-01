@@ -259,6 +259,8 @@ func (h *Handlers) DeleteJoinRule(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusNotFound, "auto-join rule not found")
 		return
 	}
+	// It may have disconnected the company directory.
+	h.orgs.SyncPolicy(r.Context(), org)
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

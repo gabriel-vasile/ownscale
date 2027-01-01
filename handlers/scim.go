@@ -75,6 +75,12 @@ func newSCIMServer(h *Handlers) (scim.Server, error) {
 			Endpoint: "/Users",
 			Schema:   schema.CoreUserSchema(),
 			Handler:  scimUsers{h},
+		}, {
+			ID:       optional.NewString("Group"),
+			Name:     "Group",
+			Endpoint: scimGroupsEndpoint,
+			Schema:   schema.CoreGroupSchema(),
+			Handler:  scimGroups{h},
 		}},
 	}, scim.WithBaseURL(h.scimURL()))
 }
@@ -108,7 +114,11 @@ func (h *Handlers) requireSCIMToken(next http.Handler) http.Handler {
 		}
 		ctx := h.withOrgLogger(orgs.WithoutClient(r.Context()), org.Subdomain)
 		r = r.WithContext(context.WithValue(ctx, scimDirectoryKey{}, scimDirectory{org: org, provider: conn.Provider}))
-		r.Body = http.MaxBytesReader(w, r.Body, maxSCIMBodySize)
+		maxSize, normalize := int64(maxSCIMBodySize), normalizeSCIMPatch
+		if strings.HasPrefix(r.URL.Path, SCIMPath+scimGroupsEndpoint) {
+			maxSize, normalize = maxSCIMGroupBodySize, normalizeSCIMGroupPatch
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSize)
 		if err := h.queries.TouchDirectoryConnection(r.Context(), org.ID); err != nil {
 			h.writeSCIMError(w, h.scimError(r, err))
 			return
@@ -119,7 +129,7 @@ func (h *Handlers) requireSCIMToken(next http.Handler) http.Handler {
 			return
 		}
 		if r.Method == http.MethodPatch {
-			body = normalizeSCIMPatch(body)
+			body = normalize(body)
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
@@ -188,7 +198,7 @@ func (o scimPatchOperation) split() []scimPatchOperation {
 	}
 	var operations []scimPatchOperation
 	for name, value := range attributes {
-		if strings.EqualFold(name, schema.CoreUserSchema().ID) {
+		if strings.EqualFold(name, schema.CoreUserSchema().ID) || strings.EqualFold(name, schema.CoreGroupSchema().ID) {
 			return []scimPatchOperation{o}
 		}
 		operations = append(operations, scimPatchOperation{Op: o.Op, Path: name, Value: value})
@@ -422,6 +432,10 @@ func (s scimUsers) save(ctx context.Context, d scimDirectory, id string, attribu
 	if err != nil {
 		return sqlcgen.User{}, err
 	}
+	// Before the logout, which can fail.
+	if after.Suspended != before.Suspended {
+		s.h.orgs.SyncPolicy(ctx, d.org)
+	}
 	return after, s.h.logOutSuspended(ctx, d.org, before, after)
 }
 
@@ -528,10 +542,27 @@ func (s scimUsers) Delete(r *http.Request, id string) error {
 	if _, err := s.update(r, id, map[string]any{scimActive: false}); err != nil {
 		return err
 	}
-	if err := s.h.queries.ForgetDirectoryUser(r.Context(), id); err != nil {
+	if err := s.forget(r.Context(), id); err != nil {
 		return s.h.scimError(r, err)
 	}
+	s.h.orgs.SyncPolicy(r.Context(), scimDirectoryOf(r).org)
 	return nil
+}
+
+// forget takes the member id out of the directory and its groups.
+func (s scimUsers) forget(ctx context.Context, id string) error {
+	q, commit, rollback, err := s.h.queries.StartTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer rollback()
+	if err := q.LeaveDirectoryGroups(ctx, id); err != nil {
+		return err
+	}
+	if err := q.ForgetDirectoryUser(ctx, id); err != nil {
+		return err
+	}
+	return commit()
 }
 
 // Get implements scim.ResourceHandler.

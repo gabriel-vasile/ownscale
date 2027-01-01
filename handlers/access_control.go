@@ -10,27 +10,33 @@ import (
 )
 
 // GetAccessControlPolicy handles GET /api/access-control. It returns the
-// caller's organization's headscale ACL policy (HuJSON), plus whether the
-// caller can edit it (owner/admin, mirroring ListMembers' canManage).
+// caller's organization's ACL policy (HuJSON), plus whether the caller can
+// edit it (owner/admin, mirroring ListMembers' canManage). Those who can also
+// get what is wrong with it now that groups or machines changed.
 func (h *Handlers) GetAccessControlPolicy(w http.ResponseWriter, r *http.Request) {
 	caller, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		h.writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	client, _ := headscaleClientFromContext(r)
+	_, org := headscaleClientFromContext(r)
 
-	content, err := client.GetPolicy(r.Context())
+	content, err := h.orgs.Policy(r.Context(), org.ID)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	// orgs.Service seeds a default policy when it starts an organization's
-	// headscale, so an empty response here just means headscale genuinely
-	// has no policy -- return it as-is, with no special-casing.
+	warnings := []string{}
+	if isManager(caller.Role) {
+		if warnings, err = h.orgs.PolicyWarnings(r.Context(), org); err != nil {
+			h.serverError(w, r, err)
+			return
+		}
+	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"content":   content,
 		"canManage": isManager(caller.Role),
+		"warnings":  warnings,
 	})
 }
 
@@ -51,7 +57,7 @@ func (h *Handlers) UpdateAccessControlPolicy(w http.ResponseWriter, r *http.Requ
 		h.writeError(w, http.StatusForbidden, "only owners and admins can edit the access control policy")
 		return
 	}
-	client, _ := headscaleClientFromContext(r)
+	_, org := headscaleClientFromContext(r)
 
 	var req struct {
 		Content string `json:"content"`
@@ -64,7 +70,7 @@ func (h *Handlers) UpdateAccessControlPolicy(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if err := client.SetPolicy(r.Context(), req.Content); err != nil {
+	if err := h.orgs.SetPolicy(r.Context(), org, req.Content); err != nil {
 		h.writePolicyError(w, r, err)
 		return
 	}
@@ -85,7 +91,7 @@ func (h *Handlers) CheckAccessControlPolicy(w http.ResponseWriter, r *http.Reque
 		h.writeError(w, http.StatusForbidden, "only owners and admins can edit the access control policy")
 		return
 	}
-	client, _ := headscaleClientFromContext(r)
+	_, org := headscaleClientFromContext(r)
 
 	var req struct {
 		Content string `json:"content"`
@@ -97,7 +103,7 @@ func (h *Handlers) CheckAccessControlPolicy(w http.ResponseWriter, r *http.Reque
 		h.writeError(w, http.StatusBadRequest, "invalid HuJSON: "+err.Error())
 		return
 	}
-	if err := client.CheckPolicy(r.Context(), req.Content); err != nil {
+	if err := h.orgs.CheckPolicy(r.Context(), org, req.Content); err != nil {
 		h.writePolicyError(w, r, err)
 		return
 	}

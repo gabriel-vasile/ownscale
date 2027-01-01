@@ -131,7 +131,7 @@ func TestListMembersOmitsHeadscaleUserID(t *testing.T) {
 func TestRemoveMember(t *testing.T) {
 	h, _, users := newOrgTestHandlers(t, RoleOwner, RoleMember)
 	owner, target := users[0], users[1]
-	client, _, _, _ := newFakeHeadscaleServer(t)
+	client, _ := newFakeHeadscaleServer(t)
 	h.hs = fakeHeadscaleClients{client: client}
 
 	req := withPathValue(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/members/x", nil), owner), "id", target.ID)
