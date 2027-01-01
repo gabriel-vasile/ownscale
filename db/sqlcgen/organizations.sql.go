@@ -148,3 +148,17 @@ func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganization
 	}
 	return result.RowsAffected()
 }
+
+const setOrganizationDataDir = `-- name: SetOrganizationDataDir :exec
+UPDATE organizations SET data_dir = ?1 WHERE id = ?2
+`
+
+type SetOrganizationDataDirParams struct {
+	DataDir string
+	ID      string
+}
+
+func (q *Queries) SetOrganizationDataDir(ctx context.Context, arg SetOrganizationDataDirParams) error {
+	_, err := q.db.ExecContext(ctx, setOrganizationDataDir, arg.DataDir, arg.ID)
+	return err
+}

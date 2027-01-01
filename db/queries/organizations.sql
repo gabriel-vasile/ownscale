@@ -22,3 +22,6 @@ SELECT COUNT(*) FROM organizations;
 UPDATE organizations
 SET subdomain = sqlc.arg(new_subdomain), subdomain_changes = subdomain_changes + 1
 WHERE id = sqlc.arg(id) AND subdomain_changes < sqlc.arg(max_changes);
+
+-- name: SetOrganizationDataDir :exec
+UPDATE organizations SET data_dir = sqlc.arg(data_dir) WHERE id = sqlc.arg(id);
