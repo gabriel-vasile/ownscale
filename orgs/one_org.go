@@ -35,9 +35,11 @@ type OrgService struct {
 	del func(ctx context.Context) error
 	// rename changes the org's subdomain; see Rename.
 	rename func(ctx context.Context, subdomain string) error
-	// pushDERP switches the org's running headscale to the DERP map of
-	// the given settings.
-	pushDERP func(ctx context.Context, d DERPSettings) error
+	// setDNS stores DNS settings and restarts the org's headscale with them.
+	setDNS func(ctx context.Context, dns DNSConfig) error
+	// setDERP stores DERP settings and switches the org's running headscale
+	// to their DERP map.
+	setDERP func(ctx context.Context, d DERPSettings) error
 }
 
 // Delete stops o's headscale and deletes the organization with its
@@ -88,40 +90,41 @@ func (o *OrgService) getHeadscaleConfig(ctx context.Context) (_ *HeadscaleConfig
 	return cfg, nil
 }
 
-// applyHeadscaleConfig persists cfg to the orgconfigs row and restarts its
-// headscale instance so the new config takes effect. If the restart fails
-// the org is unavailable until a later save or start succeeds.
-func (o *OrgService) applyHeadscaleConfig(ctx context.Context, cfg *HeadscaleConfig) (err error) {
-	defer derrors.Wrap(&err, "o.applyHeadscaleConfig(%q, %q)", o.orgID, o.subdomain)
+// editConfig changes the stored config of organization orgID with edit, then
+// applies it with apply. It holds the orgLock throughout, so that concurrent
+// edits don't undo each other and headscale runs the stored config.
+func (s *Service) editConfig(ctx context.Context, orgID string, edit func(*HeadscaleConfig),
+	apply func(ctx context.Context, subdomain string) error) (err error) {
+	defer derrors.Wrap(&err, "s.editConfig(%q)", orgID)
 
-	if err := validateDNSSettings(cfg.DNS); err != nil {
+	// A canceled request must not leave a stored config unapplied.
+	ctx = context.WithoutCancel(ctx)
+	org, unlock, err := s.lockOrg(ctx, orgID)
+	if err != nil {
 		return err
 	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(ctx, applyHeadscaleConfigTimeout)
+	defer cancel()
+
+	_, cfg, err := s.loadConfig(ctx, org.Subdomain)
+	if err != nil {
+		return err
+	}
+	edit(cfg)
 	updated, err := cfg.Marshal()
 	if err != nil {
 		return err
 	}
-
-	if err := o.persistConfig(ctx, updated); err != nil {
-		return err
-	}
-	if err := o.restart(ctx); err != nil {
-		return fmt.Errorf("restart headscale: %w", err)
-	}
-	return nil
-}
-
-// persistConfig saves updated as o's HeadscaleConfigKey orgconfigs row.
-func (o *OrgService) persistConfig(ctx context.Context, updated string) (err error) {
-	defer derrors.Wrap(&err, "o.persistConfig(%q)", o.orgID)
-
-	_, err = o.queries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
+	if _, err := s.queries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
 		ID:             xid.New().String(),
-		OrganizationID: o.orgID,
+		OrganizationID: orgID,
 		Path:           HeadscaleConfigKey,
 		Content:        updated,
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	return apply(ctx, org.Subdomain)
 }
 
 // GetDNSSettings returns o's stored DNS settings.
@@ -143,7 +146,8 @@ func (o *OrgService) NewCertsThisWeek(ctx context.Context) (_ int64, err error) 
 }
 
 // SetDNSSettings validates dns, persists it into o's HeadscaleConfig,
-// and restarts headscale so it's applied.
+// and restarts headscale so it's applied. If the restart fails the org is
+// unavailable until a later save or start succeeds.
 func (o *OrgService) SetDNSSettings(ctx context.Context, dns DNSConfig) (err error) {
 	defer derrors.Wrap(&err, "o.SetDNSSettings(%q)", o.orgID)
 
@@ -157,16 +161,7 @@ func (o *OrgService) SetDNSSettings(ctx context.Context, dns DNSConfig) (err err
 	}
 	dns.Nameservers.Split = split
 
-	cfg, err := o.getHeadscaleConfig(ctx)
-	if err != nil {
-		return err
-	}
-	cfg.DNS = dns
-
-	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyHeadscaleConfigTimeout)
-	defer cancel()
-
-	return o.applyHeadscaleConfig(applyCtx, cfg)
+	return o.setDNS(ctx, dns)
 }
 
 // validateDNSSettings rejects an empty base domain, invalid nameservers and
@@ -335,19 +330,7 @@ func (o *OrgService) SetDERPSettings(ctx context.Context, d DERPSettings) (err e
 	if err != nil {
 		return err
 	}
-	cfg, err := o.getHeadscaleConfig(ctx)
-	if err != nil {
-		return err
-	}
-	cfg.DERP = &d
-	updated, err := cfg.Marshal()
-	if err != nil {
-		return err
-	}
-	if err := o.persistConfig(ctx, updated); err != nil {
-		return err
-	}
-	return o.pushDERP(ctx, d)
+	return o.setDERP(ctx, d)
 }
 
 // normalizeDERPSettings trims d's servers and checks they're usable, and

@@ -160,18 +160,23 @@ func (s *Service) refreshDERPMap(ctx context.Context) error {
 	s.derpMap.Store(dm)
 	var errs []error
 	for subdomain := range s.orgs.Range {
-		errs = append(errs, s.pushDERPMap(ctx, subdomain, nil))
+		errs = append(errs, s.refreshOrgDERPMap(ctx, subdomain))
 	}
 	return errors.Join(errs...)
 }
 
-// pushDERPMap pushes subdomain's running instance, if any, the DERP map of
-// settings d, or of its current settings if d is nil. It holds subdomain's
-// orgLock so it doesn't race a restart/sleep of the same organization.
-func (s *Service) pushDERPMap(ctx context.Context, subdomain string, d *DERPSettings) error {
+// refreshOrgDERPMap pushes subdomain's running instance, if any, the latest
+// DERP map of its current settings.
+func (s *Service) refreshOrgDERPMap(ctx context.Context, subdomain string) error {
 	s.orgLock(subdomain).Lock()
 	defer s.orgLock(subdomain).Unlock()
+	return s.pushDERPMapLocked(ctx, subdomain, nil)
+}
 
+// pushDERPMapLocked pushes subdomain's running instance, if any, the DERP map
+// of settings d, or of its current settings if d is nil. Callers hold
+// subdomain's orgLock.
+func (s *Service) pushDERPMapLocked(ctx context.Context, subdomain string, d *DERPSettings) error {
 	inst, ok := s.running(subdomain)
 	if !ok {
 		return nil

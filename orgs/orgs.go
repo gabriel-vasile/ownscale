@@ -250,8 +250,15 @@ func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 		rename: func(ctx context.Context, new string) error {
 			return s.rename(ctx, org.ID, sub, new)
 		},
-		pushDERP: func(ctx context.Context, d DERPSettings) error {
-			return s.pushDERPMap(ctx, sub, &d)
+		setDNS: func(ctx context.Context, dns DNSConfig) error {
+			defer s.countRestart(sub)()
+			return s.editConfig(ctx, org.ID, func(cfg *HeadscaleConfig) { cfg.DNS = dns }, s.restartLocked)
+		},
+		setDERP: func(ctx context.Context, d DERPSettings) error {
+			return s.editConfig(ctx, org.ID, func(cfg *HeadscaleConfig) { cfg.DERP = &d },
+				func(ctx context.Context, subdomain string) error {
+					return s.pushDERPMapLocked(ctx, subdomain, &d)
+				})
 		},
 	}
 }
@@ -889,6 +896,14 @@ func freeLoopbackPort() (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
+// countRestart makes Status report subdomain as restarting until done is
+// called.
+func (s *Service) countRestart(subdomain string) (done func()) {
+	n, _ := s.restarts.LoadOrStore(subdomain, new(atomic.Int32))
+	n.Add(1)
+	return func() { n.Add(-1) }
+}
+
 // restartHeadscale stops subdomain's running headscale instance (if any) and
 // starts a new one from the organization's latest stored config, on the same
 // port. It also starts an instance that isn't running, but none whose
@@ -896,13 +911,14 @@ func freeLoopbackPort() (int, error) {
 func (s *Service) restartHeadscale(ctx context.Context, subdomain string) (err error) {
 	defer derrors.Wrap(&err, "s.restartHeadscale(%q)", subdomain)
 
-	n, _ := s.restarts.LoadOrStore(subdomain, new(atomic.Int32))
-	n.Add(1)
-	defer n.Add(-1)
-
+	defer s.countRestart(subdomain)()
 	s.orgLock(subdomain).Lock()
 	defer s.orgLock(subdomain).Unlock()
+	return s.restartLocked(ctx, subdomain)
+}
 
+// restartLocked is restartHeadscale for callers that hold subdomain's orgLock.
+func (s *Service) restartLocked(ctx context.Context, subdomain string) error {
 	// The stored config applies once the database is restored.
 	if !s.hasDatabase(subdomain) {
 		return nil
