@@ -190,3 +190,30 @@ func TestWakeIgnoresCanceledRequest(t *testing.T) {
 		t.Errorf("Status = %q, want %q", got, StatusActive)
 	}
 }
+
+// TestSleepIdleSkipsOrgUsedMeanwhile verifies that an org that gets a
+// connection while sleepIdle waits for its lock stays awake.
+func TestSleepIdleSkipsOrgUsedMeanwhile(t *testing.T) {
+	svc := newTestService(t)
+	createStarted(t, svc, "acme")
+	rt := serving(svc, "acme", 1, false)
+	rt.lastActivity.Store(0)
+
+	svc.orgLock("acme").Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.sleepIdle(t.Context())
+	}()
+	// Let sleepIdle find the org idle and wait for its lock.
+	time.Sleep(200 * time.Millisecond)
+	conn, peer := net.Pipe()
+	defer peer.Close()
+	rt.track(conn)
+	svc.orgLock("acme").Unlock()
+	<-done
+
+	if _, ok := svc.running("acme"); !ok {
+		t.Error("an organization with an open connection was put to sleep")
+	}
+}

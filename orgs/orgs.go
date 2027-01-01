@@ -1004,7 +1004,11 @@ func (s *Service) sleepHeadscale(ctx context.Context, subdomain string) (err err
 	s.logger.Info("putting org to sleep", "org", subdomain)
 	s.orgLock(subdomain).Lock()
 	defer s.orgLock(subdomain).Unlock()
+	return s.sleepLocked(ctx, subdomain)
+}
 
+// sleepLocked is sleepHeadscale for callers that hold subdomain's orgLock.
+func (s *Service) sleepLocked(ctx context.Context, subdomain string) error {
 	rt, ok := s.orgs.Load(subdomain)
 	if !ok || rt.inst.Load() == nil {
 		return nil
@@ -1200,22 +1204,43 @@ func (s *Service) sleepIdle(ctx context.Context) {
 		return
 	}
 	for _, org := range orgs {
-		rt, ok := s.orgs.Load(org.Subdomain)
-		if !ok || !rt.idle(time.Now(), s.idleTimeout) {
+		if !s.runsIdle(org.Subdomain) {
 			continue
 		}
-		if _, ok := s.running(org.Subdomain); !ok {
-			continue
-		}
-		sleepCtx, cancel := context.WithTimeout(ctx, sleepTimeout)
-		err := s.ForOrg(org).Sleep(sleepCtx)
-		cancel()
+		slept, err := s.sleepIfIdle(ctx, org.Subdomain)
 		if err != nil {
 			s.logger.Warn("put idle organization to sleep", "subdomain", org.Subdomain, "error", err)
-			continue
+		} else if slept {
+			s.logger.Info("put idle organization to sleep", "subdomain", org.Subdomain)
 		}
-		s.logger.Info("put idle organization to sleep", "subdomain", org.Subdomain)
 	}
+}
+
+// runsIdle reports whether subdomain's headscale runs but went unused for
+// idleTimeout.
+func (s *Service) runsIdle(subdomain string) bool {
+	rt, ok := s.orgs.Load(subdomain)
+	if !ok || !rt.idle(time.Now(), s.idleTimeout) {
+		return false
+	}
+	_, ok = s.running(subdomain)
+	return ok
+}
+
+// sleepIfIdle puts subdomain's headscale to sleep unless it was used while
+// waiting for the orgLock, and reports whether it did.
+func (s *Service) sleepIfIdle(ctx context.Context, subdomain string) (bool, error) {
+	s.orgLock(subdomain).Lock()
+	defer s.orgLock(subdomain).Unlock()
+	if !s.runsIdle(subdomain) {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
+	defer cancel()
+	if err := s.sleepLocked(ctx, subdomain); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // retryPolicies applies the policies that couldn't be applied when they changed.
