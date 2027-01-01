@@ -37,12 +37,15 @@ func redirectURIs(subdomain, baseDomain string) (string, error) {
 	return string(b), err
 }
 
-// rename changes organization orgID's subdomain from old to new, moving its
-// files and restarting its headscale under the new name. It refuses once
-// the tailnet has machines, as they only know the old login server.
-func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error) {
-	defer derrors.Wrap(&err, "s.rename(%q, %q)", old, new)
+// Rename changes o's subdomain, and so its login server, to subdomain, moving
+// its files and restarting its headscale under the new name. It fails with
+// ErrHasMachines once the tailnet has machines, as they only know the old login
+// server, ErrRenameLimit after MaxSubdomainChanges, ErrSubdomainTaken, or an
+// *InvalidSubdomainError.
+func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
+	defer derrors.Wrap(&err, "o.Rename(%q, %q)", o.subdomain, subdomain)
 
+	s, old, new := o.svc, o.subdomain, subdomain
 	if new == old {
 		return nil
 	}
@@ -63,7 +66,7 @@ func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error
 		defer s.lockSubdomain(sub).mu.Unlock()
 	}
 
-	org, err := s.queries.GetOrganization(ctx, orgID)
+	org, err := s.queries.GetOrganization(ctx, o.orgID)
 	if err != nil {
 		return err
 	}

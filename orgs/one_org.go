@@ -2,6 +2,8 @@ package orgs
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -11,7 +13,6 @@ import (
 	"github.com/rs/xid"
 	"tailscale.com/util/dnsname"
 
-	"github.com/gabriel-vasile/ownscale/db"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
 	"github.com/gabriel-vasile/ownscale/hscl"
@@ -21,58 +22,78 @@ import (
 // writing and applying a new headscale config.
 const applyHeadscaleConfigTimeout = 45 * time.Second
 
-// OrgService holds methods for operating on a single organization.
+// OrgService holds methods for operating on a single organization. After a
+// rename it stays valid for everything but another Rename.
 type OrgService struct {
-	queries   *db.TxQueries
-	orgID     string
+	svc   *Service
+	orgID string
+	// subdomain is the org's subdomain when the OrgService was made. Methods
+	// that change the org get the current one from lockOrg.
 	subdomain string
 	// domain is the org's MagicDNS domain.
 	domain string
-	// restart restarts the org's headscale so it picks up its stored config.
-	restart func(ctx context.Context) error
-	// sleep stops the org's headscale until its next use.
-	sleep func(ctx context.Context) error
-	// withClient calls f with a client for the org; see WithClient.
-	withClient func(ctx context.Context, f func(*hscl.Client) error) error
-	// del deletes the org; see Delete.
-	del func(ctx context.Context) error
-	// rename changes the org's subdomain; see Rename.
-	rename func(ctx context.Context, subdomain string) error
-	// setDNS stores DNS settings and restarts the org's headscale with them.
-	setDNS func(ctx context.Context, dns DNSConfig) error
-	// setDERP stores DERP settings and switches the org's running headscale
-	// to their DERP map.
-	setDERP func(ctx context.Context, d DERPSettings) error
 }
 
 // Delete stops o's headscale and deletes the organization with its
-// members, machines, settings, files and backup.
+// members, machines, settings, files and backup. Failing to remove the files
+// is only logged, as the organization is gone by then. It's a no-op if o was
+// deleted already.
 func (o *OrgService) Delete(ctx context.Context) (err error) {
 	defer derrors.Wrap(&err, "o.Delete(%q)", o.subdomain)
-	return o.del(ctx)
-}
 
-// Rename changes o's subdomain, and so its login server, to subdomain. It
-// fails with ErrHasMachines once the tailnet has machines, ErrRenameLimit
-// after MaxSubdomainChanges, ErrSubdomainTaken, or an
-// *InvalidSubdomainError.
-func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
-	defer derrors.Wrap(&err, "o.Rename(%q, %q)", o.subdomain, subdomain)
-	return o.rename(ctx, subdomain)
+	// A canceled request must not leave the org half deleted.
+	ctx = context.WithoutCancel(ctx)
+	org, unlock, err := o.svc.lockOrg(ctx, o.orgID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
+	defer cancel()
+
+	if err := o.svc.forgetLocked(ctx, org.Subdomain); err != nil {
+		return err
+	}
+	if err := o.svc.queries.DeleteOrganization(ctx, org.ID); err != nil {
+		return err
+	}
+	o.svc.logger.Info("deleted organization", "org", org.Subdomain)
+	if err := o.svc.removeFiles(ctx, org.Subdomain); err != nil {
+		o.svc.logger.Error("remove files of deleted organization", "org", org.Subdomain, "error", err)
+	}
+	return nil
 }
 
 // Sleep stops o's headscale to free its resources, closing its device
 // connections. It starts again on next use. A no-op if it isn't running.
 func (o *OrgService) Sleep(ctx context.Context) (err error) {
 	defer derrors.Wrap(&err, "o.Sleep(%q)", o.subdomain)
-	return o.sleep(ctx)
+
+	org, unlock, err := o.svc.lockOrg(ctx, o.orgID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	o.svc.logger.Info("putting org to sleep", "org", org.Subdomain)
+	return o.svc.sleepLocked(ctx, org.Subdomain)
 }
 
-// Restart restarts o's headscale, or starts it if it sleeps. That closes
-// device connections and forgets the logins still waiting to be confirmed.
+// Restart restarts o's headscale with its latest stored config, or starts it
+// if it sleeps. That closes device connections and forgets the logins still
+// waiting to be confirmed. It's a no-op if o's database is missing.
 func (o *OrgService) Restart(ctx context.Context) (err error) {
 	defer derrors.Wrap(&err, "o.Restart(%q)", o.subdomain)
-	return o.restart(ctx)
+
+	defer o.svc.countRestart(o.subdomain)()
+	org, unlock, err := o.svc.lockOrg(ctx, o.orgID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return o.svc.restartLocked(ctx, org.Subdomain)
 }
 
 // WithClient calls f with a client for o's headscale, starting it first if it
@@ -80,13 +101,30 @@ func (o *OrgService) Restart(ctx context.Context) (err error) {
 // sleep, so f must not do any of that itself.
 func (o *OrgService) WithClient(ctx context.Context, f func(*hscl.Client) error) (err error) {
 	defer derrors.Wrap(&err, "o.WithClient(%q)", o.subdomain)
-	return o.withClient(ctx, f)
+
+	// Held while f runs: clients connect by subdomain, which a rename could
+	// give to another organization.
+	org, unlock, err := o.svc.lockOrg(ctx, o.orgID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, ok := o.svc.running(org.Subdomain); !ok {
+		if err := o.svc.AllowClient(ctx, org.Subdomain); err != nil {
+			return err
+		}
+	}
+	client, err := o.svc.ensureLocked(ctx, org.Subdomain)
+	if err != nil {
+		return err
+	}
+	return f(client)
 }
 
 func (o *OrgService) getHeadscaleConfig(ctx context.Context) (_ *HeadscaleConfig, err error) {
 	defer derrors.Wrap(&err, "o.getHeadscaleConfig(%q)", o.orgID)
 
-	row, err := o.queries.GetOrgConfig(ctx, sqlcgen.GetOrgConfigParams{
+	row, err := o.svc.queries.GetOrgConfig(ctx, sqlcgen.GetOrgConfigParams{
 		OrganizationID: o.orgID,
 		Path:           HeadscaleConfigKey,
 	})
@@ -101,16 +139,16 @@ func (o *OrgService) getHeadscaleConfig(ctx context.Context) (_ *HeadscaleConfig
 	return cfg, nil
 }
 
-// editConfig changes the stored config of organization orgID with edit, then
+// editConfig changes o's stored config with edit, then
 // applies it with apply. It holds the orgLock throughout, so that concurrent
 // edits don't undo each other and headscale runs the stored config.
-func (s *Service) editConfig(ctx context.Context, orgID string, edit func(*HeadscaleConfig),
+func (o *OrgService) editConfig(ctx context.Context, edit func(*HeadscaleConfig),
 	apply func(ctx context.Context, subdomain string) error) (err error) {
-	defer derrors.Wrap(&err, "s.editConfig(%q)", orgID)
+	defer derrors.Wrap(&err, "o.editConfig(%q)", o.orgID)
 
 	// A canceled request must not leave a stored config unapplied.
 	ctx = context.WithoutCancel(ctx)
-	org, unlock, err := s.lockOrg(ctx, orgID)
+	org, unlock, err := o.svc.lockOrg(ctx, o.orgID)
 	if err != nil {
 		return err
 	}
@@ -118,7 +156,7 @@ func (s *Service) editConfig(ctx context.Context, orgID string, edit func(*Heads
 	ctx, cancel := context.WithTimeout(ctx, applyHeadscaleConfigTimeout)
 	defer cancel()
 
-	_, cfg, err := s.loadConfig(ctx, org.Subdomain)
+	_, cfg, err := o.svc.loadConfig(ctx, org.Subdomain)
 	if err != nil {
 		return err
 	}
@@ -127,9 +165,9 @@ func (s *Service) editConfig(ctx context.Context, orgID string, edit func(*Heads
 	if err != nil {
 		return err
 	}
-	if _, err := s.queries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
+	if _, err := o.svc.queries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
 		ID:             xid.New().String(),
-		OrganizationID: orgID,
+		OrganizationID: o.orgID,
 		Path:           HeadscaleConfigKey,
 		Content:        updated,
 	}); err != nil {
@@ -153,7 +191,7 @@ func (o *OrgService) GetDNSSettings(ctx context.Context) (_ DNSConfig, err error
 // time in the last week.
 func (o *OrgService) NewCertsThisWeek(ctx context.Context) (_ int64, err error) {
 	defer derrors.Wrap(&err, "o.NewCertsThisWeek(%q)", o.orgID)
-	return o.queries.CountCertNamesThisWeek(ctx, o.orgID)
+	return o.svc.queries.CountCertNamesThisWeek(ctx, o.orgID)
 }
 
 // SetDNSSettings validates dns, persists it into o's HeadscaleConfig,
@@ -172,7 +210,8 @@ func (o *OrgService) SetDNSSettings(ctx context.Context, dns DNSConfig) (err err
 	}
 	dns.Nameservers.Split = split
 
-	return o.setDNS(ctx, dns)
+	defer o.svc.countRestart(o.subdomain)()
+	return o.editConfig(ctx, func(cfg *HeadscaleConfig) { cfg.DNS = dns }, o.svc.restartLocked)
 }
 
 // validateDNSSettings rejects an empty base domain, invalid nameservers and
@@ -341,7 +380,10 @@ func (o *OrgService) SetDERPSettings(ctx context.Context, d DERPSettings) (err e
 	if err != nil {
 		return err
 	}
-	return o.setDERP(ctx, d)
+	return o.editConfig(ctx, func(cfg *HeadscaleConfig) { cfg.DERP = &d },
+		func(ctx context.Context, subdomain string) error {
+			return o.svc.pushDERPMapLocked(ctx, subdomain, &d)
+		})
 }
 
 // normalizeDERPSettings trims d's servers and checks they're usable, and
