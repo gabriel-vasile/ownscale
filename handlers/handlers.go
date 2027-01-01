@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/elimity-com/scim"
@@ -54,9 +53,7 @@ type Handlers struct {
 	passkeySessions *onetimeStore[passkeyCeremony]
 	pendingSignUps  *onetimeStore[pendingSignUp]
 	authProviders   authProvidersStatus
-	// logOutLocks holds a lock per organization ID, see lockLogOuts.
-	logOutLocks utils.Map[string, *sync.Mutex]
-	scimServer  scim.Server
+	scimServer      scim.Server
 }
 
 // authProvidersStatus reports which upstream login providers are

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/gabriel-vasile/ownscale/auth"
@@ -108,21 +107,11 @@ func (h *Handlers) saveSuspended(ctx context.Context, u sqlcgen.User, suspended 
 	return commit()
 }
 
-// lockLogOuts waits until no other member of orgID is being logged out, as
-// that restarts headscale. It returns the function to unlock with.
-func (h *Handlers) lockLogOuts(orgID string) (unlock func()) {
-	mu, _ := h.logOutLocks.LoadOrStore(orgID, new(sync.Mutex))
-	mu.Lock()
-	return mu.Unlock
-}
-
 // logOut revokes the pre-auth keys of the headscale user hsUserID and logs
 // out their devices. It restarts headscale first: a login waiting on its
 // confirmation page would otherwise still add a device later, as confirming
 // it doesn't ask ownscale again.
 func (h *Handlers) logOut(ctx context.Context, org sqlcgen.Organization, hsUserID string) error {
-	defer h.lockLogOuts(org.ID)()
-
 	// An admin closing the page mustn't leave the job half done.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logOutTimeout)
 	defer cancel()
@@ -130,6 +119,7 @@ func (h *Handlers) logOut(ctx context.Context, org sqlcgen.Organization, hsUserI
 	if err := h.orgs.ForOrg(org).Restart(ctx); err != nil {
 		return err
 	}
+	// No other log-out can restart headscale before this one is done.
 	return h.orgs.WithClient(ctx, org.ID, func(client *hscl.Client) error {
 		return endLogins(ctx, client, hsUserID)
 	})
@@ -177,8 +167,6 @@ func loggedInNodeOf(n hscl.Node, hsUserID string) bool {
 // hasLogins reports whether the headscale user hsUserID has devices logged
 // in or keys to log in more.
 func (h *Handlers) hasLogins(ctx context.Context, org sqlcgen.Organization, hsUserID string) (found bool, err error) {
-	defer h.lockLogOuts(org.ID)()
-
 	err = h.orgs.WithClient(ctx, org.ID, func(client *hscl.Client) error {
 		keys, err := client.ListPreAuthKeys(ctx)
 		if err != nil {

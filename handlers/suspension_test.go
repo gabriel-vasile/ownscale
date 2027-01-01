@@ -3,11 +3,13 @@ package handlers
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -204,6 +206,40 @@ func TestSuspendAgain(t *testing.T) {
 	mustSetSuspended(t, h, owner, member, true)
 	if !getNode(t, o.client, left.ID).Expired {
 		t.Error("device is logged in")
+	}
+}
+
+// TestLogOutConcurrently: members logged out at the same time all lose their
+// logins, although each log-out restarts headscale.
+func TestLogOutConcurrently(t *testing.T) {
+	h, o := newRealOrgTestHandlers(t)
+	var members []sqlcgen.User
+	var nodes []hscl.Node
+	for i := range 4 {
+		name := fmt.Sprintf("member%d", i)
+		m := o.createMember(t, h, RoleMember, "oidc1", name+"@corp.com", true)
+		members = append(members, m)
+		nodes = append(nodes, o.registerMachine(t, m, name+"-laptop"))
+	}
+
+	var wg sync.WaitGroup
+	for _, m := range members {
+		wg.Go(func() {
+			if err := h.logOut(t.Context(), o.org, m.HeadscaleUserID); err != nil {
+				t.Errorf("logOut(%s): %v", m.Email, err)
+			}
+		})
+	}
+	wg.Wait()
+
+	client, err := h.orgs.Ensure(t.Context(), o.org.ID)
+	if err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	for i, n := range nodes {
+		if !getNode(t, client, n.ID).Expired {
+			t.Errorf("%s is logged in", members[i].Email)
+		}
 	}
 }
 
