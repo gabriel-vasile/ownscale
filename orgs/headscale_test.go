@@ -191,8 +191,8 @@ func TestNoiseKeySurvivesLostFile(t *testing.T) {
 	if err := os.Remove(noisePath(svc.cfg.DataDir, "acme")); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.restartHeadscale(t.Context(), "acme"); err != nil {
-		t.Fatalf("restartHeadscale: %v", err)
+	if err := bySubdomain(t, svc, "acme").Restart(t.Context()); err != nil {
+		t.Fatalf("Restart: %v", err)
 	}
 
 	second, _ := svc.running("acme")

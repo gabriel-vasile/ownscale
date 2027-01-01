@@ -131,7 +131,7 @@ func TestClientLimitOnWake(t *testing.T) {
 	svc := newTestService(t)
 	for _, sub := range []string{"aaaa", "bbbb"} {
 		createStarted(t, svc, sub)
-		if err := svc.sleepHeadscale(t.Context(), sub); err != nil {
+		if err := bySubdomain(t, svc, sub).Sleep(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}

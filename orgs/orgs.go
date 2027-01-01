@@ -239,13 +239,13 @@ func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 		subdomain: sub,
 		domain:    s.tailnetDomain(org.TailnetLabel),
 		restart: func(ctx context.Context) error {
-			return s.restartHeadscale(ctx, sub)
+			return s.restart(ctx, org)
 		},
 		sleep: func(ctx context.Context) error {
-			return s.sleepHeadscale(ctx, sub)
+			return s.sleep(ctx, org)
 		},
 		del: func(ctx context.Context) error {
-			return s.deleteOrg(ctx, org.ID, sub)
+			return s.deleteOrg(ctx, org)
 		},
 		rename: func(ctx context.Context, new string) error {
 			return s.rename(ctx, org.ID, sub, new)
@@ -904,20 +904,23 @@ func (s *Service) countRestart(subdomain string) (done func()) {
 	return func() { n.Add(-1) }
 }
 
-// restartHeadscale stops subdomain's running headscale instance (if any) and
-// starts a new one from the organization's latest stored config, on the same
+// restart stops org's running headscale instance (if any) and starts
+// a new one from the organization's latest stored config, on the same
 // port. It also starts an instance that isn't running, but none whose
 // database is missing.
-func (s *Service) restartHeadscale(ctx context.Context, subdomain string) (err error) {
-	defer derrors.Wrap(&err, "s.restartHeadscale(%q)", subdomain)
+func (s *Service) restart(ctx context.Context, org sqlcgen.Organization) (err error) {
+	defer derrors.Wrap(&err, "s.restart(%q)", org.Subdomain)
 
-	defer s.countRestart(subdomain)()
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
-	return s.restartLocked(ctx, subdomain)
+	defer s.countRestart(org.Subdomain)()
+	org, unlock, err := s.lockOrg(ctx, org.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return s.restartLocked(ctx, org.Subdomain)
 }
 
-// restartLocked is restartHeadscale for callers that hold subdomain's orgLock.
+// restartLocked is restart for callers that hold subdomain's orgLock.
 func (s *Service) restartLocked(ctx context.Context, subdomain string) error {
 	// The stored config applies once the database is restored.
 	if !s.hasDatabase(subdomain) {
@@ -996,18 +999,21 @@ func stopLocked(ctx context.Context, rt *orgRuntime) error {
 	return nil
 }
 
-// sleepHeadscale stops subdomain's headscale instance, keeping its port for
-// when it's woken. It's a no-op if the instance isn't running.
-func (s *Service) sleepHeadscale(ctx context.Context, subdomain string) (err error) {
-	defer derrors.Wrap(&err, "s.sleepHeadscale(%q)", subdomain)
+// sleep stops org's headscale instance, keeping its port for when it's woken.
+// It's a no-op if the instance isn't running.
+func (s *Service) sleep(ctx context.Context, org sqlcgen.Organization) (err error) {
+	defer derrors.Wrap(&err, "s.sleep(%q)", org.Subdomain)
 
-	s.logger.Info("putting org to sleep", "org", subdomain)
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
-	return s.sleepLocked(ctx, subdomain)
+	org, unlock, err := s.lockOrg(ctx, org.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s.logger.Info("putting org to sleep", "org", org.Subdomain)
+	return s.sleepLocked(ctx, org.Subdomain)
 }
 
-// sleepLocked is sleepHeadscale for callers that hold subdomain's orgLock.
+// sleepLocked is sleep for callers that hold subdomain's orgLock.
 func (s *Service) sleepLocked(ctx context.Context, subdomain string) error {
 	rt, ok := s.orgs.Load(subdomain)
 	if !ok || rt.inst.Load() == nil {
@@ -1093,17 +1099,26 @@ func (s *Service) evictIdlest(ctx context.Context, except string) bool {
 	return false
 }
 
-// deleteOrg stops subdomain's headscale and deletes the organization with
+// deleteOrg stops org's headscale and deletes the organization with
 // everything it owns: its rows, files and backup. Failing to remove the
-// files is only logged, as the organization is gone by then.
-func (s *Service) deleteOrg(ctx context.Context, orgID, subdomain string) (err error) {
-	defer derrors.Wrap(&err, "s.deleteOrg(%q)", subdomain)
+// files is only logged, as the organization is gone by then. It's a no-op if
+// org was deleted already.
+func (s *Service) deleteOrg(ctx context.Context, org sqlcgen.Organization) (err error) {
+	defer derrors.Wrap(&err, "s.deleteOrg(%q)", org.Subdomain)
 
 	// A canceled request must not leave the org half deleted.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sleepTimeout)
+	ctx = context.WithoutCancel(ctx)
+	org, unlock, err := s.lockOrg(ctx, org.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	subdomain := org.Subdomain
+	ctx, cancel := context.WithTimeout(ctx, sleepTimeout)
 	defer cancel()
-	s.orgLock(subdomain).Lock()
-	defer s.orgLock(subdomain).Unlock()
 
 	if rt, ok := s.orgs.Load(subdomain); ok {
 		if err := stopLocked(ctx, rt); err != nil {
@@ -1115,7 +1130,7 @@ func (s *Service) deleteOrg(ctx context.Context, orgID, subdomain string) (err e
 	if s.onSleep != nil {
 		s.onSleep(subdomain)
 	}
-	if err := s.queries.DeleteOrganization(ctx, orgID); err != nil {
+	if err := s.queries.DeleteOrganization(ctx, org.ID); err != nil {
 		return err
 	}
 	s.logger.Info("deleted organization", "org", subdomain)

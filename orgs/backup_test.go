@@ -82,7 +82,7 @@ func TestBackup(t *testing.T) {
 
 	// headscale closes and reopens its database while Litestream keeps its
 	// own connection open.
-	if err := svc.sleepHeadscale(ctx, "acme"); err != nil {
+	if err := bySubdomain(t, svc, "acme").Sleep(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Ensure(ctx, "acme"); err != nil {

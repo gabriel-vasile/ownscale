@@ -258,7 +258,7 @@ func TestSetDERPSettings(t *testing.T) {
 			}
 
 			// A restart builds the same map from the stored settings.
-			if err := svc.restartHeadscale(t.Context(), "acme"); err != nil {
+			if err := bySubdomain(t, svc, "acme").Restart(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			if regions := derpRegions(t, svc, "acme"); !slices.Equal(regions, tt.wantRegions) {

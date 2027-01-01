@@ -1,6 +1,7 @@
 package orgs
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -169,5 +170,47 @@ func TestRenameFailureKeepsOldSubdomain(t *testing.T) {
 	}
 	if _, err := svc.Ensure(t.Context(), "acme"); err != nil {
 		t.Errorf("Ensure(old): %v", err)
+	}
+}
+
+// TestStaleOrgAfterRename verifies that requests which loaded an organization
+// before its rename act on it, and not on a new one with its old subdomain.
+func TestStaleOrgAfterRename(t *testing.T) {
+	tests := []struct {
+		name string
+		act  func(ctx context.Context, o *OrgService) error
+		// wantRunning and wantFiles are what's left of the renamed organization.
+		wantRunning, wantFiles bool
+	}{
+		{name: "Delete", act: func(ctx context.Context, o *OrgService) error { return o.Delete(ctx) }},
+		{name: "Sleep", act: func(ctx context.Context, o *OrgService) error { return o.Sleep(ctx) }, wantFiles: true},
+		{name: "Restart", act: func(ctx context.Context, o *OrgService) error { return o.Restart(ctx) }, wantFiles: true, wantRunning: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newRealService(t)
+			stale := createStarted(t, svc, "acme")
+			if err := svc.ForOrg(stale).Rename(t.Context(), "bravo"); err != nil {
+				t.Fatal(err)
+			}
+			createStarted(t, svc, "acme")
+			acme, _ := svc.running("acme")
+			bravo, _ := svc.running("bravo")
+
+			if err := tt.act(t.Context(), svc.ForOrg(stale)); err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+
+			if got, _ := svc.running("acme"); got != acme || !svc.hasFiles("acme") {
+				t.Error("the new organization on the old subdomain was affected")
+			}
+			got, running := svc.running("bravo")
+			if running != tt.wantRunning || got == bravo {
+				t.Errorf("renamed organization running = %v, same instance = %v, want %v, false", running, got == bravo, tt.wantRunning)
+			}
+			if files := svc.hasFiles("bravo"); files != tt.wantFiles {
+				t.Errorf("renamed organization has files = %v, want %v", files, tt.wantFiles)
+			}
+		})
 	}
 }
