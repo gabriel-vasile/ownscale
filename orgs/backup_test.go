@@ -75,7 +75,7 @@ func TestBackup(t *testing.T) {
 	if _, err := svc.Create(ctx, "acme"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Ensure(ctx, "acme"); err != nil {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); err != nil {
 		t.Fatal(err)
 	}
 	waitReplicated(t, replicaDir, DBFile("acme"))
@@ -85,7 +85,7 @@ func TestBackup(t *testing.T) {
 	if err := bySubdomain(t, svc, "acme").Sleep(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Ensure(ctx, "acme"); err != nil {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,13 +147,13 @@ func TestDelete(t *testing.T) {
 	svc.derpMap.Store(testDERPMap(1))
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 	var slept []string
-	svc.OnSleep(func(subdomain string) { slept = append(slept, subdomain) })
+	svc.OnSleep(func(orgID string) { slept = append(slept, orgID) })
 
 	org, err := svc.Create(ctx, "acme")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inst, ok := svc.running("acme")
+	inst, ok := svc.running(idOf(t, svc, "acme"))
 	if !ok {
 		t.Fatal("acme isn't running after Create")
 	}
@@ -167,8 +167,8 @@ func TestDelete(t *testing.T) {
 	default:
 		t.Error("headscale still running after Delete")
 	}
-	if !slices.Equal(slept, []string{"acme"}) {
-		t.Errorf("OnSleep calls = %v, want [acme]", slept)
+	if !slices.Equal(slept, []string{org.ID}) {
+		t.Errorf("OnSleep calls = %v, want [%s]", slept, org.ID)
 	}
 	if _, err := queries.GetOrganization(ctx, org.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("GetOrganization: err = %v, want sql.ErrNoRows", err)
@@ -181,7 +181,7 @@ func TestDelete(t *testing.T) {
 			t.Errorf("Stat(%s): err = %v, want it removed", dir, err)
 		}
 	}
-	if _, err := svc.Ensure(ctx, "acme"); !errors.Is(err, ErrNotRunning) {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("Ensure after Delete: err = %v, want ErrNotRunning", err)
 	}
 

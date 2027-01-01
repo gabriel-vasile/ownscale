@@ -195,12 +195,12 @@ func TestNodeCertChallenge(t *testing.T) {
 	fake := &fakeProvider{}
 	svc.certs = &nodeCerts{provider: fake, providerName: "rfc2136", zone: "example.com", queries: svc.queries}
 	org := createStarted(t, svc, "acme")
-	client, err := svc.Client("acme")
+	client, err := svc.Client(idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatalf("Client: %v", err)
 	}
 	authKey := newAuthKey(t, client)
-	port, _ := svc.LookupPort("acme")
+	port, _ := svc.LookupPort(idOf(t, svc, "acme"))
 
 	srv := &tsnet.Server{
 		Dir:        t.TempDir(),

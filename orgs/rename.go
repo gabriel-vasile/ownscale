@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
@@ -43,9 +43,19 @@ func redirectURIs(subdomain, baseDomain string) (string, error) {
 // server, ErrRenameLimit after MaxSubdomainChanges, ErrSubdomainTaken, or an
 // *InvalidSubdomainError.
 func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
-	defer derrors.Wrap(&err, "o.Rename(%q, %q)", o.subdomain, subdomain)
+	defer derrors.Wrap(&err, "o.Rename(%q, %q)", o.orgID, subdomain)
 
-	s, old, new := o.svc, o.subdomain, subdomain
+	s, new := o.svc, subdomain
+	// A canceled request must not leave the org stopped.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*startTimeout)
+	defer cancel()
+
+	org, unlock, err := s.lockOrg(ctx, o.orgID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	old := org.Subdomain
 	if new == old {
 		return nil
 	}
@@ -54,24 +64,6 @@ func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
 	}
 	if slices.Contains(s.cfg.FixedSubdomains, new) {
 		return ErrSubdomainTaken
-	}
-	// A canceled request must not leave the org stopped.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*startTimeout)
-	defer cancel()
-
-	// Sorted, so two renames between the same names can't deadlock.
-	locks := []string{old, new}
-	slices.Sort(locks)
-	for _, sub := range locks {
-		defer s.lockSubdomain(sub).mu.Unlock()
-	}
-
-	org, err := s.queries.GetOrganization(ctx, o.orgID)
-	if err != nil {
-		return err
-	}
-	if org.Subdomain != old {
-		return fmt.Errorf("organization's subdomain is %q", org.Subdomain)
 	}
 	if org.SubdomainChanges >= MaxSubdomainChanges {
 		return ErrRenameLimit
@@ -87,23 +79,22 @@ func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
 		return err
 	}
 
-	if err := s.forgetLocked(ctx, old); err != nil {
+	if err := s.forgetLocked(ctx, org.ID); err != nil {
 		return err
 	}
 	if err := s.backups.Remove(ctx, DBFile(old)); err != nil {
 		s.logger.Warn("remove backup of renamed organization", "org", old, "error", err)
 	}
 
-	sub := old
 	moveErr := s.moveOrg(ctx, org.ID, old, new)
 	if moveErr != nil {
 		s.logger.Error("rename organization", "org", old, "to", new, "error", moveErr)
 	} else {
-		sub = new
+		org.Subdomain = new
 		s.logger.Info("renamed organization", "org", old, "to", new)
 	}
 	// Ensure would start it too, but a failure is better seen now.
-	startErr := s.wakeLocked(ctx, sub)
+	startErr := s.wakeLocked(ctx, org)
 	if errors.Is(startErr, ErrAtCapacity) {
 		startErr = nil // another organization took the slot; it starts on next use
 	}
@@ -113,12 +104,12 @@ func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
 // checkNoMachinesLocked returns ErrHasMachines unless org's headscale, started
 // if asleep, has no nodes. Callers hold org's orgLock.
 func (s *Service) checkNoMachinesLocked(ctx context.Context, org sqlcgen.Organization) error {
-	if _, ok := s.running(org.Subdomain); !ok {
-		if err := s.wakeLocked(ctx, org.Subdomain); err != nil {
+	if _, ok := s.running(org.ID); !ok {
+		if err := s.wakeLocked(ctx, org); err != nil {
 			return err
 		}
 	}
-	inst, ok := s.running(org.Subdomain)
+	inst, ok := s.running(org.ID)
 	if !ok {
 		return ErrNotRunning
 	}
@@ -150,6 +141,9 @@ func (s *Service) moveOrg(ctx context.Context, orgID, old, new string) error {
 		OldSubdomain: old,
 		MaxChanges:   MaxSubdomainChanges,
 	})
+	if err != nil && strings.Contains(err.Error(), "organizations.subdomain") {
+		return ErrSubdomainTaken
+	}
 	if err != nil {
 		return err
 	}

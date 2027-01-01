@@ -368,10 +368,10 @@ func TestGroupsWhileAsleep(t *testing.T) {
 	}
 
 	mustCallSCIM(t, h, token, http.MethodPatch, "/Groups/"+id, patchPrefix+`{"op":"add","path":"members","value":`+scimMembersJSON(ana.ID)+`}]}`, http.StatusNoContent)
-	if got := h.orgs.Status(o.org.Subdomain); got != orgs.StatusSleeping {
+	if got := h.orgs.Status(o.org); got != orgs.StatusSleeping {
 		t.Errorf("status = %v, want it asleep", got)
 	}
-	client, err := h.orgs.Ensure(t.Context(), o.org.Subdomain)
+	client, err := h.orgs.Ensure(t.Context(), o.org.ID)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}

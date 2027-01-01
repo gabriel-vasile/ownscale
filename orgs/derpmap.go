@@ -159,24 +159,19 @@ func (s *Service) refreshDERPMap(ctx context.Context) error {
 
 	s.derpMap.Store(dm)
 	var errs []error
-	for subdomain := range s.orgs.Range {
-		errs = append(errs, s.refreshOrgDERPMap(ctx, subdomain))
+	for id, rt := range s.orgs.Range {
+		rt.mu.Lock()
+		errs = append(errs, s.pushDERPMapLocked(ctx, id, nil))
+		rt.mu.Unlock()
 	}
 	return errors.Join(errs...)
 }
 
-// refreshOrgDERPMap pushes subdomain's running instance, if any, the latest
-// DERP map of its current settings.
-func (s *Service) refreshOrgDERPMap(ctx context.Context, subdomain string) error {
-	defer s.lockSubdomain(subdomain).mu.Unlock()
-	return s.pushDERPMapLocked(ctx, subdomain, nil)
-}
-
-// pushDERPMapLocked pushes subdomain's running instance, if any, the DERP map
+// pushDERPMapLocked pushes orgID's running instance, if any, the DERP map
 // of settings d, or of its current settings if d is nil. Callers hold
-// subdomain's orgLock.
-func (s *Service) pushDERPMapLocked(ctx context.Context, subdomain string, d *DERPSettings) error {
-	inst, ok := s.running(subdomain)
+// orgID's orgLock.
+func (s *Service) pushDERPMapLocked(ctx context.Context, orgID string, d *DERPSettings) error {
+	inst, ok := s.running(orgID)
 	if !ok {
 		return nil
 	}
@@ -188,7 +183,7 @@ func (s *Service) pushDERPMapLocked(ctx context.Context, subdomain string, d *DE
 		return err
 	}
 	// GetDERPMap clones and shuffles the map for this instance.
-	instMap, err := derp.GetDERPMap(ctx, types.DERPConfig{DERPMap: dm}, subdomain)
+	instMap, err := derp.GetDERPMap(ctx, types.DERPConfig{DERPMap: dm}, orgID)
 	if err != nil {
 		return err
 	}

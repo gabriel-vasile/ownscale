@@ -179,7 +179,7 @@ func (h *Handlers) CreateFunnelRoute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := h.funnel.EnsureServer(r.Context(), org.Subdomain, client); err != nil {
+	if err := h.funnel.EnsureServer(r.Context(), org, client); err != nil {
 		h.logger.Error("create funnel route: start tsnet server", "subdomain", org.Subdomain, "error", err)
 		h.writeError(w, http.StatusBadGateway, "failed to start funnel server")
 		return

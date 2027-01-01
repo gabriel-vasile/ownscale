@@ -53,7 +53,7 @@ func TestMemoryAfterSleep(t *testing.T) {
 				orgs = append(orgs, svc.ForOrg(createStarted(t, svc, sub)))
 				continue
 			}
-			if _, err := svc.Ensure(t.Context(), sub); err != nil {
+			if _, err := svc.Ensure(t.Context(), idOf(t, svc, sub)); err != nil {
 				t.Fatalf("Ensure: %v", err)
 			}
 			org, err := svc.queries.GetOrganizationBySubdomain(t.Context(), sub)

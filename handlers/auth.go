@@ -90,7 +90,7 @@ func (h *Handlers) createNewUser(ctx context.Context, params sqlcgen.CreateUserP
 		}
 		params.OrganizationID = org.ID
 		params.Role = RoleOwner
-		user, err := h.insertUser(ctx, org.Subdomain, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
+		user, err := h.insertUser(ctx, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
 			return q.CreateUser(ctx, params)
 		})
 		if err != nil {
@@ -119,11 +119,7 @@ func (h *Handlers) createNewUser(ctx context.Context, params sqlcgen.CreateUserP
 	params.OrganizationID = inv.OrganizationID
 	params.Role = inv.Role
 
-	org, err := h.queries.GetOrganization(ctx, inv.OrganizationID)
-	if err != nil {
-		return sqlcgen.User{}, err
-	}
-	return h.insertUser(ctx, org.Subdomain, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
+	return h.insertUser(ctx, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
 		if err := h.checkPasskeyUsername(ctx, q, params); err != nil {
 			return sqlcgen.User{}, err
 		}
@@ -150,33 +146,28 @@ func (h *Handlers) createNewUser(ctx context.Context, params sqlcgen.CreateUserP
 // createJoiningUser creates a user in rule's organization, pending a
 // manager's approval.
 func (h *Handlers) createJoiningUser(ctx context.Context, params sqlcgen.CreateUserParams, rule sqlcgen.OrgJoinRule) (sqlcgen.User, error) {
-	org, err := h.queries.GetOrganization(ctx, rule.OrganizationID)
-	if err != nil {
-		return sqlcgen.User{}, err
-	}
-	params.OrganizationID = org.ID
+	params.OrganizationID = rule.OrganizationID
 	params.Role = rule.Role
 	params.PendingApproval = 1
-	return h.insertUser(ctx, org.Subdomain, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
+	return h.insertUser(ctx, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
 		return q.CreateUser(ctx, params)
 	})
 }
 
 // insertUser creates the headscale user of the user
-// params describes in subdomain's organization, then runs insert in a
+// params describes in params.OrganizationID, then runs insert in a
 // transaction with params.HeadscaleUserID set. The headscale user is
 // deleted again if insert fails.
 func (h *Handlers) insertUser(
 	ctx context.Context,
-	subdomain string,
 	params sqlcgen.CreateUserParams,
 	insert func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error),
 ) (sqlcgen.User, error) {
-	client, err := h.hs.Ensure(ctx, subdomain)
+	client, err := h.hs.Ensure(ctx, params.OrganizationID)
 	if err != nil {
 		return sqlcgen.User{}, fmt.Errorf("%w: %w", errHeadscaleUnavailable, err)
 	}
-	hsID, err := h.createHeadscaleUser(ctx, subdomain, client, params)
+	hsID, err := h.createHeadscaleUser(ctx, client, params)
 	if err != nil {
 		return sqlcgen.User{}, err
 	}
@@ -308,14 +299,9 @@ func (h *Handlers) existingUser(ctx context.Context, params sqlcgen.CreateUserPa
 // deleteUnusedHeadscaleUser deletes what is left of the deleted account u in
 // its organization. A failure mustn't keep the person from signing in.
 func (h *Handlers) deleteUnusedHeadscaleUser(ctx context.Context, u sqlcgen.User) {
-	org, err := h.queries.GetOrganization(ctx, u.OrganizationID)
+	client, err := h.hs.Ensure(ctx, u.OrganizationID)
 	if err != nil {
-		h.logger.Warn("delete unused headscale user", "error", err)
-		return
-	}
-	client, err := h.hs.Ensure(ctx, org.Subdomain)
-	if err != nil {
-		h.logger.Warn("delete unused headscale user", "subdomain", org.Subdomain, "error", err)
+		h.logger.Warn("delete unused headscale user", "org_id", u.OrganizationID, "error", err)
 		return
 	}
 	h.deleteHeadscaleUser(ctx, client, u.HeadscaleUserID)

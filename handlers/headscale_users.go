@@ -77,7 +77,7 @@ func uniqueHeadscaleName(candidate, provider, userID string, existing []hscl.Use
 // provider reported. headscale refuses an email another user has, so such
 // a user, e.g. one spoofing a member's email, gets none. A user whose
 // identity can't be set is deleted again.
-func (h *Handlers) createHeadscaleUser(ctx context.Context, subdomain string, client *hscl.Client, params sqlcgen.CreateUserParams) (string, error) {
+func (h *Handlers) createHeadscaleUser(ctx context.Context, client *hscl.Client, params sqlcgen.CreateUserParams) (string, error) {
 	hsUsers, err := client.ListUsers(ctx)
 	if err != nil {
 		return "", err
@@ -97,7 +97,7 @@ func (h *Handlers) createHeadscaleUser(ctx context.Context, subdomain string, cl
 	if err != nil {
 		return "", err
 	}
-	if err := h.orgs.SetOIDCIdentity(ctx, subdomain, created.ID, params.ID); err != nil {
+	if err := h.orgs.SetOIDCIdentity(ctx, params.OrganizationID, created.ID, params.ID); err != nil {
 		h.deleteHeadscaleUser(ctx, client, created.ID)
 		return "", err
 	}

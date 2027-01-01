@@ -325,7 +325,7 @@ func (s scimUsers) create(ctx context.Context, d scimDirectory, attributes scim.
 	if n >= scimMaxUsers {
 		return sqlcgen.User{}, scimerrors.ScimError{Status: http.StatusForbidden, Detail: "too many users"}
 	}
-	return s.h.insertUser(ctx, d.org.Subdomain, sqlcgen.CreateUserParams{
+	return s.h.insertUser(ctx, sqlcgen.CreateUserParams{
 		ID:             xid.New().String(),
 		OrganizationID: d.org.ID,
 		Role:           RoleMember,

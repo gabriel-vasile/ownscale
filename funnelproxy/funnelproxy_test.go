@@ -73,15 +73,20 @@ type fakeQueries struct {
 	err    error
 }
 
-func (f *fakeQueries) GetFunnelRouteBySubdomainAndLabel(_ context.Context, arg sqlcgen.GetFunnelRouteBySubdomainAndLabelParams) (sqlcgen.FunnelRoute, error) {
+func (f *fakeQueries) GetFunnelRouteBySubdomainAndLabel(_ context.Context, arg sqlcgen.GetFunnelRouteBySubdomainAndLabelParams) (sqlcgen.GetFunnelRouteBySubdomainAndLabelRow, error) {
 	if f.err != nil {
-		return sqlcgen.FunnelRoute{}, f.err
+		return sqlcgen.GetFunnelRouteBySubdomainAndLabelRow{}, f.err
 	}
 	route, ok := f.routes[arg.Subdomain+"/"+arg.Label]
 	if !ok {
-		return sqlcgen.FunnelRoute{}, sql.ErrNoRows
+		return sqlcgen.GetFunnelRouteBySubdomainAndLabelRow{}, sql.ErrNoRows
 	}
-	return route, nil
+	return sqlcgen.GetFunnelRouteBySubdomainAndLabelRow{FunnelRoute: route, Organization: testOrg(arg.Subdomain)}, nil
+}
+
+// testOrg returns an organization whose ID equals its subdomain.
+func testOrg(subdomain string) sqlcgen.Organization {
+	return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain}
 }
 
 // fakeOrgs is an Orgs test double; every organization's headscale runs on
@@ -429,7 +434,7 @@ func TestGetOrCreateServerConcurrentDedup(t *testing.T) {
 	for i := range concurrency {
 		go func() {
 			defer wg.Done()
-			_, err := pool.getOrCreateServer(ctx, "acme", client)
+			_, err := pool.getOrCreateServer(ctx, testOrg("acme"), client)
 			errs[i] = err
 		}()
 	}
@@ -462,7 +467,7 @@ func TestGetOrCreateServerUpTimeout(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	_, err := pool.getOrCreateServer(ctx, "bbbb", client)
+	_, err := pool.getOrCreateServer(ctx, testOrg("bbbb"), client)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -511,7 +516,7 @@ func TestForget(t *testing.T) {
 
 	pool := NewPool(&fakeQueries{}, &fakeOrgs{}, testConfig(t, 1<<20), slog.New(slog.DiscardHandler))
 	for _, sub := range []string{"aaaa", "bbbb"} {
-		srv := &tsnet.Server{Dir: pool.stateDir(sub), ControlURL: control.URL, AuthKey: "tskey-test", Hostname: "forget-test"}
+		srv := &tsnet.Server{Dir: pool.stateDir(testOrg(sub)), ControlURL: control.URL, AuthKey: "tskey-test", Hostname: "forget-test"}
 		if err := srv.Start(); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
@@ -519,23 +524,23 @@ func TestForget(t *testing.T) {
 		pool.servers[sub] = newTunnel(srv)
 	}
 
-	if err := pool.Forget("aaaa"); err != nil {
+	if err := pool.Forget(testOrg("aaaa")); err != nil {
 		t.Fatalf("Forget(aaaa): %v", err)
 	}
-	if err := pool.Forget("unknown"); err != nil {
+	if err := pool.Forget(testOrg("unknown")); err != nil {
 		t.Errorf("Forget(unknown): %v", err)
 	}
 
 	if _, ok := pool.servers["aaaa"]; ok {
 		t.Error("aaaa still cached after Forget")
 	}
-	if _, err := os.Stat(pool.stateDir("aaaa")); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(pool.stateDir(testOrg("aaaa"))); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("aaaa state dir still exists after Forget: %v", err)
 	}
 	if _, ok := pool.servers["bbbb"]; !ok {
 		t.Error("bbbb was forgotten, want it left alone")
 	}
-	if _, err := os.Stat(pool.stateDir("bbbb")); err != nil {
+	if _, err := os.Stat(pool.stateDir(testOrg("bbbb"))); err != nil {
 		t.Errorf("bbbb state dir: %v", err)
 	}
 }

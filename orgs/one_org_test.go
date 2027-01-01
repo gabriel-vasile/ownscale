@@ -26,7 +26,7 @@ func newTestOrgService(t *testing.T) (*Service, *OrgService) {
 // assertStatus fails t unless svc reports status want for "acme".
 func assertStatus(t *testing.T, svc *Service, want string) {
 	t.Helper()
-	if got := svc.Status("acme"); got != want {
+	if got := svc.Status(orgOf(t, svc, "acme")); got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 }
@@ -187,8 +187,8 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 		return create(ctx, p)
 	}
 	org := createStarted(t, svc, "acme")
-	port, _ := svc.LookupPort("acme")
-	first, _ := svc.running("acme")
+	port, _ := svc.LookupPort(idOf(t, svc, "acme"))
+	first, _ := svc.running(idOf(t, svc, "acme"))
 
 	o := svc.ForOrg(org)
 	if err := o.SetDNSSettings(t.Context(), DNSConfig{
@@ -199,15 +199,15 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 	}
 	assertStatus(t, svc, StatusActive)
 
-	second, _ := svc.running("acme")
+	second, _ := svc.running(idOf(t, svc, "acme"))
 	if second == first {
 		t.Fatal("headscale instance was not replaced")
 	}
 	<-first.exited
-	if p, _ := svc.LookupPort("acme"); p != port {
+	if p, _ := svc.LookupPort(idOf(t, svc, "acme")); p != port {
 		t.Errorf("port after restart = %d, want %d", p, port)
 	}
-	client, err := svc.Client("acme")
+	client, err := svc.Client(idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatalf("Client: %v", err)
 	}

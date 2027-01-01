@@ -19,7 +19,7 @@ func TestSleepAndWake(t *testing.T) {
 		{
 			name: "Wake",
 			wake: func(t *testing.T, svc *Service) {
-				if _, err := svc.Ensure(t.Context(), "acme"); err != nil {
+				if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); err != nil {
 					t.Fatalf("Ensure: %v", err)
 				}
 			},
@@ -27,7 +27,7 @@ func TestSleepAndWake(t *testing.T) {
 		{
 			name: "DialOrg",
 			wake: func(t *testing.T, svc *Service) {
-				conn, err := svc.DialOrg(t.Context(), "acme")
+				conn, err := svc.DialOrg(t.Context(), idOf(t, svc, "acme"))
 				if err != nil {
 					t.Fatalf("DialOrg: %v", err)
 				}
@@ -39,11 +39,11 @@ func TestSleepAndWake(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newRealService(t)
 			var slept []string
-			svc.OnSleep(func(subdomain string) { slept = append(slept, subdomain) })
+			svc.OnSleep(func(orgID string) { slept = append(slept, orgID) })
 			org := createStarted(t, svc, "acme")
-			port, _ := svc.LookupPort("acme")
+			port, _ := svc.LookupPort(idOf(t, svc, "acme"))
 
-			conn, err := svc.DialOrg(t.Context(), "acme")
+			conn, err := svc.DialOrg(t.Context(), idOf(t, svc, "acme"))
 			if err != nil {
 				t.Fatalf("DialOrg: %v", err)
 			}
@@ -57,11 +57,11 @@ func TestSleepAndWake(t *testing.T) {
 			if err := orgSvc.Sleep(t.Context()); err != nil {
 				t.Fatalf("second Sleep: %v", err)
 			}
-			if got := svc.Status("acme"); got != StatusSleeping {
+			if got := svc.Status(orgOf(t, svc, "acme")); got != StatusSleeping {
 				t.Errorf("Status after Sleep = %q, want %q", got, StatusSleeping)
 			}
-			if len(slept) != 1 || slept[0] != "acme" {
-				t.Errorf("OnSleep calls = %v, want [acme]", slept)
+			if len(slept) != 1 || slept[0] != org.ID {
+				t.Errorf("OnSleep calls = %v, want [%s]", slept, org.ID)
 			}
 			_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 			if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
@@ -70,13 +70,13 @@ func TestSleepAndWake(t *testing.T) {
 
 			tt.wake(t, svc)
 
-			if got := svc.Status("acme"); got != StatusActive {
+			if got := svc.Status(orgOf(t, svc, "acme")); got != StatusActive {
 				t.Errorf("Status after waking = %q, want %q", got, StatusActive)
 			}
-			if got, _ := svc.LookupPort("acme"); got != port {
+			if got, _ := svc.LookupPort(idOf(t, svc, "acme")); got != port {
 				t.Errorf("port after waking = %d, want %d", got, port)
 			}
-			client, err := svc.Client("acme")
+			client, err := svc.Client(idOf(t, svc, "acme"))
 			if err != nil {
 				t.Fatalf("Client: %v", err)
 			}
@@ -99,19 +99,19 @@ func TestSleepIdle(t *testing.T) {
 		{
 			name: "idle",
 			setup: func(t *testing.T, svc *Service) {
-				rt := serving(svc, "acme", 1, false)
+				rt := serving(t, svc, "acme", 1, false)
 				rt.lastActivity.Store(time.Now().Add(-2 * time.Hour).UnixNano())
 			},
 			wantSleep: true,
 		},
 		{
 			name:  "recently used",
-			setup: func(t *testing.T, svc *Service) { serving(svc, "acme", 1, false) },
+			setup: func(t *testing.T, svc *Service) { serving(t, svc, "acme", 1, false) },
 		},
 		{
 			name: "open connection",
 			setup: func(t *testing.T, svc *Service) {
-				rt := serving(svc, "acme", 1, false)
+				rt := serving(t, svc, "acme", 1, false)
 				c1, c2 := net.Pipe()
 				t.Cleanup(func() { c1.Close(); c2.Close() })
 				rt.track(c1)
@@ -135,7 +135,7 @@ func TestSleepIdle(t *testing.T) {
 			if slept != tt.wantSleep {
 				t.Errorf("slept = %v, want %v", slept, tt.wantSleep)
 			}
-			if _, running := svc.running("acme"); running == tt.wantSleep {
+			if _, running := svc.running(idOf(t, svc, "acme")); running == tt.wantSleep {
 				t.Errorf("running = %v, want %v", running, !tt.wantSleep)
 			}
 		})
@@ -151,7 +151,7 @@ func TestRunSleeper(t *testing.T) {
 	if _, err := svc.Create(t.Context(), "acme"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	serving(svc, "acme", 1, false)
+	serving(t, svc, "acme", 1, false)
 	slept := make(chan struct{}, 1)
 	svc.OnSleep(func(string) { slept <- struct{}{} })
 
@@ -166,7 +166,7 @@ func TestRunSleeper(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("org not put to sleep")
 	}
-	if got := svc.Status("acme"); got != StatusSleeping {
+	if got := svc.Status(orgOf(t, svc, "acme")); got != StatusSleeping {
 		t.Errorf("Status = %q, want %q", got, StatusSleeping)
 	}
 	cancel()
@@ -183,10 +183,10 @@ func TestWakeIgnoresCanceledRequest(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := svc.Ensure(ctx, "acme"); err != nil {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); err != nil {
 		t.Fatalf("Wake with canceled ctx: %v", err)
 	}
-	if got := svc.Status("acme"); got != StatusActive {
+	if got := svc.Status(orgOf(t, svc, "acme")); got != StatusActive {
 		t.Errorf("Status = %q, want %q", got, StatusActive)
 	}
 }
@@ -196,10 +196,10 @@ func TestWakeIgnoresCanceledRequest(t *testing.T) {
 func TestSleepIdleSkipsOrgUsedMeanwhile(t *testing.T) {
 	svc := newTestService(t)
 	createStarted(t, svc, "acme")
-	rt := serving(svc, "acme", 1, false)
+	rt := serving(t, svc, "acme", 1, false)
 	rt.lastActivity.Store(0)
 
-	held := svc.lockSubdomain("acme")
+	rt.mu.Lock()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -210,10 +210,10 @@ func TestSleepIdleSkipsOrgUsedMeanwhile(t *testing.T) {
 	conn, peer := net.Pipe()
 	defer peer.Close()
 	rt.track(conn)
-	held.mu.Unlock()
+	rt.mu.Unlock()
 	<-done
 
-	if _, ok := svc.running("acme"); !ok {
+	if _, ok := svc.running(idOf(t, svc, "acme")); !ok {
 		t.Error("an organization with an open connection was put to sleep")
 	}
 }

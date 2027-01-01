@@ -63,7 +63,7 @@ func TestTakesOverPolicy(t *testing.T) {
 	const policy = `{"acls": [] /* mine */}`
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	inst, _ := svc.running("acme")
+	inst, _ := svc.running(idOf(t, svc, "acme"))
 	if err := inst.client.SetPolicy(t.Context(), policy); err != nil {
 		t.Fatalf("SetPolicy: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestSyncPolicyAfterRename(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inst, ok := svc.running(tt.subdomain)
+			inst, ok := svc.running(idOf(t, svc, tt.subdomain))
 			if !ok {
 				t.Fatal("not running")
 			}

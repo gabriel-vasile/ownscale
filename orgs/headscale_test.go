@@ -142,7 +142,7 @@ func TestEnsureNoiseKey(t *testing.T) {
 				}
 			}
 
-			err := svc.ensureNoiseKey(t.Context(), org.ID, "acme")
+			err := svc.ensureNoiseKey(t.Context(), org)
 			if tt.wantFail {
 				if err == nil {
 					t.Fatal("ensureNoiseKey: want error, got nil")
@@ -185,7 +185,7 @@ func TestEnsureNoiseKey(t *testing.T) {
 func TestNoiseKeySurvivesLostFile(t *testing.T) {
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	first, _ := svc.running("acme")
+	first, _ := svc.running(idOf(t, svc, "acme"))
 	want := first.app.NoisePublicKey()
 
 	if err := os.Remove(noisePath(svc.cfg.DataDir, "acme")); err != nil {
@@ -195,7 +195,7 @@ func TestNoiseKeySurvivesLostFile(t *testing.T) {
 		t.Fatalf("Restart: %v", err)
 	}
 
-	second, _ := svc.running("acme")
+	second, _ := svc.running(idOf(t, svc, "acme"))
 	if got := second.app.NoisePublicKey(); got != want {
 		t.Errorf("noise key after restart = %v, want %v", got, want)
 	}
@@ -205,7 +205,7 @@ func TestNoiseKeySurvivesLostFile(t *testing.T) {
 func TestDeviceKeyExpiry(t *testing.T) {
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	client, err := svc.Client("acme")
+	client, err := svc.Client(idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatal(err)
 	}

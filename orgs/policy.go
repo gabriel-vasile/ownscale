@@ -91,7 +91,7 @@ func (s *Service) CheckPolicy(ctx context.Context, org sqlcgen.Organization, sou
 }
 
 func (s *Service) checkPolicy(ctx context.Context, org sqlcgen.Organization, source string, runTests bool) error {
-	inst, ok := s.running(org.Subdomain)
+	inst, ok := s.running(org.ID)
 	if !ok {
 		return ErrNotRunning
 	}
@@ -156,7 +156,7 @@ func (s *Service) SyncPolicy(ctx context.Context, org sqlcgen.Organization) {
 // syncPolicyLocked applies org's policy to its headscale, if that runs.
 // Callers hold the orgLock.
 func (s *Service) syncPolicyLocked(ctx context.Context, org sqlcgen.Organization) error {
-	inst, ok := s.running(org.Subdomain)
+	inst, ok := s.running(org.ID)
 	if !ok {
 		return nil
 	}

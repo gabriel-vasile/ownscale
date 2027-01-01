@@ -31,7 +31,7 @@ import (
 // by *orgs.Service.
 type headscaleClients interface {
 	// Ensure returns the client, starting the instance first if needed.
-	Ensure(ctx context.Context, subdomain string) (*hscl.Client, error)
+	Ensure(ctx context.Context, orgID string) (*hscl.Client, error)
 }
 
 type Handlers struct {
@@ -206,15 +206,15 @@ func (h *Handlers) ServeLanding(w http.ResponseWriter, r *http.Request) {
 	h.landing.ServeHTTP(w, r)
 }
 
-// AllowClient returns orgs.ErrClientLimit if the client in ctx uses too many
-// organizations (see orgs.Service.AllowClient).
-func (h *Handlers) AllowClient(ctx context.Context, subdomain string) error {
-	return h.orgs.AllowClient(ctx, subdomain)
+// ResolveOrg returns the ID of the organization with subdomain, for the client
+// in ctx to use (see orgs.Service.Resolve).
+func (h *Handlers) ResolveOrg(ctx context.Context, subdomain string) (string, error) {
+	return h.orgs.Resolve(ctx, subdomain)
 }
 
-// DialOrg connects to subdomain's in-process headscale instance.
-func (h *Handlers) DialOrg(ctx context.Context, subdomain string) (net.Conn, error) {
-	return h.orgs.DialOrg(ctx, subdomain)
+// DialOrg connects to orgID's in-process headscale instance.
+func (h *Handlers) DialOrg(ctx context.Context, orgID string) (net.Conn, error) {
+	return h.orgs.DialOrg(ctx, orgID)
 }
 
 // Start backs up organizations' databases, then runs
@@ -260,7 +260,7 @@ func (h *Handlers) toOrganizationResponse(org sqlcgen.Organization) organization
 	return organizationResponse{
 		Domain:    org.Subdomain + "." + h.baseDomain,
 		CreatedAt: org.CreatedAt,
-		Status:    h.orgs.Status(org.Subdomain),
+		Status:    h.orgs.Status(org),
 	}
 }
 

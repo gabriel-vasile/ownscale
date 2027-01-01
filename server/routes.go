@@ -145,7 +145,7 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 	// Org subdomains, dex and funnels are same-site with the console, so
 	// SameSite cookies alone don't stop CSRF.
 	console := http.NewCrossOriginProtection().Handler(mux)
-	orgHeadscale := newOrgProxy(baseDomain, h.DialOrg, logger)
+	orgHeadscale := newOrgProxy(baseDomain, h.ResolveOrg, h.DialOrg, logger)
 	hsts := !h.Development()
 	noIndex := h.NoIndex()
 
@@ -160,13 +160,6 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 		}
 		switch route.kind {
 		case hostOrg:
-			// Checked per request, as pooled connections to an awake org
-			// don't dial again.
-			if err := h.AllowClient(r.Context(), route.subdomain); err != nil {
-				http.Error(w, err.Error(), http.StatusTooManyRequests)
-				countResponse(hostOrg.String(), http.StatusTooManyRequests)
-				return
-			}
 			// Headscale's own responses; orgProxy logs at debug level.
 			orgHeadscale.serve(w, r, route.subdomain)
 			return

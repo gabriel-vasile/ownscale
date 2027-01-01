@@ -38,7 +38,7 @@ func TestSleepingOrganizationWakes(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body)
 			}
-			if got := h.orgs.Status(org.Subdomain); got != orgs.StatusActive {
+			if got := h.orgs.Status(org); got != orgs.StatusActive {
 				t.Errorf("Status = %q, want %q", got, orgs.StatusActive)
 			}
 		})

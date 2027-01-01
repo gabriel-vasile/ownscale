@@ -44,13 +44,13 @@ type Service struct {
 	logger  *slog.Logger
 	backups *backup.Replicator
 
-	// orgs holds the in-memory state of each subdomain. Use runtime or
-	// lockSubdomain to get one that may not exist yet.
+	// orgs holds the in-memory state of each organization ID. Use runtime or
+	// lockOrg to get one that may not exist yet.
 	orgs utils.Map[string, *orgRuntime]
 	// derpMap is the last Tailscale DERP map RunDERPMapUpdater fetched.
 	derpMap atomic.Pointer[tailcfg.DERPMap]
 	// onSleep, if set, runs once an org's headscale was put to sleep.
-	onSleep func(subdomain string)
+	onSleep func(orgID string)
 
 	// idleTimeout and sweepInterval are overridden in tests.
 	idleTimeout   time.Duration
@@ -122,24 +122,23 @@ func (s *Service) tailnetDomain(label string) string {
 
 // OnSleep sets f to run each time an organization's headscale is put to
 // sleep. It must be set before the Service is used.
-func (s *Service) OnSleep(f func(subdomain string)) {
+func (s *Service) OnSleep(f func(orgID string)) {
 	s.onSleep = f
 }
 
 // ForOrg instantiates an OrgService for the given organization.
 func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 	return &OrgService{
-		svc:       s,
-		orgID:     org.ID,
-		subdomain: org.Subdomain,
-		domain:    s.tailnetDomain(org.TailnetLabel),
+		svc:    s,
+		orgID:  org.ID,
+		domain: s.tailnetDomain(org.TailnetLabel),
 	}
 }
 
-// hasDatabase reports whether subdomain's headscale database exists, which
+// hasDatabase reports whether org's headscale database exists, which
 // its headscale created when it first started.
-func (s *Service) hasDatabase(subdomain string) bool {
-	_, err := os.Stat(sqlitePath(s.cfg.DataDir, subdomain))
+func (s *Service) hasDatabase(org sqlcgen.Organization) bool {
+	_, err := os.Stat(sqlitePath(s.cfg.DataDir, org.Subdomain))
 	return err == nil
 }
 
@@ -165,43 +164,38 @@ var (
 	// would exceed config.Config.MaxAwakeOrgs and every awake one is in use.
 	ErrAtCapacity = fmt.Errorf("%w: too many organizations awake", ErrNotRunning)
 
-	// ErrUnknownOrg is returned for a subdomain no organization has.
+	// ErrUnknownOrg is returned for an ID or subdomain no organization has.
 	ErrUnknownOrg = fmt.Errorf("%w: no such organization", ErrNotRunning)
 
 	errClosed = fmt.Errorf("%w: shutting down", ErrNotRunning)
 )
 
-// loadConfig returns subdomain's organization and its stored headscale
-// config.
-func (s *Service) loadConfig(ctx context.Context, subdomain string) (sqlcgen.Organization, *HeadscaleConfig, error) {
-	org, err := s.queries.GetOrganizationBySubdomain(ctx, subdomain)
-	if err != nil {
-		return sqlcgen.Organization{}, nil, err
-	}
+// loadConfig returns org's stored headscale config.
+func (s *Service) loadConfig(ctx context.Context, org sqlcgen.Organization) (*HeadscaleConfig, error) {
 	cfgRow, err := s.queries.GetOrgConfig(ctx, sqlcgen.GetOrgConfigParams{
 		OrganizationID: org.ID,
 		Path:           HeadscaleConfigKey,
 	})
 	if err != nil {
-		return sqlcgen.Organization{}, nil, err
+		return nil, err
 	}
 	hsCfg, err := parseHeadscaleConfig(cfgRow.Content)
 	if err != nil {
-		return sqlcgen.Organization{}, nil, err
+		return nil, err
 	}
 	hsCfg.DNS.BaseDomain = s.tailnetDomain(org.TailnetLabel)
-	return org, hsCfg, nil
+	return hsCfg, nil
 }
 
-// SetOIDCIdentity gives subdomain's headscale user headscaleUserID the OIDC
+// SetOIDCIdentity gives orgID's headscale user headscaleUserID the OIDC
 // identity headscale derives from an ownscale login of the user subject,
 // so that person's OIDC logins through headscale land on that user, as
 // headscale only matches existing users by this identity. It returns
 // ErrIdentityTaken if another headscale user already has the identity.
-func (s *Service) SetOIDCIdentity(ctx context.Context, subdomain, headscaleUserID, subject string) (err error) {
-	defer derrors.Wrap(&err, "s.SetOIDCIdentity(%q, %q)", subdomain, headscaleUserID)
+func (s *Service) SetOIDCIdentity(ctx context.Context, orgID, headscaleUserID, subject string) (err error) {
+	defer derrors.Wrap(&err, "s.SetOIDCIdentity(%q, %q)", orgID, headscaleUserID)
 
-	inst, ok := s.running(subdomain)
+	inst, ok := s.running(orgID)
 	if !ok {
 		return ErrNotRunning
 	}
@@ -298,7 +292,8 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 	if err := ValidateSubdomain(subdomain); err != nil {
 		return sqlcgen.Organization{}, err
 	}
-	if err := s.AllowClient(ctx, subdomain); err != nil {
+	orgID := xid.New().String()
+	if err := s.AllowClient(ctx, orgID); err != nil {
 		return sqlcgen.Organization{}, err
 	}
 	// A new org must not inherit a deleted org's headscale database.
@@ -351,7 +346,7 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 		if !errors.Is(err, sql.ErrNoRows) {
 			return sqlcgen.Organization{}, err
 		}
-		org, err = s.insertOrganization(ctx, subdomain, label, clientID, string(clientSecretHash), redirectURIsJSON, hsConfig)
+		org, err = s.insertOrganization(ctx, orgID, subdomain, label, clientID, string(clientSecretHash), redirectURIsJSON, hsConfig)
 		if err != nil && strings.Contains(err.Error(), "organizations.tailnet_label") && attempt < maxLabelAttempts {
 			continue
 		}
@@ -361,17 +356,20 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 		break
 	}
 
-	defer s.lockSubdomain(subdomain).mu.Unlock()
+	rt := s.runtime(org.ID)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeout)
 	defer cancel()
 	// The stored config, as Ensure would start it with.
-	_, startCfg, err := s.loadConfig(ctx, subdomain)
+	startCfg, err := s.loadConfig(ctx, org)
 	if err == nil {
-		if err = s.admit(ctx, subdomain); err == nil {
-			err = s.startLocked(ctx, org.ID, subdomain, startCfg)
+		if err = s.admit(ctx, org); err == nil {
+			err = s.startLocked(ctx, org, startCfg)
 		}
 	}
 	if err != nil {
+		s.orgs.Delete(org.ID)
 		if delErr := s.queries.DeleteOrganization(ctx, org.ID); delErr != nil {
 			s.logger.Error("delete organization whose headscale didn't start", "subdomain", subdomain, "error", delErr)
 		} else if rmErr := s.removeFiles(ctx, subdomain); rmErr != nil {
@@ -392,7 +390,7 @@ func newTailnetLabel() string {
 
 func (s *Service) insertOrganization(
 	ctx context.Context,
-	subdomain, tailnetLabel, clientID string,
+	orgID, subdomain, tailnetLabel, clientID string,
 	clientSecretHash, redirectURIsJSON, hsConfig string) (_ sqlcgen.Organization, err error) {
 	txQueries, commit, rollback, err := s.queries.StartTx(ctx)
 	if err != nil {
@@ -414,7 +412,7 @@ func (s *Service) insertOrganization(
 	}
 
 	org, err := txQueries.CreateOrganization(ctx, sqlcgen.CreateOrganizationParams{
-		ID:           xid.New().String(),
+		ID:           orgID,
 		Subdomain:    subdomain,
 		TailnetLabel: tailnetLabel,
 	})
@@ -470,7 +468,7 @@ func (s *Service) BackUpAll(ctx context.Context) (err error) {
 	}
 	var errs []error
 	for _, org := range orgs {
-		if s.hasDatabase(org.Subdomain) {
+		if s.hasDatabase(org) {
 			errs = append(errs, s.backups.Add(DBFile(org.Subdomain)))
 		}
 	}

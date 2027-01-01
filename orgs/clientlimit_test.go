@@ -3,8 +3,11 @@ package orgs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/gabriel-vasile/ownscale/db/dbtest"
 )
 
 func TestClientLimiter(t *testing.T) {
@@ -102,7 +105,7 @@ func TestAllowClient(t *testing.T) {
 			}
 			var err error
 			for _, sub := range tt.subs {
-				err = svc.AllowClient(ctx, sub)
+				err = svc.AllowClient(ctx, idOf(t, svc, sub))
 			}
 			if got := errors.Is(err, ErrClientLimit); got != tt.wantErr {
 				t.Errorf("last err = %v, want ErrClientLimit: %v", err, tt.wantErr)
@@ -113,13 +116,13 @@ func TestAllowClient(t *testing.T) {
 	t.Run("ipv6 addresses of one /64 share the cap", func(t *testing.T) {
 		svc := newTestService(t)
 		svc.cfg.MaxOrgsPerIP = 1
-		if err := svc.AllowClient(WithClient(t.Context(), "[2001:db8::1]:0"), "aaaa"); err != nil {
+		if err := svc.AllowClient(WithClient(t.Context(), "[2001:db8::1]:0"), idOf(t, svc, "aaaa")); err != nil {
 			t.Fatal(err)
 		}
-		if err := svc.AllowClient(WithClient(t.Context(), "[2001:db8::2]:0"), "bbbb"); !errors.Is(err, ErrClientLimit) {
+		if err := svc.AllowClient(WithClient(t.Context(), "[2001:db8::2]:0"), idOf(t, svc, "bbbb")); !errors.Is(err, ErrClientLimit) {
 			t.Errorf("err = %v, want ErrClientLimit", err)
 		}
-		if err := svc.AllowClient(WithClient(t.Context(), "[2001:db9::1]:0"), "bbbb"); err != nil {
+		if err := svc.AllowClient(WithClient(t.Context(), "[2001:db9::1]:0"), idOf(t, svc, "bbbb")); err != nil {
 			t.Errorf("other /64: err = %v", err)
 		}
 	})
@@ -138,16 +141,51 @@ func TestClientLimitOnWake(t *testing.T) {
 	svc.cfg.MaxOrgsPerIP = 1
 	ctx := WithClient(t.Context(), "192.0.2.1:0")
 
-	if _, err := svc.Ensure(ctx, "aaaa"); err != nil && !errors.Is(err, ErrNotRunning) {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "aaaa")); err != nil && !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("Ensure(aaaa): %v", err)
 	}
-	if _, err := svc.Ensure(ctx, "bbbb"); !errors.Is(err, ErrClientLimit) {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "bbbb")); !errors.Is(err, ErrClientLimit) {
 		t.Errorf("Ensure(bbbb) = %v, want ErrClientLimit", err)
 	}
 	if _, err := svc.Create(ctx, "cccc"); !errors.Is(err, ErrClientLimit) {
 		t.Errorf("Create(cccc) = %v, want ErrClientLimit", err)
 	}
-	if _, err := svc.Ensure(t.Context(), "bbbb"); errors.Is(err, ErrClientLimit) {
+	if _, err := svc.Ensure(t.Context(), idOf(t, svc, "bbbb")); errors.Is(err, ErrClientLimit) {
 		t.Errorf("Ensure(bbbb) without a client = %v", err)
+	}
+}
+
+func TestResolve(t *testing.T) {
+	svc := newTestService(t)
+	svc.cfg.MaxOrgsPerIP = 1
+	org := dbtest.CreateOrg(t, svc.queries.Queries, "acme")
+
+	tests := []struct {
+		name string
+		subs []string // resolved in turn by one client
+		// wantID and wantErr are the last one's results.
+		wantID  string
+		wantErr error
+	}{
+		{name: "known", subs: []string{"acme"}, wantID: org.ID},
+		{name: "unknown", subs: []string{"nope"}, wantErr: ErrUnknownOrg},
+		{name: "known over the cap", subs: []string{"nope", "acme"}, wantErr: ErrClientLimit},
+		{name: "unknown over the cap", subs: []string{"acme", "nope"}, wantErr: ErrClientLimit},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := WithClient(t.Context(), fmt.Sprintf("192.0.2.%d:0", i+1))
+			var id string
+			var err error
+			for _, sub := range tt.subs {
+				id, err = svc.Resolve(ctx, sub)
+			}
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if err == nil && id != tt.wantID {
+				t.Errorf("ID = %q, want %q", id, tt.wantID)
+			}
+		})
 	}
 }

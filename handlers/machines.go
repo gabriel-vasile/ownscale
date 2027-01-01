@@ -500,7 +500,7 @@ func (h *Handlers) DeleteMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isFunnelMachine {
-		if err := h.funnel.Forget(org.Subdomain); err != nil {
+		if err := h.funnel.Forget(org); err != nil {
 			h.serverError(w, r, err)
 			return
 		}

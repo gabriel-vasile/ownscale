@@ -35,10 +35,10 @@ const noiseKeyConfigKey = "noise_private.key"
 
 // ensureNoiseKey dumps the key from database to filesystem, or creates it if
 // it does not exist in the database.
-func (s *Service) ensureNoiseKey(ctx context.Context, orgID, subdomain string) (err error) {
-	defer derrors.Wrap(&err, "s.ensureNoiseKey(%q)", subdomain)
+func (s *Service) ensureNoiseKey(ctx context.Context, org sqlcgen.Organization) (err error) {
+	defer derrors.Wrap(&err, "s.ensureNoiseKey(%q)", org.ID)
 
-	path := noisePath(s.cfg.DataDir, subdomain)
+	path := noisePath(s.cfg.DataDir, org.Subdomain)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func (s *Service) ensureNoiseKey(ctx context.Context, orgID, subdomain string) (
 	fileKey := strings.TrimSpace(string(file))
 
 	row, err := s.queries.GetOrgConfig(ctx, sqlcgen.GetOrgConfigParams{
-		OrganizationID: orgID,
+		OrganizationID: org.ID,
 		Path:           noiseKeyConfigKey,
 	})
 	switch {
@@ -58,7 +58,7 @@ func (s *Service) ensureNoiseKey(ctx context.Context, orgID, subdomain string) (
 			return nil
 		}
 		if fileKey != "" {
-			s.logger.Warn("noise key file differs from the stored key, restoring the stored one", "subdomain", subdomain)
+			s.logger.Warn("noise key file differs from the stored key, restoring the stored one", "subdomain", org.Subdomain)
 		}
 		return os.WriteFile(path, []byte(row.Content), 0o600)
 	case !errors.Is(err, sql.ErrNoRows):
@@ -77,7 +77,7 @@ func (s *Service) ensureNoiseKey(ctx context.Context, orgID, subdomain string) (
 	}
 	if _, err := s.queries.UpsertOrgConfig(ctx, sqlcgen.UpsertOrgConfigParams{
 		ID:             xid.New().String(),
-		OrganizationID: orgID,
+		OrganizationID: org.ID,
 		Path:           noiseKeyConfigKey,
 		Content:        stored,
 	}); err != nil {

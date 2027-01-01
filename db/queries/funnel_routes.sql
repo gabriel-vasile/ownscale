@@ -16,6 +16,6 @@ DELETE FROM funnel_routes WHERE id = ? AND organization_id = ?;
 DELETE FROM funnel_routes WHERE organization_id = ?;
 
 -- name: GetFunnelRouteBySubdomainAndLabel :one
-SELECT funnel_routes.* FROM funnel_routes
+SELECT sqlc.embed(funnel_routes), sqlc.embed(organizations) FROM funnel_routes
 JOIN organizations ON organizations.id = funnel_routes.organization_id
 WHERE organizations.subdomain = ? AND funnel_routes.label = ?;

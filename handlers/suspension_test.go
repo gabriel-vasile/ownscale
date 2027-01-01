@@ -157,7 +157,7 @@ func TestSuspendSharedDevice(t *testing.T) {
 	if err := errors.Join(err, pool.Close()); err != nil {
 		t.Fatalf("share machine key: %v", err)
 	}
-	client, err := h.orgs.Ensure(t.Context(), o.org.Subdomain)
+	client, err := h.orgs.Ensure(t.Context(), o.org.ID)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestSuspendWhileAsleep(t *testing.T) {
 		t.Fatalf("Sleep: %v", err)
 	}
 	mustSetSuspended(t, h, owner, member, true)
-	client, err := h.orgs.Client(o.org.Subdomain)
+	client, err := h.orgs.Client(o.org.ID)
 	if err != nil {
 		t.Fatalf("Client: %v", err)
 	}
@@ -216,10 +216,11 @@ func TestLogOutAfterRename(t *testing.T) {
 	if err := h.orgs.ForOrg(o.org).Rename(t.Context(), "bravo"); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
-	if _, err := h.orgs.Create(t.Context(), "acme"); err != nil {
+	newOrg, err := h.orgs.Create(t.Context(), "acme")
+	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	client, err := h.orgs.Ensure(t.Context(), "acme")
+	client, err := h.orgs.Ensure(t.Context(), newOrg.ID)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -232,9 +233,9 @@ func TestLogOutAfterRename(t *testing.T) {
 		t.Fatalf("headscale user IDs = %s and %s, want the same", other.ID, member.HeadscaleUserID)
 	}
 
-	addKey := func(subdomain, userID string) {
+	addKey := func(orgID, userID string) {
 		t.Helper()
-		client, err := h.orgs.Ensure(t.Context(), subdomain)
+		client, err := h.orgs.Ensure(t.Context(), orgID)
 		if err != nil {
 			t.Fatalf("Ensure: %v", err)
 		}
@@ -242,9 +243,9 @@ func TestLogOutAfterRename(t *testing.T) {
 			t.Fatalf("CreatePreAuthKey: %v", err)
 		}
 	}
-	usable := func(subdomain string) bool {
+	usable := func(orgID string) bool {
 		t.Helper()
-		client, err := h.orgs.Ensure(t.Context(), subdomain)
+		client, err := h.orgs.Ensure(t.Context(), orgID)
 		if err != nil {
 			t.Fatalf("Ensure: %v", err)
 		}
@@ -254,16 +255,16 @@ func TestLogOutAfterRename(t *testing.T) {
 		}
 		return slices.ContainsFunc(keys, func(k hscl.PreAuthKey) bool { return usableKeyOf(k, member.HeadscaleUserID) })
 	}
-	addKey("bravo", member.HeadscaleUserID)
-	addKey("acme", other.ID)
+	addKey(o.org.ID, member.HeadscaleUserID)
+	addKey(newOrg.ID, other.ID)
 
 	if err := h.logOut(t.Context(), o.org, member.HeadscaleUserID); err != nil {
 		t.Fatalf("logOut: %v", err)
 	}
-	if usable("bravo") {
+	if usable(o.org.ID) {
 		t.Error("the member's key is usable")
 	}
-	if !usable("acme") {
+	if !usable(newOrg.ID) {
 		t.Error("the other organization's key was revoked")
 	}
 	if found, err := h.hasLogins(t.Context(), o.org, member.HeadscaleUserID); err != nil || found {

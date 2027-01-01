@@ -74,7 +74,7 @@ func checkOrganizations(ctx context.Context, out io.Writer, cfg *config.Config, 
 		}
 		err := snapshotDB(ctx, live, filepath.Join(workDir, orgs.DBFile(org.Subdomain)))
 		if err == nil {
-			err = svc.CheckStart(ctx, org.Subdomain)
+			err = svc.CheckStart(ctx, org.ID)
 		}
 		// One copy at a time, so the check needs room for the largest only.
 		if rmErr := os.RemoveAll(filepath.Join(workDir, org.Subdomain)); rmErr != nil && err == nil {

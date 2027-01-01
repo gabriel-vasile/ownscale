@@ -66,18 +66,18 @@ func TestRename(t *testing.T) {
 		t.Fatalf("Rename: %v", err)
 	}
 	t.Cleanup(func() {
-		if inst, ok := svc.running("acmeteam"); ok {
+		if inst, ok := svc.running(idOf(t, svc, "acmeteam")); ok {
 			inst.cancel()
 			<-inst.exited
 		}
 	})
-	if _, err := svc.Ensure(ctx, "acme"); !errors.Is(err, ErrUnknownOrg) {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); !errors.Is(err, ErrUnknownOrg) {
 		t.Errorf("Ensure(old) = %v, want ErrUnknownOrg", err)
 	}
-	if _, err := svc.Ensure(ctx, "acmeteam"); err != nil {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acmeteam")); err != nil {
 		t.Errorf("Ensure(new): %v", err)
 	}
-	if svc.hasFiles("acme") || !svc.hasDatabase("acmeteam") {
+	if svc.hasFiles("acme") || !svc.hasDatabase(orgOf(t, svc, "acmeteam")) {
 		t.Error("data directory wasn't moved to the new subdomain")
 	}
 	client, err := svc.queries.GetOIDCClientByOrganizationID(ctx, org.ID)
@@ -102,7 +102,7 @@ func TestRenameLimit(t *testing.T) {
 	subs := []string{"acmeone", "acmetwo", "acmethree"}
 	t.Cleanup(func() {
 		for _, sub := range subs {
-			if inst, ok := svc.running(sub); ok {
+			if inst, ok := svc.running(idOf(t, svc, sub)); ok {
 				inst.cancel()
 				<-inst.exited
 			}
@@ -122,7 +122,7 @@ func TestRenameLimit(t *testing.T) {
 func TestRenameRefusesWithMachines(t *testing.T) {
 	svc := newRealService(t)
 	org := createStarted(t, svc, "acme")
-	client, err := svc.Client("acme")
+	client, err := svc.Client(idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestRenameRefusesWithMachines(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(svc.cfg.DataDir, "acme")); err != nil {
 		t.Errorf("data directory: %v", err)
 	}
-	if _, err := svc.Ensure(t.Context(), "acme"); err != nil {
+	if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); err != nil {
 		t.Errorf("Ensure: %v", err)
 	}
 }
@@ -168,7 +168,7 @@ func TestRenameFailureKeepsOldSubdomain(t *testing.T) {
 	if got.Subdomain != "acme" || got.SubdomainChanges != 0 {
 		t.Errorf("org = %q with %d changes, want acme with 0", got.Subdomain, got.SubdomainChanges)
 	}
-	if _, err := svc.Ensure(t.Context(), "acme"); err != nil {
+	if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); err != nil {
 		t.Errorf("Ensure(old): %v", err)
 	}
 }
@@ -194,17 +194,17 @@ func TestStaleOrgAfterRename(t *testing.T) {
 				t.Fatal(err)
 			}
 			createStarted(t, svc, "acme")
-			acme, _ := svc.running("acme")
-			bravo, _ := svc.running("bravo")
+			acme, _ := svc.running(idOf(t, svc, "acme"))
+			bravo, _ := svc.running(idOf(t, svc, "bravo"))
 
 			if err := tt.act(t.Context(), svc.ForOrg(stale)); err != nil {
 				t.Fatalf("%s: %v", tt.name, err)
 			}
 
-			if got, _ := svc.running("acme"); got != acme || !svc.hasFiles("acme") {
+			if got, _ := svc.running(idOf(t, svc, "acme")); got != acme || !svc.hasFiles("acme") {
 				t.Error("the new organization on the old subdomain was affected")
 			}
-			got, running := svc.running("bravo")
+			got, running := svc.running(idOf(t, svc, "bravo"))
 			if running != tt.wantRunning || got == bravo {
 				t.Errorf("renamed organization running = %v, same instance = %v, want %v, false", running, got == bravo, tt.wantRunning)
 			}
@@ -226,7 +226,7 @@ func TestRenameRecordsFailedStart(t *testing.T) {
 	if err := o.Rename(t.Context(), "bravo"); err == nil {
 		t.Fatal("Rename succeeded, want the start failure")
 	}
-	if got := svc.Status("acme"); got != StatusUnavailable {
+	if got := svc.Status(orgOf(t, svc, "acme")); got != StatusUnavailable {
 		t.Errorf("Status = %q, want %q", got, StatusUnavailable)
 	}
 }
