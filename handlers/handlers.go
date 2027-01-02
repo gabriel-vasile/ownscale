@@ -217,14 +217,10 @@ func (h *Handlers) DialOrg(ctx context.Context, orgID string) (net.Conn, error) 
 	return h.orgs.DialOrg(ctx, orgID)
 }
 
-// Start moves organizations' files to where they belong and backs up their
-// databases, then runs
-// background work, such as putting idle organizations to sleep, until ctx
-// is done. It doesn't wait for the background work.
+// Start backs up organizations' databases, then runs background work, such as
+// putting idle organizations to sleep, until ctx is done. It doesn't wait for
+// the background work.
 func (h *Handlers) Start(ctx context.Context) {
-	if err := h.orgs.MoveDataDirs(ctx); err != nil {
-		h.logger.Error("move organizations' data directories", "error", err)
-	}
 	if err := h.orgs.BackUpAll(ctx); err != nil {
 		h.logger.Error("back up organization databases", "error", err)
 	}

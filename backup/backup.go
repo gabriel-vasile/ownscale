@@ -103,18 +103,6 @@ func (r *Replicator) Add(relPath string) (err error) {
 	return r.store.RegisterDB(db)
 }
 
-// Sync waits until the current content of the database at relPath, which must
-// have been added, is on the replica.
-func (r *Replicator) Sync(ctx context.Context, relPath string) (err error) {
-	defer derrors.Wrap(&err, "r.Sync(%q)", relPath)
-
-	if r == nil || r.store == nil {
-		return nil
-	}
-	_, err = r.store.SyncDB(ctx, filepath.Join(r.dataDir, relPath), true)
-	return err
-}
-
 // Remove stops replicating the database at relPath and deletes its replica.
 func (r *Replicator) Remove(ctx context.Context, relPath string) (err error) {
 	defer derrors.Wrap(&err, "r.Remove(%q)", relPath)
