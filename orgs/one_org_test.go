@@ -3,10 +3,12 @@ package orgs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/juanfont/headscale/hscontrol"
@@ -24,7 +26,7 @@ func newTestOrgService(t *testing.T) (*Service, *OrgService) {
 // assertStatus fails t unless svc reports status want for "acme".
 func assertStatus(t *testing.T, svc *Service, want string) {
 	t.Helper()
-	if got := svc.Status("acme"); got != want {
+	if got := svc.Status(orgOf(t, svc, "acme")); got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 }
@@ -185,8 +187,8 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 		return create(ctx, p)
 	}
 	org := createStarted(t, svc, "acme")
-	port, _ := svc.LookupPort("acme")
-	first, _ := svc.running("acme")
+	port, _ := svc.LookupPort(idOf(t, svc, "acme"))
+	first, _ := svc.running(idOf(t, svc, "acme"))
 
 	o := svc.ForOrg(org)
 	if err := o.SetDNSSettings(t.Context(), DNSConfig{
@@ -197,15 +199,15 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 	}
 	assertStatus(t, svc, StatusActive)
 
-	second, _ := svc.running("acme")
+	second, _ := svc.running(idOf(t, svc, "acme"))
 	if second == first {
 		t.Fatal("headscale instance was not replaced")
 	}
 	<-first.exited
-	if p, _ := svc.LookupPort("acme"); p != port {
+	if p, _ := svc.LookupPort(idOf(t, svc, "acme")); p != port {
 		t.Errorf("port after restart = %d, want %d", p, port)
 	}
-	client, err := svc.Client("acme")
+	client, err := svc.Client(idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatalf("Client: %v", err)
 	}
@@ -224,5 +226,49 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 	// Without scopes the OIDC provider rejects headscale's login requests.
 	if !slices.Contains(hs.OIDC.Scope, "openid") {
 		t.Errorf("OIDC scope = %v, want it to include openid", hs.OIDC.Scope)
+	}
+}
+
+// TestConcurrentSettingsAreKept verifies that DNS and DERP settings saved at
+// the same time are both stored.
+func TestConcurrentSettingsAreKept(t *testing.T) {
+	svc := newTestService(t)
+	o := svc.ForOrg(createStarted(t, svc, "acme"))
+	const pairs = 50
+	lost := 0
+	for i := range pairs {
+		dns, err := o.GetDNSSettings(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		nameserver := fmt.Sprintf("10.0.0.%d", i+1)
+		dns.Nameservers.Global = []string{nameserver}
+		tailscale := i%2 == 0
+
+		var wg sync.WaitGroup
+		var dnsErr, derpErr error
+		wg.Go(func() { dnsErr = o.SetDNSSettings(t.Context(), dns) })
+		wg.Go(func() {
+			derpErr = o.SetDERPSettings(t.Context(), DERPSettings{Tailscale: tailscale, Ownscale: true})
+		})
+		wg.Wait()
+		if dnsErr != nil || derpErr != nil {
+			t.Fatalf("SetDNSSettings: %v, SetDERPSettings: %v", dnsErr, derpErr)
+		}
+
+		gotDNS, err := o.GetDNSSettings(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotDERP, err := o.GetDERPSettings(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := gotDNS.Nameservers.Global; len(g) != 1 || g[0] != nameserver || gotDERP.Tailscale != tailscale {
+			lost++
+		}
+	}
+	if lost > 0 {
+		t.Errorf("%d of %d concurrent saves lost a setting", lost, pairs)
 	}
 }

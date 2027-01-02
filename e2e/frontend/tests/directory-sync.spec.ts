@@ -68,6 +68,7 @@ class Directory {
 const listResponse = 'urn:ietf:params:scim:api:messages:2.0:ListResponse'
 const patchOp = 'urn:ietf:params:scim:api:messages:2.0:PatchOp'
 const userSchema = 'urn:ietf:params:scim:schemas:core:2.0:User'
+const groupSchema = 'urn:ietf:params:scim:schemas:core:2.0:Group'
 
 // connectDirectory turns on auto-join and creates a SCIM token in the console.
 async function connectDirectory(page: Page, domain: string): Promise<Directory> {
@@ -227,6 +228,85 @@ test('someone deactivated before they sign in is not let in', async () => {
   await submitAndLand(leaverPage, leaver)
   expect(await orgDomain(leaverPage)).toBe(await orgDomain(ownerPage))
   expect((await leaverPage.request.get('/api/machines')).status()).toBe(403)
+})
+
+async function savePolicy(page: Page, policy: string) {
+  await page.goto('/access-control')
+  const editor = page.locator('textarea')
+  await expect(editor).not.toHaveValue('')
+  await editor.fill(policy)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Policy saved.')).toBeVisible()
+}
+
+test('policy rules follow the groups of the directory', async () => {
+  const org = (await orgDomain(ownerPage)).replace(`.${baseDomain}`, '')
+  const { id } = await directory.json('POST', '/Users', {
+    schemas: [userSchema],
+    externalId: leaverID,
+    userName: leaver,
+    active: true,
+  })
+  await submitAndLand(leaverPage, leaver)
+  const group = await directory.json('POST', '/Groups', {
+    schemas: [groupSchema],
+    displayName: 'Remote Workers',
+    members: [],
+  })
+  const patchGroup = async (...Operations: unknown[]) => {
+    const res = await directory.send('PATCH', `/Groups/${group.id}`, {
+      schemas: [patchOp],
+      Operations,
+    })
+    expect(res.status(), await res.text()).toBe(204)
+  }
+
+  await ownerPage.goto('/access-control')
+  const editor = ownerPage.locator('textarea')
+  await expect(editor).not.toHaveValue('')
+  const original = await editor.inputValue()
+  const name = 'group:Remote Workers@scim.test'
+  const policy = JSON.stringify({
+    acls: [
+      { action: 'accept', src: [name], dst: ['*:*'] },
+      { action: 'accept', src: ['*'], dst: [`${name}:*`] },
+    ],
+  })
+  const machines: RealMachine[] = []
+  try {
+    machines.push(await registerRealMachine(ownerPage, org))
+    machines.push(await registerRealMachine(leaverPage, org))
+    const expectTraffic = await trafficBetween(machines[0], machines[1])
+    await expectTraffic(true)
+    await savePolicy(ownerPage, policy)
+    await expectTraffic(false)
+
+    // Okta's form, then Entra's.
+    await patchGroup({ op: 'add', path: 'members', value: [{ value: id, display: leaver }] })
+    await expectTraffic(true)
+    await patchGroup({ op: 'Remove', path: 'members', value: [{ value: id }] })
+    await expectTraffic(false)
+    await patchGroup({ op: 'Add', path: 'members', value: [{ value: id }] })
+    await expectTraffic(true)
+
+    await ownerPage.goto('/invitations')
+    await ownerPage.getByText('1 group for the access control policy').click()
+    await expect(ownerPage.getByText(name.toLowerCase(), { exact: true })).toBeVisible()
+    await expect(ownerPage.getByText('1 member', { exact: true })).toBeVisible()
+
+    await patchGroup({ op: 'replace', value: { id: group.id, displayName: 'Office' } })
+    await expectTraffic(false)
+    await ownerPage.goto('/access-control')
+    await expect(ownerPage.getByRole('alert').filter({ hasText: name })).toContainText(
+      "isn't a group in your directory",
+    )
+    // The console keeps showing the policy as it was written.
+    await expect(editor).toHaveValue(policy)
+  } finally {
+    for (const m of machines) await teardownRealMachine(m)
+    await savePolicy(ownerPage, original)
+  }
+  expect((await directory.send('DELETE', `/Groups/${group.id}`)).status()).toBe(204)
 })
 
 test('a directory reaches only its own organization, with its current token', async () => {

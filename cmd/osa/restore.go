@@ -18,11 +18,10 @@ import (
 )
 
 // restoreOrganizations restores every organization's headscale database
-// that's missing locally, using queries to discover which subdomains exist.
-// It runs before the server migrates the database, so it can't use queries
-// that read columns a pending migration adds.
+// that's missing locally, using queries (already pointed at a migrated
+// database) to discover which exist.
 func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupConfig, dataDir string, queries *db.TxQueries) error {
-	subdomains, err := queries.ListSubdomains(ctx)
+	organizations, err := queries.ListOrganizations(ctx)
 	if err != nil {
 		return fmt.Errorf("list organizations: %w", err)
 	}
@@ -30,13 +29,13 @@ func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupC
 	// Each restore spends most of its time waiting on the replica, so a few at
 	// once cut boot time on a new instance roughly by restoreConcurrency.
 	out = &lockedWriter{w: out}
-	errs := make([]error, len(subdomains))
+	errs := make([]error, len(organizations))
 	var g errgroup.Group
 	g.SetLimit(restoreConcurrency)
-	for i, subdomain := range subdomains {
+	for i, org := range organizations {
 		g.Go(func() error {
-			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(subdomain)); err != nil {
-				errs[i] = fmt.Errorf("organization %s: %w", subdomain, err)
+			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(org.ID)); err != nil {
+				errs[i] = fmt.Errorf("organization %s: %w", org.Subdomain, err)
 			}
 			return nil // keep restoring the others, like a serial loop would
 		})
@@ -109,6 +108,10 @@ func newRestoreOrganizationsCommand(parent *ff.FlagSet) *ff.Command {
 		Exec: func(ctx context.Context, args []string) error {
 			if len(args) != 0 {
 				return errors.New("usage: osa restore organizations")
+			}
+			// On an upgrade this runs before the server migrates the database.
+			if err := migrateAll(ctx); err != nil {
+				return err
 			}
 			res, cleanup, err := newOrgResources()
 			defer cleanup()

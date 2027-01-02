@@ -42,8 +42,16 @@
    the title, as on wider ones. */
 .content > div:first-child:has(> .ownscale-page-actions) {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
+}
+
+/* Sized by its longest word, so the buttons only drop to their own line when
+   that word leaves no room for them. */
+.content > div:first-child:has(> .ownscale-page-actions) > h1 {
+  width: min-content;
+  flex-grow: 1;
 }
 
 @media print {

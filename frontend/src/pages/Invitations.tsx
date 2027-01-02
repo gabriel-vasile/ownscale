@@ -105,7 +105,7 @@ export default function Invitations() {
         title="Invitations"
         subtitle={`${invites.length} pending ${invites.length === 1 ? 'invite' : 'invites'}`}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             className="btn btn-primary btn-sm"
@@ -146,8 +146,8 @@ export default function Invitations() {
 
       <div className="card bg-base-100 shadow mb-8">
         <div className="card-body p-0">
-          <div className="overflow-x-auto">
-            <table className="table">
+          <div className="@4xl:overflow-x-auto">
+            <table className="table table-stack">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -170,11 +170,11 @@ export default function Invitations() {
                         <span className="opacity-60">(link only)</span>
                       )}
                     </td>
-                    <td>{roleLabel(i.role)}</td>
-                    <td>
+                    <td data-label="Role">{roleLabel(i.role)}</td>
+                    <td data-label="Expires" className="whitespace-nowrap">
                       <RelativeTime value={i.expiresAt} />
                     </td>
-                    <td className="text-right">
+                    <td className="@4xl:text-right @4xl:whitespace-nowrap">
                       <CopyButton
                         text={`${window.location.origin}/invite/${i.token}`}
                         className="btn btn-xs btn-outline mr-2"
@@ -270,7 +270,9 @@ function AutoJoinCard() {
         <ErrorAlert error={error} />
         {rules.map((r) => (
           <div key={`${r.provider}/${r.domain}`} className="flex items-center gap-2">
-            <span className="flex-1 text-sm">{companyLabel(r)} can join.</span>
+            <span className="flex-1 min-w-0 text-sm wrap-anywhere">
+              {companyLabel(r)} can join.
+            </span>
             <button
               type="button"
               className="btn btn-xs btn-outline btn-error"
@@ -296,7 +298,7 @@ function AutoJoinCard() {
           <div>
             <button
               type="button"
-              className="btn btn-sm btn-outline"
+              className="btn btn-sm btn-outline h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere"
               disabled={action.isPending}
               onClick={() => action.mutate(() => createJoinRule())}
             >

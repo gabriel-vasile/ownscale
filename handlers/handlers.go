@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/elimity-com/scim"
@@ -31,7 +30,10 @@ import (
 // by *orgs.Service.
 type headscaleClients interface {
 	// Ensure returns the client, starting the instance first if needed.
-	Ensure(ctx context.Context, subdomain string) (*hscl.Client, error)
+	Ensure(ctx context.Context, orgID string) (*hscl.Client, error)
+	// WithClient is Ensure for several calls that no rename, restart or
+	// deletion of the organization may come between.
+	WithClient(ctx context.Context, orgID string, f func(*hscl.Client) error) error
 }
 
 type Handlers struct {
@@ -51,9 +53,7 @@ type Handlers struct {
 	passkeySessions *onetimeStore[passkeyCeremony]
 	pendingSignUps  *onetimeStore[pendingSignUp]
 	authProviders   authProvidersStatus
-	// logOutLocks holds a lock per organization ID, see lockLogOuts.
-	logOutLocks utils.Map[string, *sync.Mutex]
-	scimServer  scim.Server
+	scimServer      scim.Server
 }
 
 // authProvidersStatus reports which upstream login providers are
@@ -153,7 +153,7 @@ func New(
 	if h.scimServer, err = newSCIMServer(h); err != nil {
 		return nil, err
 	}
-	orgSvc.OnSleep(h.funnel.Evict)
+	orgSvc.OnStop(h.funnel.Evict)
 	return h, nil
 }
 
@@ -206,20 +206,20 @@ func (h *Handlers) ServeLanding(w http.ResponseWriter, r *http.Request) {
 	h.landing.ServeHTTP(w, r)
 }
 
-// AllowClient returns orgs.ErrClientLimit if the client in ctx uses too many
-// organizations (see orgs.Service.AllowClient).
-func (h *Handlers) AllowClient(ctx context.Context, subdomain string) error {
-	return h.orgs.AllowClient(ctx, subdomain)
+// ResolveOrg returns the ID of the organization with subdomain, for the client
+// in ctx to use (see orgs.Service.Resolve).
+func (h *Handlers) ResolveOrg(ctx context.Context, subdomain string) (string, error) {
+	return h.orgs.Resolve(ctx, subdomain)
 }
 
-// DialOrg connects to subdomain's in-process headscale instance.
-func (h *Handlers) DialOrg(ctx context.Context, subdomain string) (net.Conn, error) {
-	return h.orgs.DialOrg(ctx, subdomain)
+// DialOrg connects to orgID's in-process headscale instance.
+func (h *Handlers) DialOrg(ctx context.Context, orgID string) (net.Conn, error) {
+	return h.orgs.DialOrg(ctx, orgID)
 }
 
-// Start backs up organizations' databases, then runs
-// background work, such as putting idle organizations to sleep, until ctx
-// is done. It doesn't wait for the background work.
+// Start backs up organizations' databases, then runs background work, such as
+// putting idle organizations to sleep, until ctx is done. It doesn't wait for
+// the background work.
 func (h *Handlers) Start(ctx context.Context) {
 	if err := h.orgs.BackUpAll(ctx); err != nil {
 		h.logger.Error("back up organization databases", "error", err)
@@ -260,7 +260,7 @@ func (h *Handlers) toOrganizationResponse(org sqlcgen.Organization) organization
 	return organizationResponse{
 		Domain:    org.Subdomain + "." + h.baseDomain,
 		CreatedAt: org.CreatedAt,
-		Status:    h.orgs.Status(org.Subdomain),
+		Status:    h.orgs.Status(org),
 	}
 }
 

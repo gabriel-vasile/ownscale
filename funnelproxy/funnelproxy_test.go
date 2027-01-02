@@ -73,15 +73,20 @@ type fakeQueries struct {
 	err    error
 }
 
-func (f *fakeQueries) GetFunnelRouteBySubdomainAndLabel(_ context.Context, arg sqlcgen.GetFunnelRouteBySubdomainAndLabelParams) (sqlcgen.FunnelRoute, error) {
+func (f *fakeQueries) GetFunnelRouteBySubdomainAndLabel(_ context.Context, arg sqlcgen.GetFunnelRouteBySubdomainAndLabelParams) (sqlcgen.GetFunnelRouteBySubdomainAndLabelRow, error) {
 	if f.err != nil {
-		return sqlcgen.FunnelRoute{}, f.err
+		return sqlcgen.GetFunnelRouteBySubdomainAndLabelRow{}, f.err
 	}
 	route, ok := f.routes[arg.Subdomain+"/"+arg.Label]
 	if !ok {
-		return sqlcgen.FunnelRoute{}, sql.ErrNoRows
+		return sqlcgen.GetFunnelRouteBySubdomainAndLabelRow{}, sql.ErrNoRows
 	}
-	return route, nil
+	return sqlcgen.GetFunnelRouteBySubdomainAndLabelRow{FunnelRoute: route, Organization: testOrg(arg.Subdomain)}, nil
+}
+
+// testOrg returns an organization whose ID equals its subdomain.
+func testOrg(subdomain string) sqlcgen.Organization {
+	return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain}
 }
 
 // fakeOrgs is an Orgs test double; every organization's headscale runs on
@@ -221,9 +226,9 @@ func TestServeHTTP(t *testing.T) {
 				hs.err = errors.New("organization not running")
 			}
 			pool := NewPool(queries, hs, testConfig(t, maxBody), slog.New(slog.DiscardHandler))
-			pool.servers["acme"] = fakeTunnel(backend)
+			pool.funnel("acme").tun = fakeTunnel(backend)
 			if tt.down {
-				pool.servers["acme"] = fakeTunnel(down)
+				pool.funnel("acme").tun = fakeTunnel(down)
 			}
 			if tt.limits != nil {
 				pool.limits["acme"] = tt.limits
@@ -268,7 +273,7 @@ func TestServeHTTPRemovesTailscaleHeaders(t *testing.T) {
 		"acme/web": {ID: "1", Label: "web", TargetNodeID: "1", TargetPort: 8080},
 	}}
 	pool := NewPool(queries, &fakeOrgs{}, testConfig(t, 1024), slog.New(slog.DiscardHandler))
-	pool.servers["acme"] = fakeTunnel(backend)
+	pool.funnel("acme").tun = fakeTunnel(backend)
 
 	forged := []string{"Tailscale-User-Login", "tailscale-user-name", "Tailscale-User-Profile-Pic", "Tailscale-App-Capabilities", "Tailscale_User_Login"}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -313,7 +318,7 @@ func TestServeHTTPLimitsFromConfig(t *testing.T) {
 	cfg.Funnel.RatePerSecond = 0.001
 	cfg.Funnel.MaxConcurrent = 1
 	pool := NewPool(queries, &fakeOrgs{}, cfg, slog.New(slog.DiscardHandler))
-	pool.servers["acme"] = fakeTunnel(backend)
+	pool.funnel("acme").tun = fakeTunnel(backend)
 
 	for i, want := range []int{http.StatusOK, http.StatusTooManyRequests} {
 		rec := httptest.NewRecorder()
@@ -429,7 +434,7 @@ func TestGetOrCreateServerConcurrentDedup(t *testing.T) {
 	for i := range concurrency {
 		go func() {
 			defer wg.Done()
-			_, err := pool.getOrCreateServer(ctx, "acme", client)
+			_, err := pool.getOrCreateServer(ctx, testOrg("acme"), client)
 			errs[i] = err
 		}()
 	}
@@ -462,7 +467,7 @@ func TestGetOrCreateServerUpTimeout(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	_, err := pool.getOrCreateServer(ctx, "bbbb", client)
+	_, err := pool.getOrCreateServer(ctx, testOrg("bbbb"), client)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -491,16 +496,16 @@ func TestEvict(t *testing.T) {
 	}
 
 	pool := NewPool(&fakeQueries{}, &fakeOrgs{}, testConfig(t, 1<<20), slog.New(slog.DiscardHandler))
-	pool.servers["aaaa"] = newTunnel(newServer())
-	pool.servers["bbbb"] = newTunnel(newServer())
+	pool.funnel("aaaa").tun = newTunnel(newServer())
+	pool.funnel("bbbb").tun = newTunnel(newServer())
 
 	pool.Evict("aaaa")
 	pool.Evict("unknown")
 
-	if _, ok := pool.servers["aaaa"]; ok {
+	if pool.funnel("aaaa").tun != nil {
 		t.Error("aaaa still cached after Evict")
 	}
-	if _, ok := pool.servers["bbbb"]; !ok {
+	if pool.funnel("bbbb").tun == nil {
 		t.Error("bbbb was evicted, want it left alone")
 	}
 }
@@ -511,31 +516,31 @@ func TestForget(t *testing.T) {
 
 	pool := NewPool(&fakeQueries{}, &fakeOrgs{}, testConfig(t, 1<<20), slog.New(slog.DiscardHandler))
 	for _, sub := range []string{"aaaa", "bbbb"} {
-		srv := &tsnet.Server{Dir: pool.stateDir(sub), ControlURL: control.URL, AuthKey: "tskey-test", Hostname: "forget-test"}
+		srv := &tsnet.Server{Dir: pool.stateDir(testOrg(sub)), ControlURL: control.URL, AuthKey: "tskey-test", Hostname: "forget-test"}
 		if err := srv.Start(); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
 		t.Cleanup(func() { _ = srv.Close() })
-		pool.servers[sub] = newTunnel(srv)
+		pool.funnel(sub).tun = newTunnel(srv)
 	}
 
-	if err := pool.Forget("aaaa"); err != nil {
+	if err := pool.Forget(testOrg("aaaa")); err != nil {
 		t.Fatalf("Forget(aaaa): %v", err)
 	}
-	if err := pool.Forget("unknown"); err != nil {
+	if err := pool.Forget(testOrg("unknown")); err != nil {
 		t.Errorf("Forget(unknown): %v", err)
 	}
 
-	if _, ok := pool.servers["aaaa"]; ok {
+	if pool.funnel("aaaa").tun != nil {
 		t.Error("aaaa still cached after Forget")
 	}
-	if _, err := os.Stat(pool.stateDir("aaaa")); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(pool.stateDir(testOrg("aaaa"))); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("aaaa state dir still exists after Forget: %v", err)
 	}
-	if _, ok := pool.servers["bbbb"]; !ok {
+	if pool.funnel("bbbb").tun == nil {
 		t.Error("bbbb was forgotten, want it left alone")
 	}
-	if _, err := os.Stat(pool.stateDir("bbbb")); err != nil {
+	if _, err := os.Stat(pool.stateDir(testOrg("bbbb"))); err != nil {
 		t.Errorf("bbbb state dir: %v", err)
 	}
 }
@@ -557,7 +562,7 @@ func TestServeHTTPReusesConnections(t *testing.T) {
 		"acme/web": {ID: "1", Label: "web", TargetNodeID: "1", TargetPort: 8080},
 	}}
 	pool := NewPool(queries, &fakeOrgs{}, testConfig(t, 1<<20), slog.New(slog.DiscardHandler))
-	pool.servers["acme"] = fakeTunnel(backend)
+	pool.funnel("acme").tun = fakeTunnel(backend)
 	t.Cleanup(pool.Close)
 
 	for i := range 3 {

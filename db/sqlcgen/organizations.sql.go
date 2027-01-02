@@ -22,7 +22,7 @@ func (q *Queries) CountOrganizations(ctx context.Context) (int64, error) {
 
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations (id, subdomain, tailnet_label)
-VALUES (?, ?, ?)
+VALUES (?1, ?2, ?3)
 RETURNING id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes
 `
 
@@ -125,53 +125,20 @@ func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error)
 	return items, nil
 }
 
-const listSubdomains = `-- name: ListSubdomains :many
-SELECT subdomain FROM organizations ORDER BY subdomain
-`
-
-func (q *Queries) ListSubdomains(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listSubdomains)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var subdomain string
-		if err := rows.Scan(&subdomain); err != nil {
-			return nil, err
-		}
-		items = append(items, subdomain)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const renameOrganization = `-- name: RenameOrganization :execrows
 UPDATE organizations
 SET subdomain = ?1, subdomain_changes = subdomain_changes + 1
-WHERE id = ?2 AND subdomain = ?3 AND subdomain_changes < ?4
+WHERE id = ?2 AND subdomain_changes < ?3
 `
 
 type RenameOrganizationParams struct {
 	NewSubdomain string
 	ID           string
-	OldSubdomain string
 	MaxChanges   int64
 }
 
 func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganizationParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renameOrganization,
-		arg.NewSubdomain,
-		arg.ID,
-		arg.OldSubdomain,
-		arg.MaxChanges,
-	)
+	result, err := q.db.ExecContext(ctx, renameOrganization, arg.NewSubdomain, arg.ID, arg.MaxChanges)
 	if err != nil {
 		return 0, err
 	}

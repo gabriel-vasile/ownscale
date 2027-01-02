@@ -65,19 +65,19 @@ func checkOrganizations(ctx context.Context, out io.Writer, cfg *config.Config, 
 	}
 	failed := 0
 	for _, org := range organizations {
-		live := filepath.Join(cfg.DataDir, orgs.DBFile(org.Subdomain))
+		live := filepath.Join(cfg.DataDir, orgs.DBFile(org.ID))
 		// The server refuses these too, before and after the upgrade;
 		// osa verify organizations reports them.
 		if !exists(live) {
 			fmt.Fprintf(out, "%s: skipped, no database\n", org.Subdomain)
 			continue
 		}
-		err := snapshotDB(ctx, live, filepath.Join(workDir, orgs.DBFile(org.Subdomain)))
+		err := snapshotDB(ctx, live, filepath.Join(workDir, orgs.DBFile(org.ID)))
 		if err == nil {
-			err = svc.CheckStart(ctx, org.Subdomain)
+			err = svc.CheckStart(ctx, org.ID)
 		}
 		// One copy at a time, so the check needs room for the largest only.
-		if rmErr := os.RemoveAll(filepath.Join(workDir, org.Subdomain)); rmErr != nil && err == nil {
+		if rmErr := os.RemoveAll(filepath.Join(workDir, org.ID)); rmErr != nil && err == nil {
 			err = rmErr
 		}
 		if err != nil {

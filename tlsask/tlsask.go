@@ -19,7 +19,7 @@ import (
 // Queries is the subset of sqlcgen.Queries needed to check hostnames.
 type Queries interface {
 	GetOrganizationBySubdomain(ctx context.Context, subdomain string) (sqlcgen.Organization, error)
-	GetFunnelRouteBySubdomainAndLabel(ctx context.Context, arg sqlcgen.GetFunnelRouteBySubdomainAndLabelParams) (sqlcgen.FunnelRoute, error)
+	GetFunnelRouteBySubdomainAndLabel(ctx context.Context, arg sqlcgen.GetFunnelRouteBySubdomainAndLabelParams) (sqlcgen.GetFunnelRouteBySubdomainAndLabelRow, error)
 }
 
 // Handler serves GET /tls-allowed?domain=<host>: 200 if ownscale serves

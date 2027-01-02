@@ -65,11 +65,11 @@ func TestTailscaleCert(t *testing.T) {
 	}
 	svc.derpMap.Store(testDERPMap(1))
 	org := createStarted(t, svc, "acme")
-	client, err := svc.Client("acme")
+	client, err := svc.Client(idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatalf("Client: %v", err)
 	}
-	port, _ := svc.LookupPort("acme")
+	port, _ := svc.LookupPort(idOf(t, svc, "acme"))
 
 	// tailscaled's ACME client uses http.DefaultClient and Let's Encrypt
 	// unless told otherwise.

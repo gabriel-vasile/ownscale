@@ -126,8 +126,8 @@ export default function Funnel() {
       <div className="card bg-base-100 shadow mb-6">
         <div className="card-body">
           <h2 className="card-title">Routes</h2>
-          <div className="overflow-x-auto">
-            <table className="table table-sm">
+          <div className="@4xl:overflow-x-auto">
+            <table className="table table-sm table-stack [--stack-pad:0px]">
               <thead>
                 <tr>
                   <th>Public URL</th>
@@ -150,7 +150,7 @@ export default function Funnel() {
                         <CopyIcon text={`https://${r.hostname}`} label="public URL" />
                       </span>
                     </td>
-                    <td className="font-mono">
+                    <td data-label="Target" className="font-mono">
                       {r.targetNodeMissing ? (
                         <span className="badge badge-warning badge-sm">device not found</span>
                       ) : (
@@ -158,12 +158,12 @@ export default function Funnel() {
                       )}
                       :{r.targetPort}
                     </td>
-                    <td>{r.createdBy || '—'}</td>
+                    <td data-label="Created by">{r.createdBy || '—'}</td>
                     {canManage && (
                       <td>
                         <button
                           type="button"
-                          className="btn btn-ghost btn-xs"
+                          className="btn btn-ghost btn-xs @max-4xl:-ml-2"
                           disabled={deletingId === r.id}
                           onClick={() => void handleDelete(r)}
                         >
@@ -186,15 +186,15 @@ export default function Funnel() {
             <h2 className="card-title">Create funnel route</h2>
             <ErrorAlert error={createError} />
             <form onSubmit={handleCreate}>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <fieldset className="fieldset">
+              <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr] gap-3">
+                <fieldset className="fieldset min-w-0 grid-cols-1">
                   <legend className="fieldset-legend">Subdomain</legend>
                   <label className="input input-bordered input-sm w-full flex items-center gap-0 font-mono">
                     <input
                       {...rawTextProps}
                       id="funnel-label"
                       type="text"
-                      className="grow min-w-0"
+                      className="grow min-w-24"
                       placeholder="status"
                       maxLength={maxLabelLength}
                       value={label}
@@ -202,7 +202,9 @@ export default function Funnel() {
                         setLabel(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))
                       }
                     />
-                    <span className="text-xs opacity-60 whitespace-nowrap">{hostnameSuffix}</span>
+                    <span className="min-w-0 truncate text-xs opacity-60" title={hostnameSuffix}>
+                      {hostnameSuffix}
+                    </span>
                   </label>
                 </fieldset>
                 <fieldset className="fieldset">
@@ -235,7 +237,7 @@ export default function Funnel() {
                 </fieldset>
               </div>
               <div className="flex flex-wrap items-center gap-3 mt-3">
-                <div className="grow min-w-56 text-sm opacity-70 break-all">{preview}</div>
+                <div className="grow min-w-56 text-sm opacity-70 wrap-anywhere">{preview}</div>
                 <button
                   type="submit"
                   className="btn btn-primary btn-sm"

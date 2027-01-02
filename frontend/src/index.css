@@ -84,3 +84,65 @@ body {
   outline-style: solid;
   outline-color: var(--btn-color, var(--color-base-content));
 }
+
+@layer components {
+  /* Badges have a fixed height, so wrapped text would spill out of them. */
+  .badge {
+    white-space: nowrap;
+  }
+
+  .modal-action {
+    flex-wrap: wrap;
+  }
+}
+
+/* iOS Safari zooms the page when a field with smaller text gets focus. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* table-stack shows each row as a block of lines when the page content is
+   narrower than @4xl, because a sideways scrolling table hides its actions. Cells are labelled by their
+   data-label. --stack-pad is the horizontal padding of a row.
+   :where() lets utility classes on the cells override these rules. */
+@utility table-stack {
+  @container (width < 56rem) {
+    :where(& > thead) {
+      display: none;
+    }
+    :where(&, & > tbody, & > tbody > tr, & > tbody > tr > td) {
+      display: block;
+    }
+    :where(& > tbody > tr) {
+      position: relative;
+      padding-block: 0.75rem;
+    }
+    :where(& > tbody > tr:not(:last-child)) {
+      border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    }
+    :where(& > tbody > tr > td) {
+      position: relative;
+      padding: 0.25rem var(--stack-pad, 1rem);
+      border: 0;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    :where(& > tbody > tr > td:empty) {
+      display: none;
+    }
+    :where(& > tbody > tr > td[data-label]) {
+      padding-left: calc(var(--stack-pad, 1rem) + 6rem);
+    }
+    :where(& > tbody > tr > td[data-label])::before {
+      content: attr(data-label);
+      position: absolute;
+      left: var(--stack-pad, 1rem);
+      font-family: var(--font-sans);
+      color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+    }
+  }
+}

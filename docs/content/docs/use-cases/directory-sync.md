@@ -17,6 +17,7 @@ when they leave:
   them. They need to sign in again on each device.
 - **Existing members it lists keep their account**, role and devices. Those
   waiting for approval are approved.
+- **Its groups can be used in the [access control policy](#groups).**
 
 People it deletes who have never signed in are removed. The directory never
 deletes devices, or members who have signed in. After someone leaves for good,
@@ -44,6 +45,8 @@ token is shown once; **Replace token** makes a new one.
    bearer token, and test the credentials.
 3. Turn on **Create Users**, **Update User Attributes** and **Deactivate Users**.
 4. Assign the people or groups who may use Ownscale.
+5. To use [groups](#groups) in the access control policy, choose them under
+   **Push Groups**. Okta pushes only members who are assigned to the app.
 
 ## Microsoft Entra ID
 
@@ -52,22 +55,24 @@ token is shown once; **Replace token** makes a new one.
    **Integrate any other application you don't find in the gallery**. An app made
    under **App registrations** can't provision users.
 2. Under **Provisioning**, enter the SCIM URL as the tenant URL and the token as
-   the secret token, and test the connection. Keep the `?aadOptscim062020` at the
-   end of the URL, which makes Entra follow the SCIM standard.
+   the secret token, and test the connection. The URL must end in
+   `?aadOptscim062020`, which makes Entra follow the SCIM standard. Without it,
+   people who leave aren't suspended, even though the connection test passes.
 3. Under **Attribute mapping**, open the mapping for users and edit the row that
    maps `mailNickname` to `externalId`: change its source attribute to `objectId`,
    and save the mapping. Don't add a new mapping, because Entra doesn't offer
    `externalId` there while that row exists.
-4. Turn off the mapping for groups.
-5. Assign the people or groups who may use Ownscale.
+4. Leave the mapping for groups as it is to use [groups](#groups) in the access
+   control policy, or turn it off if you don't need them.
+5. Assign the people or groups who may use Ownscale. Entra sends only the groups
+   assigned here.
 6. Try one person with **Provision on demand**. They should appear on
    [Users](/console/users).
 7. Start provisioning.
 
 Entra syncs about every 40 minutes. To suspend someone sooner, suspend them on
-[Users](/console/users), or unassign them from the app and use **Provision on
-demand**. Provisioning on demand doesn't work for people whose account is
-disabled or deleted in Entra.
+[Users](/console/users), or block their sign-in in Entra and use **Provision on
+demand**, which doesn't suspend people who are unassigned from the app or deleted.
 
 ### Troubleshooting
 
@@ -114,6 +119,35 @@ from **Directory user ID**.
 Google can take up to 24 hours to report that someone left. To suspend them
 sooner, use [Users](/console/users).
 
+## Groups
+
+The groups your directory sends are listed under **Directory sync** on
+[Invitations](/console/invitations). Use them in the
+[access control policy](/console/access-control) by their name followed by your
+company's domain:
+
+```json
+{
+  "acls": [
+    {
+      "action": "accept",
+      "src": ["group:Engineering@example.com"],
+      "dst": ["tag:server:22"]
+    }
+  ]
+}
+```
+
+Don't add them to `groups`: that section is for groups you manage in the policy,
+whose names can't contain an `@`. Upper and lower case don't matter.
+
+Rules follow the directory. Someone removed from a group there loses what its rules
+allow, and so does someone who is suspended. If a group is renamed or deleted,
+rules with its old name match nobody, and
+[Access Control](/console/access-control) shows a warning until you change them.
+It also warns if the policy's own `tests` no longer pass. Membership changes apply
+either way.
+
 ## Limitations
 
 - **Suspending someone in Okta doesn't suspend them here.** Okta reports only
@@ -139,7 +173,8 @@ sooner, use [Users](/console/users).
 - **Tagged devices keep working** after the person who added them leaves.
 - **Entra assigns groups only with a P1 or P2 license**, and ignores groups inside
   them.
-- **Groups aren't synced.** Manage roles and policy groups in Ownscale.
+- **Groups don't set roles.** Choose who is an admin on [Users](/console/users).
+- **Groups with an `@` in their name, or inside another group, aren't supported.**
 - **Disconnecting keeps members, and leavers stay suspended.** An admin can then
-  restore them. Turning auto-join off, or transferring ownership to another company, disconnects the
+  restore them. Synced groups are deleted. Turning auto-join off, or transferring ownership to another company, disconnects the
   directory too.

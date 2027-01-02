@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
-	"time"
+	"strings"
 
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
 	"github.com/gabriel-vasile/ownscale/derrors"
@@ -38,12 +35,25 @@ func redirectURIs(subdomain, baseDomain string) (string, error) {
 	return string(b), err
 }
 
-// rename changes organization orgID's subdomain from old to new, moving its
-// files and restarting its headscale under the new name. It refuses once
-// the tailnet has machines, as they only know the old login server.
-func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error) {
-	defer derrors.Wrap(&err, "s.rename(%q, %q)", old, new)
+// Rename changes o's subdomain, and so its login server, to subdomain,
+// and restarts its headscale. If that doesn't start, the new subdomain stays
+// and the next use tries again. Rename fails with ErrHasMachines once the
+// tailnet has machines, as they only know the old login server, ErrRenameLimit after MaxSubdomainChanges, ErrSubdomainTaken, or an
+// *InvalidSubdomainError.
+func (o *OrgService) Rename(ctx context.Context, subdomain string) (err error) {
+	defer derrors.Wrap(&err, "o.Rename(%q, %q)", o.orgID, subdomain)
 
+	s, new := o.svc, subdomain
+	// A canceled request must not leave the org stopped.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*startTimeout)
+	defer cancel()
+
+	org, unlock, err := s.lockOrg(ctx, o.orgID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	old := org.Subdomain
 	if new == old {
 		return nil
 	}
@@ -52,25 +62,6 @@ func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error
 	}
 	if slices.Contains(s.cfg.FixedSubdomains, new) {
 		return ErrSubdomainTaken
-	}
-	// A canceled request must not leave the org stopped.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*startTimeout)
-	defer cancel()
-
-	// Sorted, so two renames between the same names can't deadlock.
-	locks := []string{old, new}
-	slices.Sort(locks)
-	for _, sub := range locks {
-		s.orgLock(sub).Lock()
-		defer s.orgLock(sub).Unlock()
-	}
-
-	org, err := s.queries.GetOrganization(ctx, orgID)
-	if err != nil {
-		return err
-	}
-	if org.Subdomain != old {
-		return fmt.Errorf("organization's subdomain is %q", org.Subdomain)
 	}
 	if org.SubdomainChanges >= MaxSubdomainChanges {
 		return ErrRenameLimit
@@ -86,58 +77,32 @@ func (s *Service) rename(ctx context.Context, orgID, old, new string) (err error
 		return err
 	}
 
-	if rt, ok := s.orgs.Load(old); ok {
-		if err := stopLocked(ctx, rt); err != nil {
-			return err
-		}
-		s.orgs.Delete(old)
+	if err := s.storeSubdomain(ctx, org.ID, new); err != nil {
+		return err
 	}
-	s.startFailures.Delete(old)
-	if s.onSleep != nil {
-		s.onSleep(old)
-	}
-	if err := s.backups.Remove(ctx, DBFile(old)); err != nil {
-		s.logger.Warn("remove backup of renamed organization", "org", old, "error", err)
-	}
+	s.logger.Info("renamed organization", "org", old, "to", new)
+	org.Subdomain = new
 
-	sub := old
-	moveErr := s.moveOrg(ctx, org.ID, old, new)
-	if moveErr != nil {
-		s.logger.Error("rename organization", "org", old, "to", new, "error", moveErr)
-	} else {
-		sub = new
-		s.logger.Info("renamed organization", "org", old, "to", new)
+	if err := s.stopLocked(ctx, org.ID); err != nil {
+		return err
 	}
 	// Ensure would start it too, but a failure is better seen now.
-	_, hsCfg, startErr := s.loadConfig(ctx, sub)
-	if startErr == nil {
-		startErr = s.startLocked(ctx, org.ID, sub, hsCfg)
+	err = s.wakeLocked(ctx, org)
+	if errors.Is(err, ErrAtCapacity) {
+		return nil // another organization took the slot; it starts on next use
 	}
-	if startErr != nil {
-		s.startFailures.Store(sub, time.Now())
-	}
-	return errors.Join(moveErr, startErr)
+	return err
 }
 
 // checkNoMachinesLocked returns ErrHasMachines unless org's headscale, started
 // if asleep, has no nodes. Callers hold org's orgLock.
 func (s *Service) checkNoMachinesLocked(ctx context.Context, org sqlcgen.Organization) error {
-	if _, ok := s.running(org.Subdomain); !ok {
-		if !s.hasDatabase(org.Subdomain) {
-			return ErrDatabaseMissing
-		}
-		_, hsCfg, err := s.loadConfig(ctx, org.Subdomain)
-		if err != nil {
-			return err
-		}
-		if err := s.admit(ctx, org.Subdomain); err != nil {
-			return err
-		}
-		if err := s.startLocked(ctx, org.ID, org.Subdomain, hsCfg); err != nil {
+	if _, ok := s.running(org.ID); !ok {
+		if err := s.wakeLocked(ctx, org); err != nil {
 			return err
 		}
 	}
-	inst, ok := s.running(org.Subdomain)
+	inst, ok := s.running(org.ID)
 	if !ok {
 		return ErrNotRunning
 	}
@@ -151,10 +116,10 @@ func (s *Service) checkNoMachinesLocked(ctx context.Context, org sqlcgen.Organiz
 	return nil
 }
 
-// moveOrg renames orgID's row and data directory from old to new, or
-// neither.
-func (s *Service) moveOrg(ctx context.Context, orgID, old, new string) error {
-	uris, err := redirectURIs(new, s.cfg.BaseDomain)
+// storeSubdomain changes orgID's subdomain and OIDC redirect URIs in the
+// database.
+func (s *Service) storeSubdomain(ctx context.Context, orgID, subdomain string) error {
+	uris, err := redirectURIs(subdomain, s.cfg.BaseDomain)
 	if err != nil {
 		return err
 	}
@@ -164,11 +129,13 @@ func (s *Service) moveOrg(ctx context.Context, orgID, old, new string) error {
 	}
 	defer rollback()
 	n, err := txQueries.RenameOrganization(ctx, sqlcgen.RenameOrganizationParams{
-		NewSubdomain: new,
+		NewSubdomain: subdomain,
 		ID:           orgID,
-		OldSubdomain: old,
 		MaxChanges:   MaxSubdomainChanges,
 	})
+	if err != nil && strings.Contains(err.Error(), "organizations.subdomain") {
+		return ErrSubdomainTaken
+	}
 	if err != nil {
 		return err
 	}
@@ -181,12 +148,5 @@ func (s *Service) moveOrg(ctx context.Context, orgID, old, new string) error {
 	}); err != nil {
 		return err
 	}
-	oldDir, newDir := filepath.Join(s.cfg.DataDir, old), filepath.Join(s.cfg.DataDir, new)
-	if err := os.Rename(oldDir, newDir); err != nil {
-		return err
-	}
-	if err := commit(); err != nil {
-		return errors.Join(err, os.Rename(newDir, oldDir))
-	}
-	return nil
+	return commit()
 }

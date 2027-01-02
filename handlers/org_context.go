@@ -67,7 +67,7 @@ func (h *Handlers) RequireHeadscaleClient(next http.HandlerFunc) http.HandlerFun
 			return
 		}
 		r = r.WithContext(h.withOrgLogger(r.Context(), org.Subdomain))
-		client, err := h.hs.Ensure(r.Context(), org.Subdomain)
+		client, err := h.hs.Ensure(r.Context(), org.ID)
 		if errors.Is(err, orgs.ErrClientLimit) {
 			h.writeError(w, http.StatusTooManyRequests, err.Error())
 			return

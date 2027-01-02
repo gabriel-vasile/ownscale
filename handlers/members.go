@@ -304,6 +304,8 @@ func (h *Handlers) TransferOwnership(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	// It may have disconnected the company directory.
+	h.orgs.SyncPolicy(r.Context(), org)
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

@@ -140,6 +140,17 @@ function Cheatsheet() {
             <code>group:name</code> - a defined group
           </li>
           <li>
+            <code>group:name@example.com</code> - a group{' '}
+            <a
+              className="link"
+              href={docPageURL('use-cases/directory-sync', 'groups')}
+              target="_blank"
+              rel="noreferrer"
+            >
+              from your directory
+            </a>
+          </li>
+          <li>
             <code>alice@example.com</code> - a specific user, by the email shown on the{' '}
             <Link className="link" to="/users">
               Users page
@@ -180,8 +191,9 @@ export default function AccessControl() {
     onSuccess: (_, saved) => {
       queryClient.setQueryData<AccessControlResponse>(
         ['acl'],
-        (old) => old && { ...old, content: saved },
+        (old) => old && { ...old, content: saved, warnings: [] },
       )
+      void queryClient.invalidateQueries({ queryKey: ['acl'] })
       setDraft(null)
     },
   })
@@ -233,6 +245,11 @@ export default function AccessControl() {
       <PageHeader title="Access Control" subtitle={dirty ? 'Unsaved changes' : 'Policy is saved'} />
 
       <ErrorAlert error={error} />
+      {query.data?.warnings.map((warning) => (
+        <div key={warning} role="alert" className="alert alert-warning mb-4">
+          <span className="whitespace-pre-wrap break-words">{warning}</span>
+        </div>
+      ))}
       {check.isSuccess && (
         <div role="alert" className="alert alert-success mb-4">
           <span>Policy is valid and all its tests pass.</span>

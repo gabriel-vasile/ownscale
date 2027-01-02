@@ -125,7 +125,7 @@ func TestEnsureNoiseKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newTestService(t)
 			org := dbtest.CreateOrg(t, svc.queries.Queries, "acme")
-			path := noisePath(svc.cfg.DataDir, "acme")
+			path := noisePath(svc.cfg.DataDir, idOf(t, svc, "acme"))
 			if tt.stored != "" {
 				if _, err := svc.queries.UpsertOrgConfig(t.Context(), sqlcgen.UpsertOrgConfigParams{
 					ID: xid.New().String(), OrganizationID: org.ID, Path: noiseKeyConfigKey, Content: tt.stored,
@@ -142,7 +142,7 @@ func TestEnsureNoiseKey(t *testing.T) {
 				}
 			}
 
-			err := svc.ensureNoiseKey(t.Context(), org.ID, "acme")
+			err := svc.ensureNoiseKey(t.Context(), org)
 			if tt.wantFail {
 				if err == nil {
 					t.Fatal("ensureNoiseKey: want error, got nil")
@@ -185,17 +185,17 @@ func TestEnsureNoiseKey(t *testing.T) {
 func TestNoiseKeySurvivesLostFile(t *testing.T) {
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	first, _ := svc.running("acme")
+	first, _ := svc.running(idOf(t, svc, "acme"))
 	want := first.app.NoisePublicKey()
 
-	if err := os.Remove(noisePath(svc.cfg.DataDir, "acme")); err != nil {
+	if err := os.Remove(noisePath(svc.cfg.DataDir, idOf(t, svc, "acme"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.restartHeadscale(t.Context(), "acme"); err != nil {
-		t.Fatalf("restartHeadscale: %v", err)
+	if err := bySubdomain(t, svc, "acme").Restart(t.Context()); err != nil {
+		t.Fatalf("Restart: %v", err)
 	}
 
-	second, _ := svc.running("acme")
+	second, _ := svc.running(idOf(t, svc, "acme"))
 	if got := second.app.NoisePublicKey(); got != want {
 		t.Errorf("noise key after restart = %v, want %v", got, want)
 	}
@@ -205,7 +205,7 @@ func TestNoiseKeySurvivesLostFile(t *testing.T) {
 func TestDeviceKeyExpiry(t *testing.T) {
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	client, err := svc.Client("acme")
+	client, err := svc.Client(idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestDeviceKeyExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := SocketPath(svc.cfg.DataDir, "acme")
+	sock := SocketPath(svc.cfg.DataDir, idOf(t, svc, "acme"))
 	node, err := client.RegisterNode(t.Context(), user.ID, hstest.PendingNode(t, sock, "laptop"))
 	if err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/gabriel-vasile/ownscale/db"
+	"github.com/gabriel-vasile/ownscale/derrors"
 )
 
 // newMigrateCommand builds the "migrate" subcommand group (up/down/status),
@@ -53,6 +54,18 @@ func newGooseProvider() (*goose.Provider, *slog.Logger, error) {
 		return nil, nil, err
 	}
 	return provider, logger, nil
+}
+
+// migrateAll applies every pending migration.
+func migrateAll(ctx context.Context) (err error) {
+	defer derrors.Wrap(&err, "migrateAll()")
+
+	provider, _, err := newGooseProvider()
+	if err != nil {
+		return err
+	}
+	_, err = provider.Up(ctx)
+	return errors.Join(err, provider.Close())
 }
 
 // gooseProvider returns a goose.Provider applying the embedded migrations

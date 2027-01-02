@@ -43,7 +43,7 @@ require (
 	tailscale.com v1.107.0-pre.0.20261221195949-d8f26741e3e1
 )
 
-replace github.com/juanfont/headscale => github.com/gabriel-vasile/headscale v0.30.0-2
+replace github.com/juanfont/headscale => github.com/gabriel-vasile/headscale v0.30.0-3
 
 require (
 	cloud.google.com/go/auth v0.20.0 // indirect

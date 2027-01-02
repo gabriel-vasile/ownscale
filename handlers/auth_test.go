@@ -286,7 +286,7 @@ func TestAuthCallbackAutoAssignsOrganization(t *testing.T) {
 		t.Fatalf("GetOrganization: %v", err)
 	}
 	// Its headscale starts at sign-up, to create the owner's headscale user.
-	if got := h.orgs.Status(org.Subdomain); got != orgs.StatusActive {
+	if got := h.orgs.Status(org); got != orgs.StatusActive {
 		t.Errorf("organization status = %q, want %q", got, orgs.StatusActive)
 	}
 	if !randomSubdomainRe.MatchString(org.Subdomain) {
@@ -538,7 +538,7 @@ func TestAuthCallbackPlusEmail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOrganization: %v", err)
 	}
-	client, err := h.hs.Ensure(t.Context(), org.Subdomain)
+	client, err := h.hs.Ensure(t.Context(), org.ID)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}

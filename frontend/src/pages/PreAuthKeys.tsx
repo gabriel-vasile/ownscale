@@ -6,7 +6,7 @@ import { errorMessage, listAuthKeys, revokeAuthKey, type PreAuthKey } from '../a
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useConfirm } from '../lib/confirm'
 import CreateAuthKeyDialog from '../components/CreateAuthKeyDialog'
-import { ErrorAlert, PageHeader } from '../components/ui'
+import { ErrorAlert, PageHeader, TagBadge } from '../components/ui'
 import { docPageURL } from '../lib/faq'
 
 const TAG_ONLY = '__tag_only__'
@@ -145,8 +145,8 @@ export default function PreAuthKeys() {
           <div className="card bg-base-100 shadow">
             <div className="card-body p-0">
               {visible.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="table">
+                <div className="@4xl:overflow-x-auto">
+                  <table className="table table-stack">
                     <thead>
                       <tr>
                         <th>Key</th>
@@ -228,21 +228,19 @@ function AuthKeyRow({
   return (
     <tr>
       <td className="font-mono text-sm whitespace-nowrap">{k.key}</td>
-      <td className="whitespace-nowrap">
+      <td data-label="User" className="@4xl:whitespace-nowrap">
         {k.user?.name ?? <span className="opacity-60">(Tag Only)</span>}
       </td>
-      <td>
+      <td data-label="Tags" className={aclTags(k).length === 0 ? '@max-4xl:hidden' : ''}>
         <div className="flex flex-wrap gap-1">
           {aclTags(k).map((t) => (
-            <span key={t} className="badge badge-outline badge-sm font-mono">
-              {t}
-            </span>
+            <TagBadge key={t} tag={t} />
           ))}
         </div>
       </td>
-      <td>{k.reusable ? 'Yes' : 'No'}</td>
-      <td>{k.ephemeral ? 'Yes' : 'No'}</td>
-      <td className="whitespace-nowrap">
+      <td data-label="Reusable">{k.reusable ? 'Yes' : 'No'}</td>
+      <td data-label="Ephemeral">{k.ephemeral ? 'Yes' : 'No'}</td>
+      <td data-label="Expiration" className="whitespace-nowrap">
         {k.revoked ? (
           <span className="badge badge-error badge-sm">Revoked</span>
         ) : expired ? (
@@ -253,10 +251,10 @@ function AuthKeyRow({
           '—'
         )}
       </td>
-      <td className="text-right whitespace-nowrap">
+      <td className="@4xl:text-right @4xl:whitespace-nowrap">
         <button
           type="button"
-          className="btn btn-sm btn-ghost text-error"
+          className="btn btn-sm btn-ghost text-error @max-4xl:-ml-3"
           disabled={k.revoked || revoke.isPending}
           onClick={() => void handleRevoke()}
         >

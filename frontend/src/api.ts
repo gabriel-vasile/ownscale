@@ -484,6 +484,8 @@ export interface Directory {
   users: number
   // Members the directory doesn't list, so it can't suspend them.
   unmatched: { id: string; name: string; email: string }[]
+  // Groups it sends, named as in the access control policy.
+  groups: { name: string; members: number }[]
 }
 
 export function getDirectory(signal?: AbortSignal) {
@@ -542,6 +544,8 @@ export function getInvitePreview(token: string, signal?: AbortSignal) {
 export interface AccessControlResponse {
   content: string
   canManage: boolean
+  // What stopped working since the policy was saved, for those who can edit it.
+  warnings: string[]
 }
 
 export function getAccessControlPolicy(signal?: AbortSignal) {

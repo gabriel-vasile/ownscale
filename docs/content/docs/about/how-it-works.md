@@ -35,7 +35,7 @@ A few things are kept elsewhere, so a backup doesn't cover them:
 | --- | --- | --- |
 | Login in progress: passkey ceremonies, and OpenID Connect requests, codes and tokens issued by Ownscale's OIDC provider | Memory | Lost on every restart. Users in the middle of signing in must start over, and apps that signed in with Ownscale's OIDC provider are signed out when their refresh token stops working. |
 | OIDC provider signing key (`oidc_signing_key.pem`) | `OWNSCALE_DATA_DIR` | A new key is generated. Tokens signed with the old key stop being valid, so apps using the OIDC provider must sign in again. |
-| Funnel node state (`<org>/funnel-tsnet`) | `OWNSCALE_DATA_DIR` | The organization's funnel node joins its tailnet as a new device. Funnels work again after the first request, and the old device entry can be deleted. |
+| Funnel node state (`<organization directory>/funnel-tsnet`) | `OWNSCALE_DATA_DIR` | The organization's funnel node joins its tailnet as a new device. Funnels work again after the first request, and the old device entry can be deleted. |
 | TLS certificates | Caddy's `caddy-data` volume | Caddy requests new ones, which counts against the Let's Encrypt rate limits. |
 
 Back up `OWNSCALE_DATA_DIR` and `caddy-data` along with the replicated

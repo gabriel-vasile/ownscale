@@ -91,7 +91,12 @@ export default function ClientDeviceDialog({ onClose }: { onClose: () => void })
 
       <ol className="space-y-4">
         <Step n={1}>
-          <a className="btn btn-sm btn-outline" href={p.download} target="_blank" rel="noreferrer">
+          <a
+            className="btn btn-sm btn-outline h-auto min-h-8 py-1"
+            href={p.download}
+            target="_blank"
+            rel="noreferrer"
+          >
             <Download className="size-3.5" aria-hidden="true" />
             Download Tailscale for {p.label}
           </a>

@@ -119,7 +119,7 @@ func TestCurrentDERPMap(t *testing.T) {
 func TestRefreshDERPMapPushesToRunningOrgs(t *testing.T) {
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	inst, ok := svc.running("acme")
+	inst, ok := svc.running(idOf(t, svc, "acme"))
 	if !ok {
 		t.Fatal("acme not running")
 	}
@@ -147,7 +147,7 @@ func TestRefreshDERPMapPushesToRunningOrgs(t *testing.T) {
 // derpRegions returns the DERP regions subdomain's running headscale serves.
 func derpRegions(t *testing.T, svc *Service, subdomain string) []tailcfg.DERPRegionID {
 	t.Helper()
-	inst, ok := svc.running(subdomain)
+	inst, ok := svc.running(idOf(t, svc, subdomain))
 	if !ok {
 		t.Fatalf("%s isn't running", subdomain)
 	}
@@ -258,7 +258,7 @@ func TestSetDERPSettings(t *testing.T) {
 			}
 
 			// A restart builds the same map from the stored settings.
-			if err := svc.restartHeadscale(t.Context(), "acme"); err != nil {
+			if err := bySubdomain(t, svc, "acme").Restart(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			if regions := derpRegions(t, svc, "acme"); !slices.Equal(regions, tt.wantRegions) {

@@ -95,7 +95,7 @@ func (q *Queries) GetFunnelRoute(ctx context.Context, arg GetFunnelRouteParams) 
 }
 
 const getFunnelRouteBySubdomainAndLabel = `-- name: GetFunnelRouteBySubdomainAndLabel :one
-SELECT funnel_routes.id, funnel_routes.organization_id, funnel_routes.label, funnel_routes.target_node_id, funnel_routes.target_port, funnel_routes.created_by, funnel_routes.created_at FROM funnel_routes
+SELECT funnel_routes.id, funnel_routes.organization_id, funnel_routes.label, funnel_routes.target_node_id, funnel_routes.target_port, funnel_routes.created_by, funnel_routes.created_at, organizations.id, organizations.subdomain, organizations.created_at, organizations.updated_at, organizations.tailnet_label, organizations.subdomain_changes FROM funnel_routes
 JOIN organizations ON organizations.id = funnel_routes.organization_id
 WHERE organizations.subdomain = ? AND funnel_routes.label = ?
 `
@@ -105,17 +105,28 @@ type GetFunnelRouteBySubdomainAndLabelParams struct {
 	Label     string
 }
 
-func (q *Queries) GetFunnelRouteBySubdomainAndLabel(ctx context.Context, arg GetFunnelRouteBySubdomainAndLabelParams) (FunnelRoute, error) {
+type GetFunnelRouteBySubdomainAndLabelRow struct {
+	FunnelRoute  FunnelRoute
+	Organization Organization
+}
+
+func (q *Queries) GetFunnelRouteBySubdomainAndLabel(ctx context.Context, arg GetFunnelRouteBySubdomainAndLabelParams) (GetFunnelRouteBySubdomainAndLabelRow, error) {
 	row := q.db.QueryRowContext(ctx, getFunnelRouteBySubdomainAndLabel, arg.Subdomain, arg.Label)
-	var i FunnelRoute
+	var i GetFunnelRouteBySubdomainAndLabelRow
 	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.Label,
-		&i.TargetNodeID,
-		&i.TargetPort,
-		&i.CreatedBy,
-		&i.CreatedAt,
+		&i.FunnelRoute.ID,
+		&i.FunnelRoute.OrganizationID,
+		&i.FunnelRoute.Label,
+		&i.FunnelRoute.TargetNodeID,
+		&i.FunnelRoute.TargetPort,
+		&i.FunnelRoute.CreatedBy,
+		&i.FunnelRoute.CreatedAt,
+		&i.Organization.ID,
+		&i.Organization.Subdomain,
+		&i.Organization.CreatedAt,
+		&i.Organization.UpdatedAt,
+		&i.Organization.TailnetLabel,
+		&i.Organization.SubdomainChanges,
 	)
 	return i, err
 }

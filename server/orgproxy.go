@@ -14,32 +14,36 @@ import (
 	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
-// orgProxy reverse-proxies requests to an organization's headscale, reached
-// through dial.
+// orgProxy reverse-proxies requests to organizations' headscales.
 type orgProxy struct {
 	baseDomain string
-	dial       func(ctx context.Context, subdomain string) (net.Conn, error)
+	resolve    func(ctx context.Context, subdomain string) (orgID string, err error)
 	transport  *http.Transport
 	logger     *slog.Logger
 }
-
-type subdomainKey struct{}
 
 // proxyIdleConnTimeout is how long an idle keep-alive connection to an
 // organization's headscale is kept.
 const proxyIdleConnTimeout = 90 * time.Second
 
-// newOrgProxy builds an orgProxy. dial connects to a subdomain's in-process
-// headscale instance; a subdomain without an organization (orgs.ErrUnknownOrg)
-// gets a 404, and an organization that isn't running (orgs.ErrNotRunning) a
-// 503.
-func newOrgProxy(baseDomain string, dial func(ctx context.Context, subdomain string) (net.Conn, error), logger *slog.Logger) *orgProxy {
-	p := &orgProxy{baseDomain: baseDomain, dial: dial, logger: logger}
-	// The address is ignored: the org comes from the request context.
+// newOrgProxy builds an orgProxy. resolve returns the ID of a subdomain's
+// organization, and dial connects to an organization's in-process headscale
+// instance. A subdomain without an organization (orgs.ErrUnknownOrg) gets a
+// 404, a client using too many of them (orgs.ErrClientLimit) a 429, and an
+// organization that isn't running (orgs.ErrNotRunning) a 503.
+func newOrgProxy(baseDomain string,
+	resolve func(ctx context.Context, subdomain string) (orgID string, err error),
+	dial func(ctx context.Context, orgID string) (net.Conn, error),
+	logger *slog.Logger) *orgProxy {
+	p := &orgProxy{baseDomain: baseDomain, resolve: resolve, logger: logger}
 	p.transport = &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			subdomain, _ := ctx.Value(subdomainKey{}).(string)
-			return p.dial(ctx, subdomain)
+		// The host is the organization's ID, see serve.
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			orgID, _, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			return dial(ctx, orgID)
 		},
 		// Open connections keep an org awake, so don't hold idle ones.
 		IdleConnTimeout: proxyIdleConnTimeout,
@@ -55,13 +59,15 @@ func (s *orgProxy) serve(w http.ResponseWriter, r *http.Request, subdomain strin
 
 	start := time.Now()
 	rec := &proxyRecorder{ResponseWriter: w, status: http.StatusOK}
-	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: subdomain})
-	proxy.Transport = s.transport
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+	fail := func(w http.ResponseWriter, r *http.Request, err error) {
 		// Scanners try made-up subdomains, so these aren't worth a warning.
 		if errors.Is(err, orgs.ErrUnknownOrg) {
 			s.logger.Debug("no organization for subdomain", "subdomain", subdomain, "method", r.Method, "path", r.URL.Path)
 			http.Error(w, "organization not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, orgs.ErrClientLimit) {
+			http.Error(w, orgs.ErrClientLimit.Error(), http.StatusTooManyRequests)
 			return
 		}
 		s.logger.Warn("proxy to organization failed", "subdomain", subdomain, "method", r.Method, "path", r.URL.Path, "error", err)
@@ -71,7 +77,16 @@ func (s *orgProxy) serve(w http.ResponseWriter, r *http.Request, subdomain strin
 		}
 		w.WriteHeader(http.StatusBadGateway)
 	}
-	proxy.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), subdomainKey{}, subdomain)))
+	// Checked per request, as pooled connections to an awake org don't dial
+	// again.
+	if orgID, err := s.resolve(r.Context(), subdomain); err != nil {
+		fail(rec, r, err)
+	} else {
+		proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: orgID})
+		proxy.Transport = s.transport
+		proxy.ErrorHandler = fail
+		proxy.ServeHTTP(rec, r)
+	}
 	countResponse(hostOrg.String(), rec.status)
 
 	// For an upgraded connection (devices' control connections), this logs

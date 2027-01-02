@@ -37,7 +37,10 @@ export default function ListEditor({
           <span className="text-sm text-base-content/60">None configured</span>
         )}
         {items.map((item) => (
-          <span key={item} className="badge badge-lg gap-2">
+          <span
+            key={item}
+            className="badge badge-lg h-auto min-h-7 max-w-full gap-2 py-px whitespace-normal wrap-anywhere"
+          >
             {item}
             {!disabled && (
               <button
@@ -57,7 +60,7 @@ export default function ListEditor({
           <input
             {...rawTextProps}
             type="text"
-            className="input input-bordered input-sm flex-1"
+            className="input input-bordered input-sm flex-1 min-w-0"
             placeholder={placeholder}
             value={value}
             onChange={(e) => {

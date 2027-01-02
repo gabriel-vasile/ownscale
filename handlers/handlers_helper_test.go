@@ -199,11 +199,11 @@ func newRealOrgTestHandlersIn(t *testing.T, dataDir string) (*Handlers, realOrg)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	client, err := h.orgs.Ensure(t.Context(), "acme")
+	client, err := h.orgs.Ensure(t.Context(), org.ID)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	return h, realOrg{org: org, client: client, sock: orgs.SocketPath(dataDir, "acme")}
+	return h, realOrg{org: org, client: client, sock: orgs.SocketPath(dataDir, org.ID)}
 }
 
 // createMember creates a member of o with the given role, provider, email
@@ -240,7 +240,7 @@ func (o realOrg) createEmployee(t *testing.T, h *Handlers, role, provider, provi
 func (o realOrg) insertMember(t *testing.T, h *Handlers, params sqlcgen.CreateUserParams) sqlcgen.User {
 	t.Helper()
 	params.OrganizationID = o.org.ID
-	user, err := h.insertUser(t.Context(), o.org.Subdomain, params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
+	user, err := h.insertUser(t.Context(), params, func(q *sqlcgen.Queries, params sqlcgen.CreateUserParams) (sqlcgen.User, error) {
 		return q.CreateUser(t.Context(), params)
 	})
 	if err != nil {

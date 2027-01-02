@@ -6,10 +6,13 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/peterbourgon/ff/v4"
 	"github.com/pressly/goose/v3"
 
+	"github.com/gabriel-vasile/ownscale/config"
 	"github.com/gabriel-vasile/ownscale/db"
 )
 
@@ -122,5 +125,74 @@ func TestMigrateUpDownStatus(t *testing.T) {
 	// underlying goose.ErrNoNextVersion / goose.ErrNoCurrentVersion case.
 	if err := migrateDown(ctx, provider); err == nil {
 		t.Fatal("migrateDown with nothing applied: expected an error, got nil")
+	}
+}
+
+// TestRestoreOrganizationsOldDatabase: upgrading runs the restore command
+// before the server migrates the previous release's database.
+func TestRestoreOrganizationsOldDatabase(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("OWNSCALE_DATA_DIR", dataDir)
+	t.Setenv("OWNSCALE_BASE_DOMAIN", "example.com")
+	pool, err := db.Connect(filepath.Join(dataDir, config.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	provider, err := gooseProvider(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpByOne(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := newRestoreOrganizationsCommand(ff.NewFlagSet("restore"))
+	if err := cmd.Exec(t.Context(), nil); err != nil {
+		t.Fatalf("restore organizations: %v", err)
+	}
+	if pending, err := provider.HasPending(t.Context()); err != nil || pending {
+		t.Errorf("HasPending = %v, %v, want every migration applied", pending, err)
+	}
+}
+
+// TestMigrateDropDataDir: the files of an organization in another directory
+// than the one named after its ID would be lost track of.
+func TestMigrateDropDataDir(t *testing.T) {
+	const before = 21
+	tests := []struct {
+		name    string
+		dataDir string
+		wantErr bool
+	}{
+		{name: "moved", dataDir: "1"},
+		{name: "not moved", dataDir: "acme", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			provider, pool := testProvider(t)
+			if _, err := provider.UpTo(t.Context(), before); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec("INSERT INTO organizations (id, subdomain, tailnet_label, data_dir) VALUES ('1', 'acme', 'netacme', ?)", tt.dataDir); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := provider.UpTo(t.Context(), before+1)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("UpTo = %v, want error: %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				if !strings.Contains(err.Error(), "start_v0_1_22_first_to_move_data") {
+					t.Errorf("UpTo = %v, want it to name the constraint", err)
+				}
+			} else if _, err := provider.DownTo(t.Context(), before); err != nil {
+				t.Fatal(err)
+			}
+			var dir string
+			if err := pool.QueryRow("SELECT data_dir FROM organizations").Scan(&dir); err != nil || dir != tt.dataDir {
+				t.Errorf("data_dir = %q, %v, want %q", dir, err, tt.dataDir)
+			}
+		})
 	}
 }

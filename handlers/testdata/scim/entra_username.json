@@ -1,0 +1,79 @@
+[
+  {
+    "method": "GET",
+    "path": "/Users?filter=userName+eq+%22ana%40acme.com%22",
+    "status": 200,
+    "wantUsers": 0
+  },
+  {
+    "method": "POST",
+    "path": "/Users",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:schemas:core:2.0:User","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],"externalId":"5e0a1c5e-0000-4000-8000-00000000000d","userName":"ana@acme.com","active":true,"displayName":"Ana","meta":{"resourceType":"User"}},
+    "status": 201,
+    "wantActive": true
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"title","value":"Left"},{"op":"replace","value":{"active":false,"displayName":"Anna Jones"}}]},
+    "status": 200,
+    "wantActive": false
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/Users?filter=userName+eq+%22anna%40acme.com%22",
+    "status": 200,
+    "wantUsers": 0
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"title","value":"Left"},{"op":"replace","value":{"active":true,"displayName":"Anna Jones","userName":"anna@acme.com"}}]},
+    "status": 200,
+    "wantActive": true,
+    "wantUserName": "anna@acme.com"
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/Users?filter=userName+eq+%225e0a1c5e00004000800000000000000danna%40acme.com%22",
+    "status": 200,
+    "wantUsers": 0
+  },
+  {
+    "method": "PATCH",
+    "path": "/Users/{id}",
+    "contentType": "application/scim+json; charset=utf-8",
+    "body": {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"title","value":"Left"},{"op":"replace","value":{"active":false,"displayName":"Anna Jones","userName":"5e0a1c5e00004000800000000000000danna@acme.com"}}]},
+    "status": 200,
+    "wantActive": false,
+    "wantUserName": "5e0a1c5e00004000800000000000000danna@acme.com"
+  },
+  {
+    "method": "GET",
+    "path": "/Users/{id}",
+    "status": 200
+  },
+  {
+    "method": "DELETE",
+    "path": "/Users/{id}",
+    "status": 204
+  }
+]

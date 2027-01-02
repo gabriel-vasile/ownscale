@@ -16,7 +16,6 @@ import (
 	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
 	"github.com/oapi-codegen/nullable"
 	"github.com/rs/xid"
-	"github.com/tailscale/hujson"
 
 	dbpkg "github.com/gabriel-vasile/ownscale/db"
 	"github.com/gabriel-vasile/ownscale/db/sqlcgen"
@@ -37,6 +36,13 @@ func (f fakeHeadscaleClients) Ensure(context.Context, string) (*hscl.Client, err
 		return nil, f.err
 	}
 	return f.client, nil
+}
+
+func (f fakeHeadscaleClients) WithClient(_ context.Context, _ string, do func(*hscl.Client) error) error {
+	if f.err != nil {
+		return f.err
+	}
+	return do(f.client)
 }
 
 // v0 is the path prefix of headscale's management API.
@@ -80,14 +86,10 @@ func requestBody(t *testing.T, r *http.Request) string {
 
 // newFakeHeadscaleServer builds a fake implementing enough of
 // headscale's management API to exercise the /api/machines handlers, and
-// a *hscl.Client pointed at it. The returned *string is the
-// in-memory ACL policy GetPolicy/SetPolicy serve/mutate, starting out with
-// no "tagOwners" section (matching a freshly provisioned org).
-func newFakeHeadscaleServer(t *testing.T) (*hscl.Client, *[]*http.Request, *string, *[]string) {
+// a *hscl.Client pointed at it.
+func newFakeHeadscaleServer(t *testing.T) (*hscl.Client, *[]*http.Request) {
 	t.Helper()
 	var requests []*http.Request
-	policy := `{"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`
-	var lastTags []string
 
 	alice := clientv0.OwnerUser{Id: "1", Name: "alice"}
 	node1 := fakeNode("1", "node1", alice, true)
@@ -130,9 +132,6 @@ func newFakeHeadscaleServer(t *testing.T) (*hscl.Client, *[]*http.Request, *stri
 		hstest.Answer(w, http.StatusOK, node)
 	})
 	mux.HandleFunc("PUT "+v0+"/nodes/1/tags", func(w http.ResponseWriter, r *http.Request) {
-		var body clientv0.SetNodeTagsBody
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		lastTags = body.Tags
 		hstest.Answer(w, http.StatusOK, node1)
 	})
 	mux.HandleFunc("PUT "+v0+"/nodes/1/routes", func(w http.ResponseWriter, r *http.Request) {
@@ -156,16 +155,6 @@ func newFakeHeadscaleServer(t *testing.T) (*hscl.Client, *[]*http.Request, *stri
 			return
 		}
 		hstest.Answer(w, http.StatusOK, clientv0.User{Id: r.PathValue("id"), Created: created})
-	})
-	mux.HandleFunc(v0+"/policy", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			var body clientv0.SetPolicyBody
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if r.URL.Query().Get("dryRun") != "true" {
-				policy = body.Policy
-			}
-		}
-		hstest.Answer(w, http.StatusOK, clientv0.Policy{Mode: "database", Policy: policy})
 	})
 	mux.HandleFunc("GET "+v0+"/auth-keys", func(w http.ResponseWriter, r *http.Request) {
 		hstest.Answer(w, http.StatusOK, clientv0.AuthKeyList{AuthKeys: []clientv0.AuthKey{key}})
@@ -196,7 +185,7 @@ func newFakeHeadscaleServer(t *testing.T) (*hscl.Client, *[]*http.Request, *stri
 	})
 
 	client := hscl.NewUnix(hstest.Socket(t, recordRequests(&requests, mux)))
-	return client, &requests, &policy, &lastTags
+	return client, &requests
 }
 
 // activeOrgUser inserts the owner of a new active organization and points
@@ -205,22 +194,10 @@ func newFakeHeadscaleServer(t *testing.T) (*hscl.Client, *[]*http.Request, *stri
 // withHeadscaleClient, and the recorded requests slice.
 func activeOrgUser(t *testing.T, h *Handlers, queries *dbpkg.TxQueries) (sqlcgen.User, *hscl.Client, *[]*http.Request) {
 	t.Helper()
-	user, client, requests, _, _ := activeOrgUserWithPolicy(t, h, queries)
-	return user, client, requests
-}
-
-// activeOrgUserWithPolicy is activeOrgUser plus a pointer to the fake
-// server's in-memory ACL policy and to the tags from the most recent
-// .../tags request, for tests exercising SetMachineTags's normalization
-// and tagOwners auto-provisioning.
-func activeOrgUserWithPolicy(t *testing.T, h *Handlers, queries *dbpkg.TxQueries) (sqlcgen.User, *hscl.Client, *[]*http.Request, *string, *[]string) {
-	t.Helper()
 	user := insertUser(t, queries)
-
-	client, requests, policy, lastTags := newFakeHeadscaleServer(t)
+	client, requests := newFakeHeadscaleServer(t)
 	h.hs = fakeHeadscaleClients{client: client}
-
-	return user, client, requests, policy, lastTags
+	return user, client, requests
 }
 
 // TestAssignableUsers checks which members ListMachines and ListAuthKeys
@@ -237,7 +214,7 @@ func TestAssignableUsers(t *testing.T) {
 		t.Run(ep.name, func(t *testing.T) {
 			h, org, users := newOrgTestHandlers(t, RoleOwner, RoleMember)
 			owner, member := users[0], users[1]
-			client, _, _, _ := newFakeHeadscaleServer(t)
+			client, _ := newFakeHeadscaleServer(t)
 
 			for _, tc := range []struct {
 				caller sqlcgen.User
@@ -401,156 +378,6 @@ func TestRenameMachineRejectsInvalidName(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestSetMachineTagsNormalization covers normalizeTags: the frontend's
-// dialog claims it adds the "tag:" prefix automatically, so the backend
-// must actually do it (defense in depth for any API caller), regardless of
-// case, whitespace, or duplicate/empty entries.
-func TestSetMachineTagsNormalization(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    []string
-		wantTags []string
-	}{
-		{"already prefixed", []string{"tag:a", "tag:b"}, []string{"tag:a", "tag:b"}},
-		{"missing prefix is added", []string{"a", "tag:b"}, []string{"tag:a", "tag:b"}},
-		{"whitespace and case are normalized", []string{" Tag:A ", "B"}, []string{"tag:a", "tag:b"}},
-		{"empty and duplicate entries are dropped", []string{"a", "tag:a", "", "  "}, []string{"tag:a"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h, queries := newTestHandlers(t)
-			user, client, requests, _, lastTags := activeOrgUserWithPolicy(t, h, queries)
-
-			payload, err := json.Marshal(map[string][]string{"tags": tt.input})
-			if err != nil {
-				t.Fatalf("json.Marshal: %v", err)
-			}
-			req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", bytes.NewReader(payload)), user), client), "id", "1")
-			rec := httptest.NewRecorder()
-			h.SetMachineTags(rec, req)
-
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-			}
-			var tagsReqSeen bool
-			for _, r := range *requests {
-				if strings.HasSuffix(r.URL.Path, "/tags") {
-					tagsReqSeen = true
-				}
-			}
-			if !tagsReqSeen {
-				t.Fatal("no request sent to .../tags")
-			}
-			if !slices.Equal(*lastTags, tt.wantTags) {
-				t.Errorf("tags sent to headscale = %v, want %v", *lastTags, tt.wantTags)
-			}
-		})
-	}
-}
-
-// TestSetMachineTagsProvisionsTagOwners covers ensureTagOwners: headscale
-// rejects any tag missing from the ACL policy's tagOwners map (see
-// hscontrol/state.State.SetNodeTags in headscale's source), and ownscale's
-// seeded default policy never declares any tag -- so the handler must add
-// missing tags to tagOwners itself before calling SetTags.
-func TestSetMachineTagsProvisionsTagOwners(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, _, policy, _ := activeOrgUserWithPolicy(t, h, queries)
-
-	if strings.Contains(*policy, "tagOwners") {
-		t.Fatalf("test fixture precondition failed: policy already has tagOwners: %s", *policy)
-	}
-
-	body := strings.NewReader(`{"tags":["tag:server"]}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client), "id", "1")
-	rec := httptest.NewRecorder()
-	h.SetMachineTags(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-
-	var parsed struct {
-		TagOwners map[string][]string `json:"tagOwners"`
-	}
-	if err := json.Unmarshal([]byte(*policy), &parsed); err != nil {
-		t.Fatalf("policy sent to SetPolicy is not valid JSON: %v: %s", err, *policy)
-	}
-	owners, ok := parsed.TagOwners["tag:server"]
-	if !ok || len(owners) == 0 {
-		t.Fatalf("policy tagOwners missing/empty entry for tag:server: %+v", parsed.TagOwners)
-	}
-}
-
-// TestSetMachineTagsSkipsPolicyUpdateWhenTagAlreadyOwned covers the case
-// where every requested tag is already declared: ensureTagOwners must not
-// call SetPolicy needlessly.
-func TestSetMachineTagsSkipsPolicyUpdateWhenTagAlreadyOwned(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, requests, policy, _ := activeOrgUserWithPolicy(t, h, queries)
-	*policy = `{"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}],"tagOwners":{"tag:server":["alice"]}}`
-
-	body := strings.NewReader(`{"tags":["tag:server"]}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client), "id", "1")
-	rec := httptest.NewRecorder()
-	h.SetMachineTags(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	for _, r := range *requests {
-		if r.URL.Path == v0+"/policy" && r.Method == http.MethodPut {
-			t.Fatal("SetPolicy should not be called when every tag is already in tagOwners")
-		}
-	}
-}
-
-// TestSetMachineTagsPreservesPolicyCommentsAndFormatting covers the actual
-// bug: ensureTagOwners used to decode the policy into a map and re-encode
-// it, which silently dropped comments and reordered/reformatted everything.
-// It must now only patch in the new tagOwners entry, leaving the rest of
-// the HuJSON document byte-for-byte untouched.
-func TestSetMachineTagsPreservesPolicyCommentsAndFormatting(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, _, policy, _ := activeOrgUserWithPolicy(t, h, queries)
-	original := "{\n" +
-		"  // keep this comment\n" +
-		"  \"acls\": [\n" +
-		"    {\"action\": \"accept\", \"src\": [\"*\"], \"dst\": [\"*:*\"]},\n" +
-		"  ],\n" +
-		"}\n"
-	*policy = original
-
-	body := strings.NewReader(`{"tags":["tag:server"]}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/tags", body), user), client), "id", "1")
-	rec := httptest.NewRecorder()
-	h.SetMachineTags(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(*policy, "// keep this comment") {
-		t.Fatalf("policy sent to SetPolicy dropped the original comment: %s", *policy)
-	}
-	if !strings.Contains(*policy, `"action": "accept"`) {
-		t.Fatalf("policy sent to SetPolicy reformatted the original acls entry: %s", *policy)
-	}
-	var parsed struct {
-		TagOwners map[string][]string `json:"tagOwners"`
-	}
-	standardized, err := hujson.Standardize([]byte(*policy))
-	if err != nil {
-		t.Fatalf("policy sent to SetPolicy is not valid HuJSON: %v: %s", err, *policy)
-	}
-	if err := json.Unmarshal(standardized, &parsed); err != nil {
-		t.Fatalf("policy sent to SetPolicy is not valid JSON: %v: %s", err, *policy)
-	}
-	if owners := parsed.TagOwners["tag:server"]; len(owners) == 0 {
-		t.Fatalf("policy tagOwners missing/empty entry for tag:server: %+v", parsed.TagOwners)
 	}
 }
 
@@ -851,7 +678,7 @@ func TestWithoutFunnelUser(t *testing.T) {
 
 func TestGetMachineByIP(t *testing.T) {
 	h, org, users := newOrgTestHandlers(t, RoleOwner)
-	client, _, _, _ := newFakeHeadscaleServer(t)
+	client, _ := newFakeHeadscaleServer(t)
 
 	tests := []struct {
 		name string

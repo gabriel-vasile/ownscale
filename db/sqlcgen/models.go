@@ -21,6 +21,22 @@ type DirectoryConnection struct {
 	TokenHash      string
 	LastSyncAt     sql.NullTime
 	CreatedAt      time.Time
+	Domain         string
+}
+
+type DirectoryGroup struct {
+	ID             string
+	OrganizationID string
+	Name           string
+	DisplayName    string
+	ExternalID     string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type DirectoryGroupMember struct {
+	GroupID string
+	UserID  string
 }
 
 type FunnelRoute struct {

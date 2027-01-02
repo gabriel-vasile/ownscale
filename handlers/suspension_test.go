@@ -3,10 +3,13 @@ package handlers
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,7 +151,7 @@ func TestSuspendSharedDevice(t *testing.T) {
 	if err := h.orgs.ForOrg(o.org).Sleep(t.Context()); err != nil {
 		t.Fatalf("Sleep: %v", err)
 	}
-	pool, err := dbpkg.Connect(filepath.Join(dataDir, orgs.DBFile(o.org.Subdomain)))
+	pool, err := dbpkg.Connect(filepath.Join(dataDir, orgs.DBFile(o.org.ID)))
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -156,7 +159,7 @@ func TestSuspendSharedDevice(t *testing.T) {
 	if err := errors.Join(err, pool.Close()); err != nil {
 		t.Fatalf("share machine key: %v", err)
 	}
-	client, err := h.orgs.Ensure(t.Context(), o.org.Subdomain)
+	client, err := h.orgs.Ensure(t.Context(), o.org.ID)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -182,7 +185,7 @@ func TestSuspendWhileAsleep(t *testing.T) {
 		t.Fatalf("Sleep: %v", err)
 	}
 	mustSetSuspended(t, h, owner, member, true)
-	client, err := h.orgs.Client(o.org.Subdomain)
+	client, err := h.orgs.Client(o.org.ID)
 	if err != nil {
 		t.Fatalf("Client: %v", err)
 	}
@@ -203,6 +206,105 @@ func TestSuspendAgain(t *testing.T) {
 	mustSetSuspended(t, h, owner, member, true)
 	if !getNode(t, o.client, left.ID).Expired {
 		t.Error("device is logged in")
+	}
+}
+
+// TestLogOutConcurrently: members logged out at the same time all lose their
+// logins, although each log-out restarts headscale.
+func TestLogOutConcurrently(t *testing.T) {
+	h, o := newRealOrgTestHandlers(t)
+	var members []sqlcgen.User
+	var nodes []hscl.Node
+	for i := range 4 {
+		name := fmt.Sprintf("member%d", i)
+		m := o.createMember(t, h, RoleMember, "oidc1", name+"@corp.com", true)
+		members = append(members, m)
+		nodes = append(nodes, o.registerMachine(t, m, name+"-laptop"))
+	}
+
+	var wg sync.WaitGroup
+	for _, m := range members {
+		wg.Go(func() {
+			if err := h.logOut(t.Context(), o.org, m.HeadscaleUserID); err != nil {
+				t.Errorf("logOut(%s): %v", m.Email, err)
+			}
+		})
+	}
+	wg.Wait()
+
+	client, err := h.orgs.Ensure(t.Context(), o.org.ID)
+	if err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	for i, n := range nodes {
+		if !getNode(t, client, n.ID).Expired {
+			t.Errorf("%s is logged in", members[i].Email)
+		}
+	}
+}
+
+// TestLogOutAfterRename: a request that loaded its organization before a rename
+// ends the member's logins there, and none in the organization that took the
+// old subdomain.
+func TestLogOutAfterRename(t *testing.T) {
+	h, o := newRealOrgTestHandlers(t)
+	member := o.createMember(t, h, RoleMember, "oidc1", "member@corp.com", true)
+	if err := h.orgs.ForOrg(o.org).Rename(t.Context(), "bravo"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	newOrg, err := h.orgs.Create(t.Context(), "acme")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	client, err := h.orgs.Ensure(t.Context(), newOrg.ID)
+	if err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	// Each headscale numbers its users from 1, so IDs repeat between them.
+	other, err := client.CreateUser(t.Context(), hscl.CreateUserParams{Name: "other"})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if other.ID != member.HeadscaleUserID {
+		t.Fatalf("headscale user IDs = %s and %s, want the same", other.ID, member.HeadscaleUserID)
+	}
+
+	addKey := func(orgID, userID string) {
+		t.Helper()
+		client, err := h.orgs.Ensure(t.Context(), orgID)
+		if err != nil {
+			t.Fatalf("Ensure: %v", err)
+		}
+		if _, err := client.CreatePreAuthKey(t.Context(), hscl.CreatePreAuthKeyParams{UserID: userID, Expiration: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatalf("CreatePreAuthKey: %v", err)
+		}
+	}
+	usable := func(orgID string) bool {
+		t.Helper()
+		client, err := h.orgs.Ensure(t.Context(), orgID)
+		if err != nil {
+			t.Fatalf("Ensure: %v", err)
+		}
+		keys, err := client.ListPreAuthKeys(t.Context())
+		if err != nil {
+			t.Fatalf("ListPreAuthKeys: %v", err)
+		}
+		return slices.ContainsFunc(keys, func(k hscl.PreAuthKey) bool { return usableKeyOf(k, member.HeadscaleUserID) })
+	}
+	addKey(o.org.ID, member.HeadscaleUserID)
+	addKey(newOrg.ID, other.ID)
+
+	if err := h.logOut(t.Context(), o.org, member.HeadscaleUserID); err != nil {
+		t.Fatalf("logOut: %v", err)
+	}
+	if usable(o.org.ID) {
+		t.Error("the member's key is usable")
+	}
+	if !usable(newOrg.ID) {
+		t.Error("the other organization's key was revoked")
+	}
+	if found, err := h.hasLogins(t.Context(), o.org, member.HeadscaleUserID); err != nil || found {
+		t.Errorf("hasLogins = %t, %v, want false: those are the other organization's", found, err)
 	}
 }
 

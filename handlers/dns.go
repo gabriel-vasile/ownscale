@@ -54,8 +54,6 @@ func (h *Handlers) UpdateDNSSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := h.orgs.ForOrg(org).SetDNSSettings(r.Context(), req)
-	// Because headscale got restarted, funnel machine keeps connections to the old one.
-	h.funnel.Evict(org.Subdomain)
 	if err != nil {
 		if invalid, ok := errors.AsType[*orgs.InvalidConfigError](err); ok {
 			h.writeError(w, http.StatusBadRequest, invalid.Error())

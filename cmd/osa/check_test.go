@@ -73,11 +73,26 @@ func newLiveData(t *testing.T, subdomains ...string) *config.Config {
 	return cfg
 }
 
+// orgID returns the ID of the organization with subdomain.
+func orgID(t *testing.T, cfg *config.Config, subdomain string) string {
+	t.Helper()
+	conn, err := sql.Open("sqlite", cfg.Database())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var id string
+	if err := conn.QueryRow("SELECT id FROM organizations WHERE subdomain = ?", subdomain).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 // storePolicy makes policy subdomain's current headscale policy, as an
 // older headscale may have accepted it.
 func storePolicy(t *testing.T, cfg *config.Config, subdomain, policy string) {
 	t.Helper()
-	conn, err := sql.Open("sqlite", filepath.Join(cfg.DataDir, orgs.DBFile(subdomain)))
+	conn, err := sql.Open("sqlite", filepath.Join(cfg.DataDir, orgs.DBFile(orgID(t, cfg, subdomain))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +167,7 @@ func TestCheckOrganizations(t *testing.T) {
 			name: "missing database",
 			orgs: []string{"acme", "beta"},
 			breakFn: func(t *testing.T, cfg *config.Config) {
-				if err := os.Remove(filepath.Join(cfg.DataDir, orgs.DBFile("beta"))); err != nil {
+				if err := os.Remove(filepath.Join(cfg.DataDir, orgs.DBFile(orgID(t, cfg, "beta")))); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -210,7 +225,7 @@ func TestCheckOrganizations(t *testing.T) {
 				}
 			}
 			for _, sub := range tt.orgs {
-				if exists(filepath.Join(workDir, sub)) {
+				if exists(filepath.Join(workDir, orgID(t, cfg, sub))) {
 					t.Errorf("copy of %s left in the work directory", sub)
 				}
 			}

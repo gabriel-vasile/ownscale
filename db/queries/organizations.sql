@@ -1,6 +1,6 @@
 -- name: CreateOrganization :one
 INSERT INTO organizations (id, subdomain, tailnet_label)
-VALUES (?, ?, ?)
+VALUES (sqlc.arg(id), sqlc.arg(subdomain), sqlc.arg(tailnet_label))
 RETURNING *;
 
 -- name: GetOrganizationBySubdomain :one
@@ -12,9 +12,6 @@ SELECT * FROM organizations WHERE id = ?;
 -- name: ListOrganizations :many
 SELECT * FROM organizations ORDER BY subdomain;
 
--- name: ListSubdomains :many
-SELECT subdomain FROM organizations ORDER BY subdomain;
-
 -- name: DeleteOrganization :exec
 DELETE FROM organizations WHERE id = ?;
 
@@ -24,4 +21,4 @@ SELECT COUNT(*) FROM organizations;
 -- name: RenameOrganization :execrows
 UPDATE organizations
 SET subdomain = sqlc.arg(new_subdomain), subdomain_changes = subdomain_changes + 1
-WHERE id = sqlc.arg(id) AND subdomain = sqlc.arg(old_subdomain) AND subdomain_changes < sqlc.arg(max_changes);
+WHERE id = sqlc.arg(id) AND subdomain_changes < sqlc.arg(max_changes);

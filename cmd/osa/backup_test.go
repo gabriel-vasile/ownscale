@@ -17,13 +17,13 @@ import (
 	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
-// backUpOrg replicates a database for subdomain, holding a row with
-// marker, to replicaDir.
-func backUpOrg(t *testing.T, cfg config.BackupConfig, replicaDir, subdomain, marker string) {
+// backUpOrg replicates a database for orgID, holding a row with marker, to
+// replicaDir.
+func backUpOrg(t *testing.T, cfg config.BackupConfig, replicaDir, orgID, marker string) {
 	t.Helper()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	relPath := orgs.DBFile(subdomain)
+	relPath := orgs.DBFile(orgID)
 
 	pool, err := db.Connect(filepath.Join(dataDir, relPath))
 	if err != nil {
@@ -82,17 +82,17 @@ func readMarker(t *testing.T, path string) string {
 func TestVerifyAndRestoreOrganizations(t *testing.T) {
 	ctx := context.Background()
 	_, queries := dbtest.New(t)
-	dbtest.CreateOrg(t, queries.Queries, "acme")
-	dbtest.CreateOrg(t, queries.Queries, "globex")
+	acmeDB := orgs.DBFile(dbtest.CreateOrg(t, queries.Queries, "acme").ID)
+	globexDB := orgs.DBFile(dbtest.CreateOrg(t, queries.Queries, "globex").ID)
 
 	replicaDir := t.TempDir()
 	cfg := config.BackupConfig{ReplicaURL: "file://" + replicaDir, SyncInterval: 10 * time.Millisecond}
-	backUpOrg(t, cfg, replicaDir, "acme", "acme-backup")
-	backUpOrg(t, cfg, replicaDir, "globex", "globex-backup")
+	backUpOrg(t, cfg, replicaDir, filepath.Dir(acmeDB), "acme-backup")
+	backUpOrg(t, cfg, replicaDir, filepath.Dir(globexDB), "globex-backup")
 
 	// globex is still present locally; acme was lost.
 	dataDir := t.TempDir()
-	globex, err := db.Connect(filepath.Join(dataDir, orgs.DBFile("globex")))
+	globex, err := db.Connect(filepath.Join(dataDir, globexDB))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +109,10 @@ func TestVerifyAndRestoreOrganizations(t *testing.T) {
 	if err := restoreOrganizations(ctx, io.Discard, cfg, dataDir, queries); err != nil {
 		t.Fatalf("restoreOrganizations: %v", err)
 	}
-	if got := readMarker(t, filepath.Join(dataDir, orgs.DBFile("acme"))); got != "acme-backup" {
+	if got := readMarker(t, filepath.Join(dataDir, acmeDB)); got != "acme-backup" {
 		t.Errorf("acme marker = %q, want it restored from backup", got)
 	}
-	if got := readMarker(t, filepath.Join(dataDir, orgs.DBFile("globex"))); got != "globex-local" {
+	if got := readMarker(t, filepath.Join(dataDir, globexDB)); got != "globex-local" {
 		t.Errorf("globex marker = %q, want the local database left alone", got)
 	}
 

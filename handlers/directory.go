@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gabriel-vasile/ownscale/auth"
@@ -27,10 +28,14 @@ func hashDirectoryToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// dropDirectory disconnects orgID's directory. The people it suspended stay
-// suspended until an admin restores them.
+// dropDirectory disconnects orgID's directory and deletes its groups, so
+// callers have to sync the policy after committing. The people it suspended
+// stay suspended until an admin restores them.
 func dropDirectory(ctx context.Context, q *sqlcgen.Queries, orgID string) error {
 	if err := q.ReleaseDirectoryUsers(ctx, orgID); err != nil {
+		return err
+	}
+	if err := q.DeleteDirectoryGroups(ctx, orgID); err != nil {
 		return err
 	}
 	return q.DeleteDirectoryConnection(ctx, orgID)
@@ -112,10 +117,17 @@ type directoryResponse struct {
 	// URL is the connected directory's SCIM URL.
 	URL string `json:"url"`
 	// LastSyncAt is empty until the directory's first request.
-	LastSyncAt string `json:"lastSyncAt"`
-	Users      int64  `json:"users"`
+	LastSyncAt string           `json:"lastSyncAt"`
+	Users      int64            `json:"users"`
+	Groups     []directoryGroup `json:"groups"`
 	// Unmatched are the members the directory can't suspend.
 	Unmatched []directoryMember `json:"unmatched"`
+}
+
+type directoryGroup struct {
+	// Name is what the access control policy calls the group.
+	Name    string `json:"name"`
+	Members int64  `json:"members"`
 }
 
 type directoryMember struct {
@@ -156,7 +168,7 @@ func (h *Handlers) providerStatus(name string) oidcProviderStatus {
 }
 
 func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directoryResponse, error) {
-	res := directoryResponse{Providers: []oidcProviderStatus{}, Unmatched: []directoryMember{}}
+	res := directoryResponse{Providers: []oidcProviderStatus{}, Groups: []directoryGroup{}, Unmatched: []directoryMember{}}
 	providers, err := directoryProviders(ctx, h.queries.Queries, orgID)
 	if err != nil {
 		return res, err
@@ -179,6 +191,13 @@ func (h *Handlers) directoryResponse(ctx context.Context, orgID string) (directo
 	}
 	if res.Users, err = h.queries.CountDirectoryUsers(ctx, orgID); err != nil {
 		return res, err
+	}
+	groups, err := h.queries.ListDirectoryGroupSizes(ctx, orgID)
+	if err != nil {
+		return res, err
+	}
+	for _, g := range groups {
+		res.Groups = append(res.Groups, directoryGroup{Name: orgs.DirectoryGroupName(g.Name, g.Domain), Members: g.Members})
 	}
 	members, err := h.queries.ListMembersOutsideDirectory(ctx, orgID)
 	if err != nil {
@@ -229,11 +248,12 @@ func (h *Handlers) setDirectoryToken(ctx context.Context, orgID, provider, token
 		return err
 	}
 	defer rollback()
-	providers, err := directoryProviders(ctx, q, orgID)
+	rules, err := q.ListJoinRulesByOrganization(ctx, orgID)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(providers, provider) {
+	i := slices.IndexFunc(rules, func(r sqlcgen.OrgJoinRule) bool { return r.Provider == provider })
+	if i < 0 || !supportsDirectory(provider) {
 		return errNoDirectoryProvider
 	}
 	// The people already reported have that provider's IDs.
@@ -248,6 +268,7 @@ func (h *Handlers) setDirectoryToken(ctx context.Context, orgID, provider, token
 		OrganizationID: orgID,
 		Provider:       provider,
 		TokenHash:      tokenHash,
+		Domain:         strings.ToLower(rules[i].MatchValue),
 	}); err != nil {
 		return err
 	}
@@ -264,6 +285,7 @@ func (h *Handlers) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	h.orgs.SyncPolicy(r.Context(), org)
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

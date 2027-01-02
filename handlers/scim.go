@@ -75,6 +75,12 @@ func newSCIMServer(h *Handlers) (scim.Server, error) {
 			Endpoint: "/Users",
 			Schema:   schema.CoreUserSchema(),
 			Handler:  scimUsers{h},
+		}, {
+			ID:       optional.NewString("Group"),
+			Name:     "Group",
+			Endpoint: scimGroupsEndpoint,
+			Schema:   schema.CoreGroupSchema(),
+			Handler:  scimGroups{h},
 		}},
 	}, scim.WithBaseURL(h.scimURL()))
 }
@@ -108,7 +114,11 @@ func (h *Handlers) requireSCIMToken(next http.Handler) http.Handler {
 		}
 		ctx := h.withOrgLogger(orgs.WithoutClient(r.Context()), org.Subdomain)
 		r = r.WithContext(context.WithValue(ctx, scimDirectoryKey{}, scimDirectory{org: org, provider: conn.Provider}))
-		r.Body = http.MaxBytesReader(w, r.Body, maxSCIMBodySize)
+		maxSize, normalize := int64(maxSCIMBodySize), normalizeSCIMPatch
+		if strings.HasPrefix(r.URL.Path, SCIMPath+scimGroupsEndpoint) {
+			maxSize, normalize = maxSCIMGroupBodySize, normalizeSCIMGroupPatch
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSize)
 		if err := h.queries.TouchDirectoryConnection(r.Context(), org.ID); err != nil {
 			h.writeSCIMError(w, h.scimError(r, err))
 			return
@@ -118,37 +128,24 @@ func (h *Handlers) requireSCIMToken(next http.Handler) http.Handler {
 			h.writeSCIMError(w, scimerrors.ScimErrorInvalidSyntax)
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(normalizeSCIM(r.Method, body)))
+		if r.Method == http.MethodPatch {
+			body = normalize(body)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
 	})
 }
 
-// normalizeSCIM makes up for what Entra sends that the library refuses, such
-// as "active" as text, and shortens the full names of attributes. Entra's
-// provisioning on demand ignores the flag in directoryURL. Malformed bodies
-// are left for the library to report.
-func normalizeSCIM(method string, body []byte) []byte {
-	var normalized any
-	if method == http.MethodPatch {
-		var patch scimPatch
-		if json.Unmarshal(body, &patch) != nil {
-			return body
-		}
-		patch.normalize()
-		normalized = patch
-	} else {
-		var attributes map[string]any
-		if json.Unmarshal(body, &attributes) != nil {
-			return body
-		}
-		for name, value := range attributes {
-			if strings.EqualFold(name, scimActive) {
-				attributes[name] = scimBool(value)
-			}
-		}
-		normalized = attributes
+// normalizeSCIMPatch makes up for what providers send that the library refuses,
+// and shortens the full names of attributes. Malformed bodies are left for the
+// library to report.
+func normalizeSCIMPatch(body []byte) []byte {
+	var patch scimPatch
+	if json.Unmarshal(body, &patch) != nil {
+		return body
 	}
-	b, err := json.Marshal(normalized)
+	patch.normalize()
+	b, err := json.Marshal(patch)
 	if err != nil {
 		return body
 	}
@@ -178,9 +175,7 @@ func (p *scimPatch) normalize() {
 		for _, op := range whole.split() {
 			op.Path = shortSCIMName(op.Path)
 			switch {
-			case strings.EqualFold(op.Path, scimActive):
-				op.Value = scimBool(op.Value)
-			case op.Path == "", strings.EqualFold(op.Path, scimUserName), strings.EqualFold(op.Path, scimExternalID):
+			case op.Path == "", strings.EqualFold(op.Path, scimActive), strings.EqualFold(op.Path, scimUserName), strings.EqualFold(op.Path, scimExternalID):
 			default:
 				continue
 			}
@@ -203,7 +198,7 @@ func (o scimPatchOperation) split() []scimPatchOperation {
 	}
 	var operations []scimPatchOperation
 	for name, value := range attributes {
-		if strings.EqualFold(name, schema.CoreUserSchema().ID) {
+		if strings.EqualFold(name, schema.CoreUserSchema().ID) || strings.EqualFold(name, schema.CoreGroupSchema().ID) {
 			return []scimPatchOperation{o}
 		}
 		operations = append(operations, scimPatchOperation{Op: o.Op, Path: name, Value: value})
@@ -218,18 +213,6 @@ func shortSCIMName(name string) string {
 		return name[len(prefix):]
 	}
 	return name
-}
-
-// scimBool returns the boolean that value spells, or else value.
-func scimBool(value any) any {
-	s, _ := value.(string)
-	switch strings.ToLower(s) {
-	case "true":
-		return true
-	case "false":
-		return false
-	}
-	return value
 }
 
 func (h *Handlers) writeSCIMError(w http.ResponseWriter, scimErr scimerrors.ScimError) {
@@ -342,7 +325,7 @@ func (s scimUsers) create(ctx context.Context, d scimDirectory, attributes scim.
 	if n >= scimMaxUsers {
 		return sqlcgen.User{}, scimerrors.ScimError{Status: http.StatusForbidden, Detail: "too many users"}
 	}
-	return s.h.insertUser(ctx, d.org.Subdomain, sqlcgen.CreateUserParams{
+	return s.h.insertUser(ctx, sqlcgen.CreateUserParams{
 		ID:             xid.New().String(),
 		OrganizationID: d.org.ID,
 		Role:           RoleMember,
@@ -448,6 +431,10 @@ func (s scimUsers) save(ctx context.Context, d scimDirectory, id string, attribu
 	before, after, err := s.store(ctx, d.org.ID, id, attributes)
 	if err != nil {
 		return sqlcgen.User{}, err
+	}
+	// Before the logout, which can fail.
+	if after.Suspended != before.Suspended {
+		s.h.orgs.SyncPolicy(ctx, d.org)
 	}
 	return after, s.h.logOutSuspended(ctx, d.org, before, after)
 }
@@ -555,10 +542,27 @@ func (s scimUsers) Delete(r *http.Request, id string) error {
 	if _, err := s.update(r, id, map[string]any{scimActive: false}); err != nil {
 		return err
 	}
-	if err := s.h.queries.ForgetDirectoryUser(r.Context(), id); err != nil {
+	if err := s.forget(r.Context(), id); err != nil {
 		return s.h.scimError(r, err)
 	}
+	s.h.orgs.SyncPolicy(r.Context(), scimDirectoryOf(r).org)
 	return nil
+}
+
+// forget takes the member id out of the directory and its groups.
+func (s scimUsers) forget(ctx context.Context, id string) error {
+	q, commit, rollback, err := s.h.queries.StartTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer rollback()
+	if err := q.LeaveDirectoryGroups(ctx, id); err != nil {
+		return err
+	}
+	if err := q.ForgetDirectoryUser(ctx, id); err != nil {
+		return err
+	}
+	return commit()
 }
 
 // Get implements scim.ResourceHandler.

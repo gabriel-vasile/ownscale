@@ -43,11 +43,11 @@ export default function Suspended() {
           </h1>
           <p className="mb-6 text-base-content/70">
             Your account {user?.Email} is suspended in{' '}
-            <span className="inline-block max-w-full break-words font-mono">
-              {organization?.Domain}
-            </span>
-            . Your devices were logged out. After an admin of this organization restores you, sign
-            in on each of them again.
+            <span className="inline-block max-w-full break-words">
+              <span className="font-mono">{organization?.Domain}</span>.
+            </span>{' '}
+            Your devices were logged out. After an admin of this organization restores you, sign in
+            on each of them again.
           </p>
           <ErrorAlert error={error} />
           <button

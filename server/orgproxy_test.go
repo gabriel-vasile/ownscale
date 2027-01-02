@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,19 +24,30 @@ func TestOrgProxy(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 
-	var dialed []string
-	dial := func(ctx context.Context, subdomain string) (net.Conn, error) {
-		dialed = append(dialed, subdomain)
+	resolve := func(_ context.Context, subdomain string) (string, error) {
 		switch subdomain {
-		case "gone":
-			return nil, orgs.ErrNotRunning
 		case "nosuch":
+			return "", orgs.ErrUnknownOrg
+		case "limited":
+			return "", orgs.ErrClientLimit
+		case "broken":
+			return "", errors.New("boom")
+		}
+		return subdomain + "-id", nil
+	}
+	var dialed []string
+	dial := func(ctx context.Context, orgID string) (net.Conn, error) {
+		dialed = append(dialed, orgID)
+		switch orgID {
+		case "gone-id":
+			return nil, orgs.ErrNotRunning
+		case "deleted-id":
 			// As DialOrg wraps Ensure's error.
 			return nil, fmt.Errorf("%w: %w", orgs.ErrNotRunning, orgs.ErrUnknownOrg)
 		}
 		return (&net.Dialer{}).DialContext(ctx, "tcp", backend.Listener.Addr().String())
 	}
-	p := newOrgProxy("ownscale.test", dial, slog.New(slog.DiscardHandler))
+	p := newOrgProxy("ownscale.test", resolve, dial, slog.New(slog.DiscardHandler))
 
 	tests := []struct {
 		subdomain string
@@ -44,7 +56,10 @@ func TestOrgProxy(t *testing.T) {
 	}{
 		{"aaaa", http.StatusOK, "from org"},
 		{"gone", http.StatusServiceUnavailable, ""},
+		{"deleted", http.StatusNotFound, ""},
 		{"nosuch", http.StatusNotFound, ""},
+		{"limited", http.StatusTooManyRequests, ""},
+		{"broken", http.StatusBadGateway, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.subdomain, func(t *testing.T) {
@@ -64,10 +79,13 @@ func TestOrgProxy(t *testing.T) {
 			}
 		})
 	}
-	if want := []string{"aaaa", "gone", "nosuch"}; !slices.Equal(dialed, want) {
+	if want := []string{"aaaa-id", "gone-id", "deleted-id"}; !slices.Equal(dialed, want) {
 		t.Errorf("dialed = %v, want %v", dialed, want)
 	}
 }
+
+// resolveSame resolves every subdomain to an ID that equals it.
+func resolveSame(_ context.Context, subdomain string) (string, error) { return subdomain, nil }
 
 // TestOrgProxyUpgrade checks that protocol upgrades, which devices use
 // for their control connection, pass through the proxy in both directions.
@@ -90,7 +108,7 @@ func TestOrgProxyUpgrade(t *testing.T) {
 	dial := func(ctx context.Context, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", backend.Listener.Addr().String())
 	}
-	p := newOrgProxy("ownscale.test", dial, slog.New(slog.DiscardHandler))
+	p := newOrgProxy("ownscale.test", resolveSame, dial, slog.New(slog.DiscardHandler))
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.serve(w, r, "aaaa")
 	}))
@@ -135,7 +153,7 @@ func TestOrgProxyKeyCORS(t *testing.T) {
 	dial := func(ctx context.Context, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", backend.Listener.Addr().String())
 	}
-	p := newOrgProxy("ownscale.test", dial, slog.New(slog.DiscardHandler))
+	p := newOrgProxy("ownscale.test", resolveSame, dial, slog.New(slog.DiscardHandler))
 
 	const console = "https://console.ownscale.test"
 	tests := []struct {

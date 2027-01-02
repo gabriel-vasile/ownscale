@@ -280,7 +280,7 @@ func TestMicrosoftDirectory(t *testing.T) {
 			owner := createOwner(t, h)
 			createMicrosoftRule(t, h, "acme.com", acmeTenant, owner.OrganizationID)
 			connectEntra(t, h, owner.OrganizationID)
-			created := mustCallSCIM(t, h, "entra", http.MethodPost, "/Users", userPrefix+`"externalId":"`+tt.externalID+`","userName":"new","active":"True"}`, tt.wantStatus)
+			created := mustCallSCIM(t, h, "entra", http.MethodPost, "/Users", userPrefix+`"externalId":"`+tt.externalID+`","userName":"new","active":true}`, tt.wantStatus)
 			if tt.wantStatus != http.StatusCreated {
 				return
 			}

@@ -88,7 +88,7 @@ func (h *Handlers) CreateAuthKey(w http.ResponseWriter, r *http.Request) {
 	}
 	// headscale refuses a key with a tag the policy has no owner for.
 	if len(req.ACLTags) > 0 {
-		if err := ensureTagOwners(r.Context(), client, req.ACLTags); err != nil {
+		if err := h.ensureTagOwners(r.Context(), org, client, req.ACLTags); err != nil {
 			h.writeError(w, http.StatusBadRequest, "failed to update ACL policy for new tags: "+err.Error())
 			return
 		}

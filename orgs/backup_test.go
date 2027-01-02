@@ -72,20 +72,21 @@ func TestBackup(t *testing.T) {
 	}
 	svc.derpMap.Store(testDERPMap(1))
 
-	if _, err := svc.Create(ctx, "acme"); err != nil {
+	org, err := svc.Create(ctx, "acme")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Ensure(ctx, "acme"); err != nil {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); err != nil {
 		t.Fatal(err)
 	}
-	waitReplicated(t, replicaDir, DBFile("acme"))
+	waitReplicated(t, replicaDir, DBFile(org.ID))
 
 	// headscale closes and reopens its database while Litestream keeps its
 	// own connection open.
-	if err := svc.sleepHeadscale(ctx, "acme"); err != nil {
+	if err := bySubdomain(t, svc, "acme").Sleep(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Ensure(ctx, "acme"); err != nil {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,10 +98,10 @@ func TestBackup(t *testing.T) {
 	}
 
 	restoreDir := t.TempDir()
-	if err := backup.Restore(ctx, cfg, io.Discard, restoreDir, DBFile("acme")); err != nil {
+	if err := backup.Restore(ctx, cfg, io.Discard, restoreDir, DBFile(org.ID)); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-	pool, err := db.Connect(filepath.Join(restoreDir, DBFile("acme")))
+	pool, err := db.Connect(filepath.Join(restoreDir, DBFile(org.ID)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func TestBackup(t *testing.T) {
 	}
 
 	// A new replica starts empty, so the old one's local state must go.
-	if err := os.RemoveAll(filepath.Join(dataDir, "acme", ".db.sqlite-litestream")); err != nil {
+	if err := os.RemoveAll(filepath.Join(dataDir, org.ID, ".db.sqlite-litestream")); err != nil {
 		t.Fatal(err)
 	}
 	r2, _, replicaDir2 := newReplicator(t, dataDir)
@@ -125,7 +126,7 @@ func TestBackup(t *testing.T) {
 	if err := svc2.BackUpAll(ctx); err != nil {
 		t.Fatalf("BackUpAll: %v", err)
 	}
-	waitReplicated(t, replicaDir2, DBFile("acme"))
+	waitReplicated(t, replicaDir2, DBFile(org.ID))
 }
 
 // TestDelete verifies that deleting an organization stops its headscale and
@@ -147,17 +148,17 @@ func TestDelete(t *testing.T) {
 	svc.derpMap.Store(testDERPMap(1))
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 	var slept []string
-	svc.OnSleep(func(subdomain string) { slept = append(slept, subdomain) })
+	svc.OnStop(func(orgID string) { slept = append(slept, orgID) })
 
 	org, err := svc.Create(ctx, "acme")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inst, ok := svc.running("acme")
+	inst, ok := svc.running(idOf(t, svc, "acme"))
 	if !ok {
 		t.Fatal("acme isn't running after Create")
 	}
-	waitReplicated(t, replicaDir, DBFile("acme"))
+	waitReplicated(t, replicaDir, DBFile(org.ID))
 
 	if err := svc.ForOrg(org).Delete(ctx); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -167,8 +168,8 @@ func TestDelete(t *testing.T) {
 	default:
 		t.Error("headscale still running after Delete")
 	}
-	if !slices.Equal(slept, []string{"acme"}) {
-		t.Errorf("OnSleep calls = %v, want [acme]", slept)
+	if !slices.Equal(slept, []string{org.ID}) {
+		t.Errorf("OnStop calls = %v, want [%s]", slept, org.ID)
 	}
 	if _, err := queries.GetOrganization(ctx, org.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("GetOrganization: err = %v, want sql.ErrNoRows", err)
@@ -176,17 +177,18 @@ func TestDelete(t *testing.T) {
 	if _, err := queries.GetOIDCClientByOrganizationID(ctx, org.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("GetOIDCClientByOrganizationID: err = %v, want sql.ErrNoRows", err)
 	}
-	for _, dir := range []string{filepath.Join(dataDir, "acme"), filepath.Join(replicaDir, DBFile("acme"))} {
+	for _, dir := range []string{filepath.Join(dataDir, org.ID), filepath.Join(replicaDir, DBFile(org.ID))} {
 		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("Stat(%s): err = %v, want it removed", dir, err)
 		}
 	}
-	if _, err := svc.Ensure(ctx, "acme"); !errors.Is(err, ErrNotRunning) {
+	if _, err := svc.Ensure(ctx, idOf(t, svc, "acme")); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("Ensure after Delete: err = %v, want ErrNotRunning", err)
 	}
 
-	if _, err := svc.Create(ctx, "acme"); err != nil {
+	again, err := svc.Create(ctx, "acme")
+	if err != nil {
 		t.Fatalf("Create after Delete: %v", err)
 	}
-	waitReplicated(t, replicaDir, DBFile("acme"))
+	waitReplicated(t, replicaDir, DBFile(again.ID))
 }

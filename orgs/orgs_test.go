@@ -39,7 +39,14 @@ var testFixedSubdomains = []string{
 // real headscale instances.
 func newRealService(t *testing.T) *Service {
 	t.Helper()
-	_, queries := dbtest.New(t)
+	svc, _ := newRealServiceDB(t)
+	return svc
+}
+
+// newRealServiceDB is newRealService, also returning its database.
+func newRealServiceDB(t *testing.T) (*Service, *sql.DB) {
+	t.Helper()
+	pool, queries := dbtest.New(t)
 	cfg := &config.Config{
 		FastOrgs:        true,
 		BaseDomain:      "example.com",
@@ -53,7 +60,7 @@ func newRealService(t *testing.T) *Service {
 	}
 	svc.derpMap.Store(testDERPMap(1))
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
-	return svc
+	return svc, pool
 }
 
 // testDERPMap returns a DERP map with one region, regionID.
@@ -77,7 +84,7 @@ func newTestService(t *testing.T) *Service {
 // noopCreateFn builds no instance, but leaves the database a headscale start
 // would create.
 func noopCreateFn(_ context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
-	path := sqlitePath(p.dataDir, p.subdomain)
+	path := sqlitePath(p.dataDir, p.orgID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -93,7 +100,7 @@ func createStarted(t *testing.T, svc *Service, subdomain string) sqlcgen.Organiz
 		t.Fatalf("Create(%q): %v", subdomain, err)
 	}
 	t.Cleanup(func() {
-		if inst, ok := svc.running(subdomain); ok {
+		if inst, ok := svc.running(org.ID); ok {
 			inst.cancel()
 			<-inst.exited
 		}
@@ -101,11 +108,40 @@ func createStarted(t *testing.T, svc *Service, subdomain string) sqlcgen.Organiz
 	return org
 }
 
+// orgOf returns svc's organization with subdomain, or one that isn't stored,
+// with subdomain as its ID.
+func orgOf(t *testing.T, svc *Service, subdomain string) sqlcgen.Organization {
+	t.Helper()
+	org, err := svc.queries.GetOrganizationBySubdomain(context.Background(), subdomain)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return org
+}
+
+func idOf(t *testing.T, svc *Service, subdomain string) string {
+	t.Helper()
+	return orgOf(t, svc, subdomain).ID
+}
+
+// bySubdomain returns the OrgService of svc's organization with subdomain.
+func bySubdomain(t *testing.T, svc *Service, subdomain string) *OrgService {
+	t.Helper()
+	org, err := svc.queries.GetOrganizationBySubdomain(t.Context(), subdomain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc.ForOrg(org)
+}
+
 // writeDatabase writes the headscale database an earlier start of
 // subdomain would have left in svc's data directory.
 func writeDatabase(t *testing.T, svc *Service, subdomain string) {
 	t.Helper()
-	path := sqlitePath(svc.cfg.DataDir, subdomain)
+	path := sqlitePath(svc.cfg.DataDir, idOf(t, svc, subdomain))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +179,7 @@ func TestCreate(t *testing.T) {
 	if starts != 1 {
 		t.Errorf("headscale started %d times, want 1", starts)
 	}
-	if !svc.hasDatabase("acme") {
+	if !svc.hasDatabase(orgOf(t, svc, "acme")) {
 		t.Error("no headscale database after Create")
 	}
 
@@ -204,34 +240,38 @@ func TestEnsureRefusesMissingDatabase(t *testing.T) {
 	if _, err := svc.Create(t.Context(), "acme"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := os.Remove(sqlitePath(svc.cfg.DataDir, "acme")); err != nil {
+	if err := os.Remove(sqlitePath(svc.cfg.DataDir, idOf(t, svc, "acme"))); err != nil {
 		t.Fatal(err)
 	}
 	var starts int
 	svc.createFn = failingCreateFn(&starts)
 
-	if _, err := svc.Ensure(t.Context(), "acme"); !errors.Is(err, ErrDatabaseMissing) {
+	if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); !errors.Is(err, ErrDatabaseMissing) {
 		t.Errorf("Ensure: err = %v, want ErrDatabaseMissing", err)
 	}
 	if starts != 0 {
 		t.Errorf("headscale started %d times, want 0", starts)
 	}
-	if got := svc.Status("acme"); got != StatusUnavailable {
+	if got := svc.Status(orgOf(t, svc, "acme")); got != StatusUnavailable {
 		t.Errorf("Status = %q, want %q", got, StatusUnavailable)
 	}
 }
 
-// TestCreateRefusesLeftoverDataDirectory verifies a new organization never
-// gets the headscale database a deleted one left behind.
-func TestCreateRefusesLeftoverDataDirectory(t *testing.T) {
-	svc := newTestService(t)
-	writeDatabase(t, svc, "acme")
-
-	if _, err := svc.Create(t.Context(), "acme"); err == nil {
-		t.Fatal("Create: want an error for the leftover data directory, got nil")
+// TestCreateIgnoresLeftoverDataDirectory verifies a new organization never
+// gets the headscale database of another that had its subdomain.
+func TestCreateIgnoresLeftoverDataDirectory(t *testing.T) {
+	svc := newRealService(t)
+	leftover := filepath.Join(svc.cfg.DataDir, DBFile("acme"))
+	if err := os.MkdirAll(filepath.Dir(leftover), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := svc.queries.GetOrganizationBySubdomain(t.Context(), "acme"); !errors.Is(err, sql.ErrNoRows) {
-		t.Errorf("GetOrganizationBySubdomain: err = %v, want sql.ErrNoRows", err)
+	if err := os.WriteFile(leftover, []byte("another's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	createStarted(t, svc, "acme")
+	if got, err := os.ReadFile(leftover); err != nil || string(got) != "another's" {
+		t.Errorf("leftover database = %q, %v, want it unchanged", got, err)
 	}
 }
 
@@ -254,18 +294,19 @@ func TestEnsureBacksOffAfterFailedStart(t *testing.T) {
 	var starts int
 	svc.createFn = failingCreateFn(&starts)
 
-	if _, err := svc.Ensure(t.Context(), "acme"); err == nil || errors.Is(err, ErrNotRunning) {
+	if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); err == nil || errors.Is(err, ErrNotRunning) {
 		t.Fatalf("first Ensure: err = %v, want the start failure", err)
 	}
-	if _, err := svc.Ensure(t.Context(), "acme"); !errors.Is(err, ErrNotRunning) {
+	if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("Ensure within the retry delay: err = %v, want ErrNotRunning", err)
 	}
 	if starts != 1 {
 		t.Errorf("starts within the retry delay = %d, want 1", starts)
 	}
 
-	svc.startFailures.Store("acme", time.Now().Add(-startRetryDelay))
-	if _, err := svc.Ensure(t.Context(), "acme"); err == nil {
+	failed := time.Now().Add(-startRetryDelay)
+	svc.runtime(idOf(t, svc, "acme")).startFailed.Store(&failed)
+	if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); err == nil {
 		t.Error("Ensure after the retry delay: want the start failure, got nil")
 	}
 	if starts != 2 {
@@ -280,8 +321,8 @@ func TestEnsureStartsOnce(t *testing.T) {
 	if _, err := svc.Create(t.Context(), "acme"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := svc.sleepHeadscale(t.Context(), "acme"); err != nil {
-		t.Fatalf("sleepHeadscale: %v", err)
+	if err := bySubdomain(t, svc, "acme").Sleep(t.Context()); err != nil {
+		t.Fatalf("Sleep: %v", err)
 	}
 	var starts atomic.Int32
 	svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
@@ -289,7 +330,7 @@ func TestEnsureStartsOnce(t *testing.T) {
 		return createHeadscale(ctx, p)
 	}
 	t.Cleanup(func() {
-		if inst, ok := svc.running("acme"); ok {
+		if inst, ok := svc.running(idOf(t, svc, "acme")); ok {
 			inst.cancel()
 			<-inst.exited
 		}
@@ -298,7 +339,7 @@ func TestEnsureStartsOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, 4)
 	for i := range errs {
-		wg.Go(func() { _, errs[i] = svc.Ensure(t.Context(), "acme") })
+		wg.Go(func() { _, errs[i] = svc.Ensure(t.Context(), idOf(t, svc, "acme")) })
 	}
 	wg.Wait()
 	for i, err := range errs {
@@ -309,7 +350,7 @@ func TestEnsureStartsOnce(t *testing.T) {
 	if n := starts.Load(); n != 1 {
 		t.Errorf("headscale started %d times, want 1", n)
 	}
-	if got := svc.Status("acme"); got != StatusActive {
+	if got := svc.Status(orgOf(t, svc, "acme")); got != StatusActive {
 		t.Errorf("Status = %q, want %q", got, StatusActive)
 	}
 }
@@ -322,7 +363,7 @@ func TestDialOrgStartsOrganization(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	t.Cleanup(func() {
-		if inst, ok := svc.running("acme"); ok {
+		if inst, ok := svc.running(idOf(t, svc, "acme")); ok {
 			inst.cancel()
 			<-inst.exited
 		}
@@ -337,7 +378,7 @@ func TestDialOrgStartsOrganization(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.subdomain, func(t *testing.T) {
-			conn, err := svc.DialOrg(t.Context(), tt.subdomain)
+			conn, err := svc.DialOrg(t.Context(), idOf(t, svc, tt.subdomain))
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
 					t.Errorf("DialOrg: err = %v, want %v", err, tt.wantErr)
@@ -348,7 +389,7 @@ func TestDialOrgStartsOrganization(t *testing.T) {
 				t.Fatalf("DialOrg: %v", err)
 			}
 			conn.Close()
-			if got := svc.Status(tt.subdomain); got != StatusActive {
+			if got := svc.Status(orgOf(t, svc, tt.subdomain)); got != StatusActive {
 				t.Errorf("Status = %q, want %q", got, StatusActive)
 			}
 		})
@@ -472,15 +513,12 @@ func TestNextSubdomain(t *testing.T) {
 		name  string
 		hint  string
 		taken []string
-		// leftover subdomains have a data directory, but no organization.
-		leftover []string
-		want     string // "" means a random subdomain
+		want  string // "" means a random subdomain
 	}{
-		{"fixed subdomain named after the user", "cccc", nil, nil, "cccc"},
-		{"no hint gets a random subdomain", "", nil, nil, ""},
-		{"unknown hint gets a random subdomain", "acme", nil, nil, ""},
-		{"taken fixed subdomain", "aaaa", []string{"aaaa"}, nil, ""},
-		{"leftover data directory", "bbbb", nil, []string{"bbbb"}, ""},
+		{"fixed subdomain named after the user", "cccc", nil, "cccc"},
+		{"no hint gets a random subdomain", "", nil, ""},
+		{"unknown hint gets a random subdomain", "acme", nil, ""},
+		{"taken fixed subdomain", "aaaa", []string{"aaaa"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -489,9 +527,6 @@ func TestNextSubdomain(t *testing.T) {
 				if _, err := svc.Create(t.Context(), sub); err != nil {
 					t.Fatalf("Create(%q): %v", sub, err)
 				}
-			}
-			for _, sub := range tt.leftover {
-				writeDatabase(t, svc, sub)
 			}
 			got, err := svc.NextSubdomain(t.Context(), tt.hint)
 			if err != nil {
@@ -541,17 +576,18 @@ func runBlocked(t *testing.T, svc *Service, f func()) {
 
 // serving stores a running instance for subdomain on port in svc, exited
 // already if exited is set, and returns its runtime.
-func serving(svc *Service, subdomain string, port int, exited bool) *orgRuntime {
+func serving(t *testing.T, svc *Service, subdomain string, port int, exited bool) *orgRuntime {
+	t.Helper()
 	inst := &instance{exited: make(chan struct{})}
 	var once sync.Once
 	inst.cancel = func() { once.Do(func() { close(inst.exited) }) }
 	if exited {
 		inst.cancel()
 	}
-	rt := &orgRuntime{port: port}
+	rt := svc.runtime(idOf(t, svc, subdomain))
+	rt.port.Store(int32(port))
 	rt.inst.Store(inst)
 	rt.touch()
-	svc.orgs.Store(subdomain, rt)
 	return rt
 }
 
@@ -564,17 +600,17 @@ func TestStatus(t *testing.T) {
 	}{
 		{
 			name:  "serving instance",
-			setup: func(_ *testing.T, svc *Service) string { serving(svc, "acme", 1, false); return "acme" },
+			setup: func(t *testing.T, svc *Service) string { serving(t, svc, "acme", 1, false); return "acme" },
 			want:  StatusActive,
 		},
 		{
 			name:  "exited instance",
-			setup: func(_ *testing.T, svc *Service) string { serving(svc, "acme", 1, true); return "acme" },
+			setup: func(t *testing.T, svc *Service) string { serving(t, svc, "acme", 1, true); return "acme" },
 			want:  StatusUnavailable,
 		},
 		{
 			name:  "database missing",
-			setup: func(_ *testing.T, svc *Service) string { return "acme" },
+			setup: func(t *testing.T, svc *Service) string { return "acme" },
 			want:  StatusUnavailable,
 		},
 		{
@@ -588,10 +624,10 @@ func TestStatus(t *testing.T) {
 		{
 			name: "put to sleep",
 			setup: func(t *testing.T, svc *Service) string {
-				serving(svc, "acme", 1, false)
-				writeDatabase(t, svc, "acme")
-				if err := svc.sleepHeadscale(t.Context(), "acme"); err != nil {
-					t.Fatalf("sleepHeadscale: %v", err)
+				o := svc.ForOrg(createStarted(t, svc, "acme"))
+				serving(t, svc, "acme", 1, false)
+				if err := o.Sleep(t.Context()); err != nil {
+					t.Fatalf("Sleep: %v", err)
 				}
 				return "acme"
 			},
@@ -605,7 +641,7 @@ func TestStatus(t *testing.T) {
 				}
 				var starts int
 				svc.createFn = failingCreateFn(&starts)
-				_, _ = svc.Ensure(t.Context(), "acme")
+				_, _ = svc.Ensure(t.Context(), idOf(t, svc, "acme"))
 				return "acme"
 			},
 			want: StatusUnavailable,
@@ -613,8 +649,8 @@ func TestStatus(t *testing.T) {
 		{
 			name: "restart in flight",
 			setup: func(t *testing.T, svc *Service) string {
-				createStarted(t, svc, "acme")
-				runBlocked(t, svc, func() { _ = svc.restartHeadscale(t.Context(), "acme") })
+				o := svc.ForOrg(createStarted(t, svc, "acme"))
+				runBlocked(t, svc, func() { _ = o.Restart(t.Context()) })
 				return "acme"
 			},
 			want: StatusUpdatePending,
@@ -624,7 +660,7 @@ func TestStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newTestService(t)
 			subdomain := tt.setup(t, svc)
-			if got := svc.Status(subdomain); got != tt.want {
+			if got := svc.Status(orgOf(t, svc, subdomain)); got != tt.want {
 				t.Errorf("Status(%q) = %q, want %q", subdomain, got, tt.want)
 			}
 		})
@@ -657,23 +693,23 @@ func TestRestartClosesOrgConnections(t *testing.T) {
 	}()
 	port := ln.Addr().(*net.TCPAddr).Port
 	// Both orgs "run" on the fake listener.
-	serving(svc, "acme", port, false)
-	serving(svc, "other", port, false)
+	serving(t, svc, "acme", port, false)
+	serving(t, svc, "other", port, false)
 
-	acme, err := svc.DialOrg(t.Context(), "acme")
+	acme, err := svc.DialOrg(t.Context(), idOf(t, svc, "acme"))
 	if err != nil {
 		t.Fatalf("DialOrg(acme): %v", err)
 	}
-	other, err := svc.DialOrg(t.Context(), "other")
+	other, err := svc.DialOrg(t.Context(), idOf(t, svc, "other"))
 	if err != nil {
 		t.Fatalf("DialOrg(other): %v", err)
 	}
-	if _, err := svc.DialOrg(t.Context(), "missing"); !errors.Is(err, ErrNotRunning) {
+	if _, err := svc.DialOrg(t.Context(), idOf(t, svc, "missing")); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("DialOrg(missing) error = %v, want ErrNotRunning", err)
 	}
 
-	if err := svc.restartHeadscale(t.Context(), "acme"); err != nil {
-		t.Fatalf("restartHeadscale: %v", err)
+	if err := bySubdomain(t, svc, "acme").Restart(t.Context()); err != nil {
+		t.Fatalf("Restart: %v", err)
 	}
 
 	_ = acme.SetReadDeadline(time.Now().Add(time.Second))
@@ -696,24 +732,25 @@ func TestStartRetriesTakenPort(t *testing.T) {
 	}
 	t.Cleanup(func() { ln.Close() })
 	taken := ln.Addr().(*net.TCPAddr).Port
-	svc.orgs.Store("acme", &orgRuntime{port: taken})
 	org := dbtest.CreateOrg(t, svc.queries.Queries, "acme")
+	rt := svc.runtime(org.ID)
+	rt.port.Store(int32(taken))
 
-	svc.orgLock("acme").Lock()
+	rt.mu.Lock()
 	hsCfg := newHeadscaleConfig(OIDCConfig{Issuer: "https://auth.example.com", ClientID: "ownscale", ClientSecret: "secret"})
 	hsCfg.DNS.BaseDomain = "netacme.example.com"
-	err = svc.startLocked(t.Context(), org.ID, "acme", hsCfg)
-	svc.orgLock("acme").Unlock()
+	err = svc.startLocked(t.Context(), org, hsCfg)
+	rt.mu.Unlock()
 	if err != nil {
 		t.Fatalf("startLocked: %v", err)
 	}
-	inst, ok := svc.running("acme")
+	inst, ok := svc.running(idOf(t, svc, "acme"))
 	if !ok {
 		t.Fatal("acme not running after startLocked")
 	}
 	t.Cleanup(func() { inst.cancel(); <-inst.exited })
 
-	if port, _ := svc.LookupPort("acme"); port == taken {
+	if port, _ := svc.LookupPort(idOf(t, svc, "acme")); port == taken {
 		t.Errorf("port = %d, want a port other than the taken one", port)
 	}
 	if _, err := inst.client.ListUsers(t.Context()); err != nil {
@@ -767,7 +804,7 @@ func TestCreateHeadscaleBaseDomain(t *testing.T) {
 func TestSetOIDCIdentity(t *testing.T) {
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	inst, _ := svc.running("acme")
+	inst, _ := svc.running(idOf(t, svc, "acme"))
 	state := inst.app.GetState()
 
 	newUser := func(name string) string {
@@ -783,10 +820,10 @@ func TestSetOIDCIdentity(t *testing.T) {
 		t.Errorf("Identifier(sub-1) = %q, want %q", got, identifier)
 	}
 
-	if err := svc.SetOIDCIdentity(t.Context(), "acme", alice, "sub-1"); err != nil {
+	if err := svc.SetOIDCIdentity(t.Context(), idOf(t, svc, "acme"), alice, "sub-1"); err != nil {
 		t.Fatalf("SetOIDCIdentity: %v", err)
 	}
-	if err := svc.SetOIDCIdentity(t.Context(), "acme", alice, "sub-1"); err != nil {
+	if err := svc.SetOIDCIdentity(t.Context(), idOf(t, svc, "acme"), alice, "sub-1"); err != nil {
 		t.Errorf("SetOIDCIdentity of alice's own identity: %v, want nil", err)
 	}
 	got, err := state.GetUserByOIDCIdentifier(identifier)
@@ -798,7 +835,7 @@ func TestSetOIDCIdentity(t *testing.T) {
 	}
 
 	// A stale identity is replaced by the new owner's.
-	if err := svc.SetOIDCIdentity(t.Context(), "acme", alice, "sub-2"); err != nil {
+	if err := svc.SetOIDCIdentity(t.Context(), idOf(t, svc, "acme"), alice, "sub-2"); err != nil {
 		t.Fatalf("SetOIDCIdentity again: %v", err)
 	}
 	identifier2 := (&types.OIDCClaims{Iss: "https://auth.example.com", Sub: "sub-2"}).Identifier()
@@ -811,7 +848,7 @@ func TestSetOIDCIdentity(t *testing.T) {
 
 	// An identity owned by another user is left alone, and the caller
 	// learns bob didn't get it.
-	if err := svc.SetOIDCIdentity(t.Context(), "acme", bob, "sub-2"); !errors.Is(err, ErrIdentityTaken) {
+	if err := svc.SetOIDCIdentity(t.Context(), idOf(t, svc, "acme"), bob, "sub-2"); !errors.Is(err, ErrIdentityTaken) {
 		t.Errorf("SetOIDCIdentity of an identity owned by alice = %v, want ErrIdentityTaken", err)
 	}
 	bobUser, err := state.GetUserByID(types.UserID(mustParseUint(t, bob)))
@@ -822,7 +859,7 @@ func TestSetOIDCIdentity(t *testing.T) {
 		t.Errorf("bob got identity %q, want none", bobUser.ProviderIdentifier.String)
 	}
 
-	if err := svc.SetOIDCIdentity(t.Context(), "missing", alice, "sub-1"); !errors.Is(err, ErrNotRunning) {
+	if err := svc.SetOIDCIdentity(t.Context(), idOf(t, svc, "missing"), alice, "sub-1"); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("unknown org error = %v, want ErrNotRunning", err)
 	}
 }
@@ -841,25 +878,25 @@ func mustParseUint(t *testing.T, s string) uint {
 func TestCloseStopsStarts(t *testing.T) {
 	cases := []struct {
 		name  string
-		start func(ctx context.Context, svc *Service) error
+		start func(ctx context.Context, t *testing.T, svc *Service) error
 	}{
-		{"Ensure", func(ctx context.Context, svc *Service) error {
-			_, err := svc.Ensure(ctx, "acme")
+		{"Ensure", func(ctx context.Context, t *testing.T, svc *Service) error {
+			_, err := svc.Ensure(ctx, idOf(t, svc, "acme"))
 			return err
 		}},
-		{"Wake", func(ctx context.Context, svc *Service) error {
-			_, err := svc.Ensure(ctx, "acme")
+		{"Wake", func(ctx context.Context, t *testing.T, svc *Service) error {
+			_, err := svc.Ensure(ctx, idOf(t, svc, "acme"))
 			return err
 		}},
-		{"DialOrg", func(ctx context.Context, svc *Service) error {
-			conn, err := svc.DialOrg(ctx, "acme")
+		{"DialOrg", func(ctx context.Context, t *testing.T, svc *Service) error {
+			conn, err := svc.DialOrg(ctx, idOf(t, svc, "acme"))
 			if err == nil {
 				conn.Close()
 			}
 			return err
 		}},
-		{"restart", func(ctx context.Context, svc *Service) error {
-			return svc.restartHeadscale(ctx, "acme")
+		{"Restart", func(ctx context.Context, t *testing.T, svc *Service) error {
+			return bySubdomain(t, svc, "acme").Restart(ctx)
 		}},
 	}
 	for _, tc := range cases {
@@ -868,17 +905,17 @@ func TestCloseStopsStarts(t *testing.T) {
 			if _, err := svc.Create(t.Context(), "acme"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.Ensure(t.Context(), "acme"); err != nil {
+			if _, err := svc.Ensure(t.Context(), idOf(t, svc, "acme")); err != nil {
 				t.Fatal(err)
 			}
 			if err := svc.Close(t.Context()); err != nil {
 				t.Fatalf("Close: %v", err)
 			}
 
-			if err := tc.start(t.Context(), svc); !errors.Is(err, ErrNotRunning) {
+			if err := tc.start(t.Context(), t, svc); !errors.Is(err, ErrNotRunning) {
 				t.Errorf("%s after Close: error = %v, want ErrNotRunning", tc.name, err)
 			}
-			if _, ok := svc.running("acme"); ok {
+			if _, ok := svc.running(idOf(t, svc, "acme")); ok {
 				t.Errorf("acme's headscale is running after Close")
 			}
 		})
@@ -890,8 +927,8 @@ func TestCloseStopsStarts(t *testing.T) {
 // restart.
 func TestOrgRestartsDoNotBlockEachOther(t *testing.T) {
 	svc := newTestService(t)
-	createStarted(t, svc, "acme")
-	createStarted(t, svc, "other")
+	acme := svc.ForOrg(createStarted(t, svc, "acme"))
+	other := svc.ForOrg(createStarted(t, svc, "other"))
 
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
@@ -903,8 +940,8 @@ func TestOrgRestartsDoNotBlockEachOther(t *testing.T) {
 	}
 	go func() {
 		defer close(done)
-		if err := svc.restartHeadscale(t.Context(), "acme"); err != nil {
-			t.Errorf("restartHeadscale(acme): %v", err)
+		if err := acme.Restart(t.Context()); err != nil {
+			t.Errorf("Restart(acme): %v", err)
 		}
 	}()
 	<-entered
@@ -914,14 +951,14 @@ func TestOrgRestartsDoNotBlockEachOther(t *testing.T) {
 	})
 
 	otherErr := make(chan error, 1)
-	go func() { otherErr <- svc.restartHeadscale(t.Context(), "other") }()
+	go func() { otherErr <- other.Restart(t.Context()) }()
 	select {
 	case err := <-otherErr:
 		if err != nil {
-			t.Errorf("restartHeadscale(other): %v", err)
+			t.Errorf("Restart(other): %v", err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("restartHeadscale(other) blocked on acme's in-flight restart")
+		t.Fatal("Restart(other) blocked on acme's in-flight restart")
 	}
 }
 
@@ -930,7 +967,7 @@ func TestOrgRestartsDoNotBlockEachOther(t *testing.T) {
 func TestNewOrgHasDefaultPolicyInForce(t *testing.T) {
 	svc := newRealService(t)
 	createStarted(t, svc, "acme")
-	inst, _ := svc.running("acme")
+	inst, _ := svc.running(idOf(t, svc, "acme"))
 
 	got, err := inst.client.GetPolicy(t.Context())
 	if err != nil {
@@ -938,5 +975,92 @@ func TestNewOrgHasDefaultPolicyInForce(t *testing.T) {
 	}
 	if got != DefaultACLPolicy {
 		t.Errorf("policy in force = %q, want DefaultACLPolicy", got)
+	}
+}
+
+// TestCloseDuringStart verifies that Close also stops a headscale that was
+// still starting when it was called.
+func TestCloseDuringStart(t *testing.T) {
+	tests := []struct {
+		name string
+		// portTaken makes the start move to another port than the known one.
+		portTaken bool
+	}{
+		{"first start", false},
+		{"start moving to another port", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newRealService(t)
+			if tt.portTaken {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer ln.Close()
+				svc.runtime(idOf(t, svc, "acme")).port.Store(int32(ln.Addr().(*net.TCPAddr).Port))
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
+				once.Do(func() { close(entered) })
+				<-release
+				return createHeadscale(ctx, p)
+			}
+			created, closed := make(chan error, 1), make(chan error, 1)
+			go func() {
+				_, err := svc.Create(context.Background(), "acme")
+				created <- err
+			}()
+			<-entered
+			go func() { closed <- svc.Close(context.Background()) }()
+			// Let Close reach the organization that is starting.
+			time.Sleep(200 * time.Millisecond)
+			close(release)
+			if err := <-created; err != nil {
+				t.Errorf("Create: %v", err)
+			}
+			if err := <-closed; err != nil {
+				t.Errorf("Close: %v", err)
+			}
+			if inst, ok := svc.running(idOf(t, svc, "acme")); ok {
+				t.Error("headscale runs after Close")
+				inst.cancel()
+				<-inst.exited
+			}
+		})
+	}
+}
+
+// TestMissingOrgsLeaveNoState verifies that IDs without an
+// organization don't take up memory.
+func TestMissingOrgsLeaveNoState(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(t *testing.T, svc *Service)
+	}{
+		{"waking an unknown organization", func(t *testing.T, svc *Service) {
+			if _, err := svc.Ensure(t.Context(), idOf(t, svc, "nope")); !errors.Is(err, ErrUnknownOrg) {
+				t.Fatalf("Ensure: err = %v, want ErrUnknownOrg", err)
+			}
+		}},
+		{"deleted organization", func(t *testing.T, svc *Service) {
+			org, err := svc.Create(t.Context(), "acme")
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			if err := svc.ForOrg(org).Delete(t.Context()); err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newTestService(t)
+			tt.run(t, svc)
+			for id := range svc.orgs.Range {
+				t.Errorf("state kept for %q", id)
+			}
+		})
 	}
 }

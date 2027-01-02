@@ -84,7 +84,7 @@ func TestGetLoginServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Renaming restarts the organization's headscale.
-	if o.client, err = h.orgs.Ensure(t.Context(), o.org.Subdomain); err != nil {
+	if o.client, err = h.orgs.Ensure(t.Context(), o.org.ID); err != nil {
 		t.Fatal(err)
 	}
 	if resp := get(); resp.Reason != "" || !resp.Renamed {
