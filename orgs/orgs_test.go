@@ -84,7 +84,7 @@ func newTestService(t *testing.T) *Service {
 // noopCreateFn builds no instance, but leaves the database a headscale start
 // would create.
 func noopCreateFn(_ context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
-	path := sqlitePath(p.dataDir, p.orgDir)
+	path := sqlitePath(p.dataDir, p.orgID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -109,12 +109,12 @@ func createStarted(t *testing.T, svc *Service, subdomain string) sqlcgen.Organiz
 }
 
 // orgOf returns svc's organization with subdomain, or one that isn't stored,
-// with subdomain as its ID and directory.
+// with subdomain as its ID.
 func orgOf(t *testing.T, svc *Service, subdomain string) sqlcgen.Organization {
 	t.Helper()
 	org, err := svc.queries.GetOrganizationBySubdomain(context.Background(), subdomain)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain, DataDir: subdomain}
+		return sqlcgen.Organization{ID: subdomain, Subdomain: subdomain}
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func bySubdomain(t *testing.T, svc *Service, subdomain string) *OrgService {
 // subdomain would have left in svc's data directory.
 func writeDatabase(t *testing.T, svc *Service, subdomain string) {
 	t.Helper()
-	path := sqlitePath(svc.cfg.DataDir, orgOf(t, svc, subdomain).DataDir)
+	path := sqlitePath(svc.cfg.DataDir, idOf(t, svc, subdomain))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestEnsureRefusesMissingDatabase(t *testing.T) {
 	if _, err := svc.Create(t.Context(), "acme"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := os.Remove(sqlitePath(svc.cfg.DataDir, orgOf(t, svc, "acme").DataDir)); err != nil {
+	if err := os.Remove(sqlitePath(svc.cfg.DataDir, idOf(t, svc, "acme"))); err != nil {
 		t.Fatal(err)
 	}
 	var starts int
@@ -269,10 +269,7 @@ func TestCreateIgnoresLeftoverDataDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	org := createStarted(t, svc, "acme")
-	if org.DataDir != org.ID {
-		t.Errorf("data directory = %q, want the ID %q", org.DataDir, org.ID)
-	}
+	createStarted(t, svc, "acme")
 	if got, err := os.ReadFile(leftover); err != nil || string(got) != "another's" {
 		t.Errorf("leftover database = %q, %v, want it unchanged", got, err)
 	}

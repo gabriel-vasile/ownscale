@@ -151,7 +151,7 @@ func TestSuspendSharedDevice(t *testing.T) {
 	if err := h.orgs.ForOrg(o.org).Sleep(t.Context()); err != nil {
 		t.Fatalf("Sleep: %v", err)
 	}
-	pool, err := dbpkg.Connect(filepath.Join(dataDir, orgs.DBFile(o.org.DataDir)))
+	pool, err := dbpkg.Connect(filepath.Join(dataDir, orgs.DBFile(o.org.ID)))
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}

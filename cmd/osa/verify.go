@@ -26,7 +26,7 @@ func verifyOrganizations(ctx context.Context, out io.Writer, cfg config.BackupCo
 
 	var errs []error
 	for _, org := range organizations {
-		if err := backup.Verify(ctx, cfg, out, dataDir, orgs.DBFile(org.DataDir)); err != nil {
+		if err := backup.Verify(ctx, cfg, out, dataDir, orgs.DBFile(org.ID)); err != nil {
 			errs = append(errs, fmt.Errorf("organization %s: %w", org.Subdomain, err))
 		}
 	}

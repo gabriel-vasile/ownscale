@@ -156,18 +156,17 @@ func TestRestoreOrganizationsOldDatabase(t *testing.T) {
 	}
 }
 
-// TestMigrateDataDir: organizations keep the directory they have, and the
-// migration can only be undone while that's the one older versions look in.
-func TestMigrateDataDir(t *testing.T) {
-	const before = 20
+// TestMigrateDropDataDir: the files of an organization in another directory
+// than the one named after its ID would be lost track of.
+func TestMigrateDropDataDir(t *testing.T) {
+	const before = 21
 	tests := []struct {
 		name    string
-		change  string
+		dataDir string
 		wantErr bool
 	}{
-		{name: "unchanged"},
-		{name: "renamed", change: "UPDATE organizations SET subdomain = 'bravo'", wantErr: true},
-		{name: "directory named after the ID", change: "UPDATE organizations SET data_dir = id", wantErr: true},
+		{name: "moved", dataDir: "1"},
+		{name: "not moved", dataDir: "acme", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -175,30 +174,24 @@ func TestMigrateDataDir(t *testing.T) {
 			if _, err := provider.UpTo(t.Context(), before); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := pool.Exec("INSERT INTO organizations (id, subdomain, tailnet_label) VALUES ('1', 'acme', 'netacme')"); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := provider.UpTo(t.Context(), before+1); err != nil {
-				t.Fatal(err)
-			}
-			var dir string
-			if err := pool.QueryRow("SELECT data_dir FROM organizations").Scan(&dir); err != nil || dir != "acme" {
-				t.Fatalf("data_dir = %q, %v, want acme", dir, err)
-			}
-			if _, err := pool.Exec(tt.change); err != nil {
+			if _, err := pool.Exec("INSERT INTO organizations (id, subdomain, tailnet_label, data_dir) VALUES ('1', 'acme', 'netacme', ?)", tt.dataDir); err != nil {
 				t.Fatal(err)
 			}
 
-			_, err := provider.DownTo(t.Context(), before)
+			_, err := provider.UpTo(t.Context(), before+1)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("DownTo = %v, want error: %v", err, tt.wantErr)
+				t.Fatalf("UpTo = %v, want error: %v", err, tt.wantErr)
 			}
-			if tt.wantErr && !strings.Contains(err.Error(), "data_dir_differs_from_subdomain") {
-				t.Errorf("DownTo = %v, want it to name the constraint", err)
+			if tt.wantErr {
+				if !strings.Contains(err.Error(), "start_v0_1_22_first_to_move_data") {
+					t.Errorf("UpTo = %v, want it to name the constraint", err)
+				}
+			} else if _, err := provider.DownTo(t.Context(), before); err != nil {
+				t.Fatal(err)
 			}
-			version, err := provider.GetDBVersion(t.Context())
-			if want := int64(before); err != nil || (version == want) == tt.wantErr {
-				t.Errorf("version = %d, %v after DownTo", version, err)
+			var dir string
+			if err := pool.QueryRow("SELECT data_dir FROM organizations").Scan(&dir); err != nil || dir != tt.dataDir {
+				t.Errorf("data_dir = %q, %v, want %q", dir, err, tt.dataDir)
 			}
 		})
 	}

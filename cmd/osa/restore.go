@@ -34,7 +34,7 @@ func restoreOrganizations(ctx context.Context, out io.Writer, cfg config.BackupC
 	g.SetLimit(restoreConcurrency)
 	for i, org := range organizations {
 		g.Go(func() error {
-			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(org.DataDir)); err != nil {
+			if err := backup.Restore(ctx, cfg, out, dataDir, orgs.DBFile(org.ID)); err != nil {
 				errs[i] = fmt.Errorf("organization %s: %w", org.Subdomain, err)
 			}
 			return nil // keep restoring the others, like a serial loop would

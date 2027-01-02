@@ -58,7 +58,7 @@ func (o *OrgService) Delete(ctx context.Context) (err error) {
 	}
 	o.svc.orgs.Delete(org.ID)
 	o.svc.logger.Info("deleted organization", "org", org.Subdomain)
-	if err := o.svc.removeFiles(ctx, org.DataDir); err != nil {
+	if err := o.svc.removeFiles(ctx, org.ID); err != nil {
 		o.svc.logger.Error("remove files of deleted organization", "org", org.Subdomain, "error", err)
 	}
 	return nil

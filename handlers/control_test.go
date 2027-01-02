@@ -25,7 +25,7 @@ func TestDeleteOrganization(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dataDir := hstest.TempDir(t)
 			h, queries := newTestHandlersWithDataDir(t, "", dataDir)
-			orgDir := filepath.Join(dataDir, dbtest.CreateOrg(t, queries.Queries, "acme").DataDir)
+			orgDir := filepath.Join(dataDir, dbtest.CreateOrg(t, queries.Queries, "acme").ID)
 			if err := os.MkdirAll(orgDir, 0o755); err != nil {
 				t.Fatal(err)
 			}

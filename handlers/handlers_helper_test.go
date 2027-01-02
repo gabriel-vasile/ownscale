@@ -203,7 +203,7 @@ func newRealOrgTestHandlersIn(t *testing.T, dataDir string) (*Handlers, realOrg)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	return h, realOrg{org: org, client: client, sock: orgs.SocketPath(dataDir, org.DataDir)}
+	return h, realOrg{org: org, client: client, sock: orgs.SocketPath(dataDir, org.ID)}
 }
 
 // createMember creates a member of o with the given role, provider, email

@@ -17,13 +17,13 @@ import (
 	"github.com/gabriel-vasile/ownscale/orgs"
 )
 
-// backUpOrg replicates a database for the organization with data directory
-// orgDir, holding a row with marker, to replicaDir.
-func backUpOrg(t *testing.T, cfg config.BackupConfig, replicaDir, orgDir, marker string) {
+// backUpOrg replicates a database for orgID, holding a row with marker, to
+// replicaDir.
+func backUpOrg(t *testing.T, cfg config.BackupConfig, replicaDir, orgID, marker string) {
 	t.Helper()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	relPath := orgs.DBFile(orgDir)
+	relPath := orgs.DBFile(orgID)
 
 	pool, err := db.Connect(filepath.Join(dataDir, relPath))
 	if err != nil {
@@ -82,8 +82,8 @@ func readMarker(t *testing.T, path string) string {
 func TestVerifyAndRestoreOrganizations(t *testing.T) {
 	ctx := context.Background()
 	_, queries := dbtest.New(t)
-	acmeDB := orgs.DBFile(dbtest.CreateOrg(t, queries.Queries, "acme").DataDir)
-	globexDB := orgs.DBFile(dbtest.CreateOrg(t, queries.Queries, "globex").DataDir)
+	acmeDB := orgs.DBFile(dbtest.CreateOrg(t, queries.Queries, "acme").ID)
+	globexDB := orgs.DBFile(dbtest.CreateOrg(t, queries.Queries, "globex").ID)
 
 	replicaDir := t.TempDir()
 	cfg := config.BackupConfig{ReplicaURL: "file://" + replicaDir, SyncInterval: 10 * time.Millisecond}

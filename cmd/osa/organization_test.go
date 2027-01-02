@@ -198,7 +198,7 @@ func TestOrgSocket(t *testing.T) {
 		want      string
 		wantErr   bool
 	}{
-		{subdomain: "acme", want: "/data/" + org.DataDir + "/headscale.sock"},
+		{subdomain: "acme", want: "/data/" + org.ID + "/headscale.sock"},
 		{subdomain: "nope", wantErr: true},
 	}
 	for _, tt := range tests {

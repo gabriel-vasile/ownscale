@@ -108,7 +108,7 @@ func newUserDeleteCommand(parent *ff.FlagSet) *ff.Command {
 			// The sockets are served by the running ownscale process, so this
 			// only works where cfg.DataDir is shared with it.
 			clientFor := func(org sqlcgen.Organization) *hscl.Client {
-				return hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, org.DataDir))
+				return hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, org.ID))
 			}
 			return deleteUser(ctx, os.Stdout, res.queries, clientFor, args[0])
 		},

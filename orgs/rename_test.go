@@ -75,8 +75,8 @@ func TestRename(t *testing.T) {
 	if _, err := svc.Ensure(ctx, idOf(t, svc, "acmeteam")); err != nil {
 		t.Errorf("Ensure(new): %v", err)
 	}
-	if got := orgOf(t, svc, "acmeteam"); got.DataDir != org.DataDir || !svc.hasDatabase(got) {
-		t.Errorf("data directory = %q, want %q with the database", got.DataDir, org.DataDir)
+	if got := orgOf(t, svc, "acmeteam"); got.ID != org.ID || !svc.hasDatabase(got) {
+		t.Errorf("ID = %q, want %q with its database", got.ID, org.ID)
 	}
 	client, err := svc.queries.GetOIDCClientByOrganizationID(ctx, org.ID)
 	if err != nil {
@@ -128,7 +128,7 @@ func TestRenameRefusesWithMachines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := SocketPath(svc.cfg.DataDir, org.DataDir)
+	sock := SocketPath(svc.cfg.DataDir, org.ID)
 	if _, err := client.RegisterNode(t.Context(), user.ID, hstest.PendingNode(t, sock, "laptop")); err != nil {
 		t.Fatal(err)
 	}

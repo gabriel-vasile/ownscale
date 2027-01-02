@@ -258,7 +258,7 @@ func (p *Pool) Forget(org sqlcgen.Organization) (err error) {
 
 // stateDir is org's tsnet.Server state directory.
 func (p *Pool) stateDir(org sqlcgen.Organization) string {
-	return filepath.Join(p.dataDir, org.DataDir, "funnel-tsnet")
+	return filepath.Join(p.dataDir, org.ID, "funnel-tsnet")
 }
 
 // tsnetLogf adapts a tsnet.Server's Logf to the app's structured logger.

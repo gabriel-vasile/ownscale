@@ -21,9 +21,9 @@ func (q *Queries) CountOrganizations(ctx context.Context) (int64, error) {
 }
 
 const createOrganization = `-- name: CreateOrganization :one
-INSERT INTO organizations (id, subdomain, tailnet_label, data_dir)
-VALUES (?1, ?2, ?3, ?1)
-RETURNING id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes, data_dir
+INSERT INTO organizations (id, subdomain, tailnet_label)
+VALUES (?1, ?2, ?3)
+RETURNING id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes
 `
 
 type CreateOrganizationParams struct {
@@ -42,7 +42,6 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.UpdatedAt,
 		&i.TailnetLabel,
 		&i.SubdomainChanges,
-		&i.DataDir,
 	)
 	return i, err
 }
@@ -57,7 +56,7 @@ func (q *Queries) DeleteOrganization(ctx context.Context, id string) error {
 }
 
 const getOrganization = `-- name: GetOrganization :one
-SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes, data_dir FROM organizations WHERE id = ?
+SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes FROM organizations WHERE id = ?
 `
 
 func (q *Queries) GetOrganization(ctx context.Context, id string) (Organization, error) {
@@ -70,13 +69,12 @@ func (q *Queries) GetOrganization(ctx context.Context, id string) (Organization,
 		&i.UpdatedAt,
 		&i.TailnetLabel,
 		&i.SubdomainChanges,
-		&i.DataDir,
 	)
 	return i, err
 }
 
 const getOrganizationBySubdomain = `-- name: GetOrganizationBySubdomain :one
-SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes, data_dir FROM organizations WHERE subdomain = ?
+SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes FROM organizations WHERE subdomain = ?
 `
 
 func (q *Queries) GetOrganizationBySubdomain(ctx context.Context, subdomain string) (Organization, error) {
@@ -89,13 +87,12 @@ func (q *Queries) GetOrganizationBySubdomain(ctx context.Context, subdomain stri
 		&i.UpdatedAt,
 		&i.TailnetLabel,
 		&i.SubdomainChanges,
-		&i.DataDir,
 	)
 	return i, err
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes, data_dir FROM organizations ORDER BY subdomain
+SELECT id, subdomain, created_at, updated_at, tailnet_label, subdomain_changes FROM organizations ORDER BY subdomain
 `
 
 func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error) {
@@ -114,7 +111,6 @@ func (q *Queries) ListOrganizations(ctx context.Context) ([]Organization, error)
 			&i.UpdatedAt,
 			&i.TailnetLabel,
 			&i.SubdomainChanges,
-			&i.DataDir,
 		); err != nil {
 			return nil, err
 		}
@@ -147,18 +143,4 @@ func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganization
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const setOrganizationDataDir = `-- name: SetOrganizationDataDir :exec
-UPDATE organizations SET data_dir = ?1 WHERE id = ?2
-`
-
-type SetOrganizationDataDirParams struct {
-	DataDir string
-	ID      string
-}
-
-func (q *Queries) SetOrganizationDataDir(ctx context.Context, arg SetOrganizationDataDirParams) error {
-	_, err := q.db.ExecContext(ctx, setOrganizationDataDir, arg.DataDir, arg.ID)
-	return err
 }

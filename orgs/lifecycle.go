@@ -352,7 +352,7 @@ func (s *Service) startLocked(ctx context.Context, org sqlcgen.Organization, hsC
 		}
 		rt.touch()
 		// headscale created its database by now.
-		if err := s.backups.Add(DBFile(org.DataDir)); err != nil {
+		if err := s.backups.Add(DBFile(org.ID)); err != nil {
 			s.logger.Error("back up organization database", "subdomain", org.Subdomain, "error", err)
 		}
 		return nil
@@ -372,7 +372,6 @@ func (s *Service) launch(ctx context.Context, org sqlcgen.Organization, port int
 	app, err := s.createFn(ctx, headscaleParams{
 		orgID:      org.ID,
 		dataDir:    s.cfg.DataDir,
-		orgDir:     org.DataDir,
 		subdomain:  org.Subdomain,
 		baseDomain: s.cfg.BaseDomain,
 		port:       port,
@@ -397,7 +396,7 @@ func (s *Service) launch(ctx context.Context, org sqlcgen.Organization, port int
 	serveCtx, cancel := context.WithCancel(context.Background())
 	inst := &instance{
 		app:    app,
-		client: hscl.NewUnix(SocketPath(s.cfg.DataDir, org.DataDir)),
+		client: hscl.NewUnix(SocketPath(s.cfg.DataDir, org.ID)),
 		cancel: cancel,
 		exited: make(chan struct{}),
 	}

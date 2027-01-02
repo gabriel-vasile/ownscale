@@ -138,7 +138,7 @@ func (s *Service) ForOrg(org sqlcgen.Organization) *OrgService {
 // hasDatabase reports whether org's headscale database exists, which
 // its headscale created when it first started.
 func (s *Service) hasDatabase(org sqlcgen.Organization) bool {
-	_, err := os.Stat(sqlitePath(s.cfg.DataDir, org.DataDir))
+	_, err := os.Stat(sqlitePath(s.cfg.DataDir, org.ID))
 	return err == nil
 }
 
@@ -364,7 +364,7 @@ func (s *Service) Create(ctx context.Context, subdomain string) (_ sqlcgen.Organ
 		s.orgs.Delete(org.ID)
 		if delErr := s.queries.DeleteOrganization(ctx, org.ID); delErr != nil {
 			s.logger.Error("delete organization whose headscale didn't start", "subdomain", subdomain, "error", delErr)
-		} else if rmErr := s.removeFiles(ctx, org.DataDir); rmErr != nil {
+		} else if rmErr := s.removeFiles(ctx, org.ID); rmErr != nil {
 			s.logger.Error("remove files of organization whose headscale didn't start", "subdomain", subdomain, "error", rmErr)
 		}
 		return sqlcgen.Organization{}, err
@@ -434,14 +434,14 @@ func (s *Service) insertOrganization(
 	return org, nil
 }
 
-// removeFiles deletes an organization's data directory orgDir and its backup.
-func (s *Service) removeFiles(ctx context.Context, orgDir string) error {
-	if orgDir == "" {
-		return errors.New("organization has no data directory") // would delete every organization's
+// removeFiles deletes orgID's data directory and its backup.
+func (s *Service) removeFiles(ctx context.Context, orgID string) error {
+	if orgID == "" {
+		return errors.New("no organization ID") // would delete every organization's
 	}
 	return errors.Join(
-		s.backups.Remove(ctx, DBFile(orgDir)),
-		os.RemoveAll(filepath.Join(s.cfg.DataDir, orgDir)),
+		s.backups.Remove(ctx, DBFile(orgID)),
+		os.RemoveAll(filepath.Join(s.cfg.DataDir, orgID)),
 	)
 }
 
@@ -457,7 +457,7 @@ func (s *Service) BackUpAll(ctx context.Context) (err error) {
 	var errs []error
 	for _, org := range orgs {
 		if s.hasDatabase(org) {
-			errs = append(errs, s.backups.Add(DBFile(org.DataDir)))
+			errs = append(errs, s.backups.Add(DBFile(org.ID)))
 		}
 	}
 	return errors.Join(errs...)

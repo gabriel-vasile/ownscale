@@ -165,7 +165,7 @@ func seesNewMachine(t *testing.T, pool *Pool, org sqlcgen.Organization, tun *tun
 	if err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
-	key := hstest.PendingNode(t, orgs.SocketPath(pool.dataDir, org.DataDir), "web")
+	key := hstest.PendingNode(t, orgs.SocketPath(pool.dataDir, org.ID), "web")
 	node, err := client.RegisterNode(t.Context(), user.ID, key)
 	if err != nil {
 		t.Fatalf("RegisterNode: %v", err)
@@ -214,7 +214,7 @@ func newRealPool(t *testing.T) (*orgs.Service, *Pool, sqlcgen.Organization) {
 // each request.
 func proxyHeadscale(t *testing.T, pool *Pool, org sqlcgen.Organization, before func(*http.Request)) *hscl.Client {
 	t.Helper()
-	sock := orgs.SocketPath(pool.dataDir, org.DataDir)
+	sock := orgs.SocketPath(pool.dataDir, org.ID)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = "http"

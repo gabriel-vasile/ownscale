@@ -92,7 +92,7 @@ func (r *orgResources) socket(ctx context.Context, subdomain string) (string, er
 	if err != nil {
 		return "", err
 	}
-	return orgs.SocketPath(r.cfg.DataDir, org.DataDir), nil
+	return orgs.SocketPath(r.cfg.DataDir, org.ID), nil
 }
 
 // newOrganizationCommand builds the "organization" subcommand group
@@ -134,7 +134,7 @@ func newOrganizationListCommand(parent *ff.FlagSet) *ff.Command {
 				return listOrganizationSubdomains(ctx, os.Stdout, res.queries)
 			}
 			probe := func(ctx context.Context, org sqlcgen.Organization) probeResult {
-				return probeHeadscale(ctx, hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, org.DataDir)))
+				return probeHeadscale(ctx, hscl.NewUnix(orgs.SocketPath(res.cfg.DataDir, org.ID)))
 			}
 			return listOrganizations(ctx, os.Stdout, res.queries, probe)
 		},
@@ -220,7 +220,7 @@ func listOrganizationSubdomains(ctx context.Context, out io.Writer, queries *db.
 }
 
 // listOrganizations prints every organization recorded in queries to out,
-// with the status and machine counts probe reports for it, and its directory.
+// with the status and machine counts probe reports for it, and its ID.
 func listOrganizations(ctx context.Context, out io.Writer, queries *db.TxQueries, probe func(ctx context.Context, org sqlcgen.Organization) probeResult) (err error) {
 	defer derrors.Wrap(&err, "listOrganizations()")
 	organizations, err := queries.ListOrganizations(ctx)
@@ -232,7 +232,7 @@ func listOrganizations(ctx context.Context, out io.Writer, queries *db.TxQueries
 		return nil
 	}
 
-	_, _ = fmt.Fprintf(out, "%-20s %-6s %-9s %-8s %-12s %-20s %s\n", "SUBDOMAIN", "USERS", "MACHINES", "ONLINEM", "STATUS", "CREATED", "DATADIR")
+	_, _ = fmt.Fprintf(out, "%-20s %-6s %-9s %-8s %-12s %-20s %s\n", "SUBDOMAIN", "USERS", "MACHINES", "ONLINEM", "STATUS", "CREATED", "ID")
 	for _, org := range organizations {
 		ucount, err := queries.CountOrgUsers(ctx, org.ID)
 		if err != nil {
@@ -246,7 +246,7 @@ func listOrganizations(ctx context.Context, out io.Writer, queries *db.TxQueries
 		}
 		_, _ = fmt.Fprintf(out, "%-20s %-6d %-9s %-8s %-12s %-20s %s\n",
 			org.Subdomain, ucount, machines, online, res.status,
-			org.CreatedAt.Format("2006-01-02 15:04:05"), org.DataDir)
+			org.CreatedAt.Format("2006-01-02 15:04:05"), org.ID)
 	}
 	return nil
 }
